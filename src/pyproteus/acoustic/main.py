@@ -48,6 +48,7 @@ from pyproteus.numerics import MatlabRNG
 
 from . import _struct
 from .grid import Grid, define_grid
+from .homogeneous import to_numpy
 from .rf import compute_RF_data
 from .sensor import (
     Sensor,
@@ -321,7 +322,7 @@ def main_RF(
                     step_control=step_control,
                     gridded_receive=gridded_receive,
                 )
-                sensor_data = {"p": data_trans["p"] + np.asarray(sd["p"])}
+                sensor_data = {"p": data_trans["p"] + to_numpy(sd["p"])}  # CuPy on GPU
             else:
                 sensor_data = full_simulator(
                     sources[k],

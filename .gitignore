@@ -29,3 +29,4 @@ tools/export_reference/data/
 
 # shipped STL geometries fetched from Zenodo 10573662 (see src/pyproteus/io registry)
 data/geometries/
+tools/m3/.kwave-libs-linux/

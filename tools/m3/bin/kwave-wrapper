@@ -1,0 +1,25 @@
+#!/bin/sh
+# Wrapper around k-wave-python's Linux k-Wave binaries (B-188). Called through
+# the symlinks kspaceFirstOrder-OMP / kspaceFirstOrder-CUDA, it execs the binary
+# of the same name in KWAVE_BINARY_DIR (default: k-wave-python's) with the
+# libraries from KWAVE_LIBS (default: the prefix made by ../setup_linux_libs.sh)
+# first on LD_LIBRARY_PATH. Pass this folder as the binary path
+# (main_RF(binary_path=...), gpu_medium_case.py --binary tools/m3/bin).
+here=$(cd "$(dirname "$0")" && pwd)
+name=$(basename "$0")
+: "${KWAVE_LIBS:=$here/../.kwave-libs-linux/lib}"
+if [ -z "${KWAVE_BINARY_DIR:-}" ]; then
+    py=${KWAVE_PYTHON:-$(command -v python3 || command -v python)}
+    KWAVE_BINARY_DIR=$("$py" -c 'import kwave; print(kwave.BINARY_PATH)' 2>/dev/null | tail -n 1)
+fi
+if [ ! -x "$KWAVE_BINARY_DIR/$name" ]; then
+    echo "kwave-wrapper: no executable $name in '$KWAVE_BINARY_DIR'" \
+        "(set KWAVE_BINARY_DIR, or KWAVE_PYTHON to a python with k-wave-python)" >&2
+    exit 127
+fi
+# The binary's headers are HDF5 1.10.7, conda-forge's library 1.10.6 (no 1.10.7
+# there): same sonames and ABI within 1.10, but H5check_version aborts on any patch
+# mismatch unless told not to (2 = no warning either). An existing setting wins.
+export HDF5_DISABLE_VERSION_CHECK="${HDF5_DISABLE_VERSION_CHECK:-2}"
+export LD_LIBRARY_PATH="$KWAVE_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$KWAVE_BINARY_DIR/$name" "$@"
