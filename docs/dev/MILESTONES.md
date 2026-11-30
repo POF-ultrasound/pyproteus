@@ -164,6 +164,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
 - [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
 - [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)
+- [x] General-flow trajectory engine (W2-G, D-33..D-38): PVD/VTU-list/Gmsh/SimVascular/OpenFOAM readers, field mapping, placement, boundary roles (tags/override/auto), acoustic vessel mask, uniform/bolus seeding, flux-weighted re-entry, wall slide, rk4_cfl, non-periodic/periodic time, pressure per bubble; Poiseuille + Womersley validation, svMultiPhysics sample (2026-11-30, `flow.trajectories`, B-240..B-246)
 
 ### Geometry
 - [ ] Reference geometries (renal tree, mouse brain) from Zenodo via pooch (m1-grid-medium, PR #18)

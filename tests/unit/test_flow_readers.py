@@ -451,3 +451,41 @@ def test_openfoam_pyramids_and_errors(tmp_path):
     pm.write_text(pm.read_text().replace("format ascii", "format binary"))
     with pytest.raises(ValueError, match="binary"):
         read_openfoam_mesh(tmp_path / "c")
+
+
+# ------------------------------------------------------------------ real SimVascular sample
+
+
+def _samples_dir():
+    import os
+    from pathlib import Path
+
+    root = os.environ.get("PYPROTEUS_FLOW_SAMPLES_PATH")
+    root = Path(root) if root else Path.home() / ".cache" / "pyproteus" / "flow-samples"
+    case = root / "svmultiphysics_pipe_RCR_3d"
+    if not (case / "result_002.vtu").exists():
+        pytest.skip("svMultiPhysics pipe_RCR_3d sample not in PYPROTEUS_FLOW_SAMPLES_PATH")
+    return case
+
+
+def test_svmultiphysics_pipe_sample():
+    """svMultiPhysics tests/cases/fluid/pipe_RCR_3d (BSD-3-Clause; cm-g-s units)."""
+    from pyproteus.flow import generate_trajectories
+
+    case = _samples_dir()
+    src = read_flow_source(case)
+    np.testing.assert_allclose(src.times, [0.01])  # step 2 x Time_step_size 0.005
+    assert src.patch_roles == {
+        "lumen_inlet": "inlet",
+        "lumen_outlet": "outlet",
+        "lumen_wall": "wall",
+    }
+    m = load_flow(src, placement={"length_scale": 0.01, "pressure_scale": 0.1})
+    assert m.field_map.velocity == "Velocity" and m.field_map.pressure == "Pressure"
+    flux = {d["name"]: d["flux"] for d in m.boundary.summary()}
+    assert flux["lumen_inlet"] < 0 < flux["lumen_outlet"]
+    assert abs(flux["lumen_wall"]) < 1e-5 * abs(flux["lumen_inlet"])
+    gt = generate_trajectories(m, n_bubbles=200, n_frames=10, frame_rate=500,
+                               size_distribution=([1.0], [2e-6]), rng=0)  # fmt: skip
+    assert m.mesh.inside(gt.positions.reshape(-1, 3)).all()
+    assert np.isfinite(gt.extra["pressure"]).all()

@@ -394,9 +394,9 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Measured (M-series Mac): 1e6 tetrahedra build 0.9 s, 1e6 queries 2.5–4 s (tets/hexes), one point ≈ 50 µs per call (the serial integrator calls it per step; batch calls are the fast path).
 - Test: `test_flow_mesh.py::test_irregular_delaunay_mesh_against_find_simplex` (independent locator on a convex random mesh), `test_concave_l_domain`, `test_anisotropic_cells` (100:1), `test_multiscale_graded_mesh_levels_and_brute_force` (100:1 size grading), `test_points_on_faces_edges_vertices`, `test_outside_points`, `test_speed_1e5_points_on_1e5_cells`.
 
-## B-227 — cell types: `pyramid` and curved `tetra10` are rejected (limitation)
+## B-227 — cell types: curved `tetra10` is rejected (limitation; `pyramid` added in W2-G)
 - Where: `pyproteus.flow.mesh.CELL_NODES`.
-- Supported: `tetra`, `hexahedron`, `wedge` (linear/trilinear/linear×linear interpolation of point data) and straight-edged `tetra10` (quadratic, the Taylor–Hood P2 velocity; mid-edge nodes must sit at edge midpoints in VTK/meshio order, which also catches a foreign node order). `pyramid` (rational shape functions, singular apex) and curved `tetra10` raise `ValueError`; add them when a sample needs them.
+- Supported: `tetra`, `hexahedron`, `wedge` (linear/trilinear/linear×linear interpolation of point data) and straight-edged `tetra10` (quadratic, the Taylor–Hood P2 velocity; mid-edge nodes must sit at edge midpoints in VTK/meshio order, which also catches a foreign node order). Curved `tetra10` raises `ValueError`. 2026-11-30 (W2-G): `pyramid` supported with VTK's collapsed-hexahedron functions (linear fields exact; the map is singular at the apex itself, where Newton does not converge and the point is reported outside; test `test_pyramids_of_a_cube`).
 - Test: `test_flow_mesh.py::test_tetra10_quadratic_poiseuille_exact`, `test_curved_tetra10_rejected`, `test_errors`.
 
 ## B-228 — mesh and resampled fields interpolate differently from the PROTEUS nearest voxel (difference, new backends only)
@@ -408,3 +408,35 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.timefield.TimeInterpolator`.
 - Linear in time between stored steps, LRU window of 2 lazily loaded steps (`load(k)` returns a velocity array on a fixed `UnstructuredMesh`, located once per call, or any steady `FlowField`). Periodic: `period=None` means the last stored step is the cycle end (same state as step 0, `period = t_last − t0`); `period > t_last − t0` adds the closing interval back to step 0 (cycle stored without its end point). Non-periodic: `ValueError` outside `[t0, t_last]` (no silent clamping). One step = steady. The velocity is only C⁰ at stored steps: cap the integrator step at a fraction of the data step and restart at step boundaries (design note §4) when wiring the tracking.
 - Test: `test_flow_mesh.py::test_time_interpolation_linear_exact_steps_and_laziness`, `test_time_interpolation_periodic_wrap`, `test_time_interpolation_over_flow_fields_and_single_step`.
+
+## B-240 — `rk4_cfl` crawls when a stage leaves the domain (workaround in the trajectory engine)
+- Where: `pyproteus.numerics.tracers.rk4_cfl` with a field that is 0 outside (every `FlowField`), near an outlet.
+- Symptom: a bubble one step from the outlet took millions of tiny steps (one `rk4_cfl` call ran for minutes).
+- Cause: RK4 stages past the boundary see velocity 0; the step control reads that as a steep velocity gradient (`h * L > cfl`) and rejects the step down to `hmin`, so the exit event never fires.
+- Workaround: `flow.trajectories` evaluates outside stage points at the closest point just inside the boundary (continuous extension); the exit event then fires normally. Proposal for `tracers` (not changed here): ignore stages outside the domain in the `L` estimate, or accept the step when the end point is outside and let the event locate the crossing. Test: every `test_flow_trajectories.py` run with outlets (would time out).
+
+## B-241 — VOXELISE misses grid rays through mesh edges or vertices (observation)
+- Where: `pyproteus.geometry.voxelise` (port of `VOXELISE.m`) used by `Boundary.vessel_mask(method="voxelise")`.
+- Symptom: on a flow mesh whose nodes lie on a grid line (y = 0 through the pipe nodes), that whole line is outside; 4 % of the grid wrong on the test pipe.
+- Cause: a ray through a shared edge is counted ambiguously; the same in MATLAB (parity path unchanged).
+- Workaround: `method="locate"` (exact point location, slower) or a grid not aligned with mesh nodes. Test: `test_vessel_mask_from_mesh` (shifted grid; locate vs voxelise ≥ 99.5 %).
+
+## B-242 — `draw_random_radii` fails for a single-radius distribution (workaround)
+- Where: `pyproteus.flow.sampling.draw_random_radii` (port; `interp1` needs two points after `unique` of the cdf). MATLAB's `interp1` errors as well.
+- Workaround: `flow.trajectories.draw_random_radii` returns the radius directly when one probability is non-zero; the port is unchanged.
+
+## B-243 — meshio 5.3.5 cannot read back its own ASCII `gmsh22` file with vector point data (upstream)
+- Symptom: `ValueError: cannot reshape array of size 1` in `meshio/gmsh/common.py`. Binary `gmsh22` and Gmsh 4.1 files read fine. Test writes binary (`test_gmsh_physical_groups`).
+
+## B-244 — flow-based inlet/outlet detection: cap rim triangles with zero flux (fixed)
+- Where: `flow.boundary.build_boundary`.
+- Symptom: a cap triangle whose three nodes lie on the no-slip rim has u·n = 0 and was labelled wall.
+- Fix: open patches grow over edge-adjacent coplanar (normals within ~2.5°) untagged triangles. When the user gives `inlets=`/`outlets=`, untagged faces outside them are walls (no flow detection). Test: `test_pipe_inlet_outlet_detected`.
+
+## B-245 — OpenFOAM reader scope (limitation)
+- Where: `flow._openfoam`. ASCII `polyMesh` (plain or `.gz`, `faceList` and `faceCompactList`); binary cases raise with a hint (`foamFormatConvert -ascii` or `foamToVTK`). Cells rebuilt from faces as tetra/hexahedron/wedge/pyramid; general polyhedra raise (D-33). The `0/` directory is skipped when later times exist (initial conditions). Fields are cell data (piecewise constant on the mesh). Incompressible solvers store kinematic pressure p/ρ: set `Placement(pressure_scale=ρ)`. Cell reconstruction is a Python loop (~1 M cells/20–60 s, not profiled on large cases).
+
+## B-246 — SimVascular sample: one saved step only (observation)
+- Where: svMultiPhysics `tests/cases/fluid/pipe_RCR_3d` (BSD-3-Clause, downloaded with the developer's OK to `PYPROTEUS_FLOW_SAMPLES_PATH`, default `~/.cache/pyproteus/flow-samples`).
+- The public svMultiPhysics test cases keep one result step (`result_002.vtu`); no small public unsteady SimVascular series was found (Vascular Model Repository results are not scriptable). The unsteady validation is the synthetic Womersley series; the real case checks the format (faces via `GlobalNodeID`, time step from `solver.xml`, cm-g-s placement), boundary roles and tracking. At step 2 the inlet and outlet fluxes differ by 15 % (start-up transient in the data, not the reader). Test: `test_svmultiphysics_pipe_sample` (skips without the sample).
+
