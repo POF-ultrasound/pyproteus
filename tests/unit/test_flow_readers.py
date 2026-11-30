@@ -239,7 +239,7 @@ def test_simvascular_results_folder(tmp_path, layout):
     prefix, vname = (
         ("all_results_", "velocity") if layout == "svsolver" else ("result_", "Velocity")
     )
-    inv = np.argsort(perm)
+    inv = np.argsort(perm, kind="stable")
     vcells = [(cells[0][0], inv[cells[0][1]])]
     for n in (10, 20, 30):
         u = poiseuille(pts[perm], R, U * n / 10)

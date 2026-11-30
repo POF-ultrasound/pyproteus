@@ -22,6 +22,7 @@ from numpy.typing import ArrayLike
 from pyproteus.flow._rng import Rng, as_rng
 from pyproteus.flow.boundary import Boundary, _cell_centroids
 from pyproteus.flow.mesh import UnstructuredMesh
+from pyproteus.numerics import matlab_round
 
 __all__ = ["InletInjector", "bubble_count", "cell_volumes", "mesh_volume", "uniform_in_volume"]
 
@@ -80,7 +81,7 @@ def bubble_count(
     if n_bubbles is not None:
         n = int(n_bubbles)
     else:
-        n = int(np.floor(float(concentration) * mesh_volume(mesh) + 0.5))
+        n = int(matlab_round(float(concentration) * mesh_volume(mesh)))
     if n < 1:
         raise ValueError(f"the bubble count must be at least 1, got {n}")
     return n

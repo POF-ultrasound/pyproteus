@@ -65,7 +65,7 @@ _CORNERS = {"tetra": 4, "tetra10": 4, "hexahedron": 8, "wedge": 6, "pyramid": 5}
 
 def _face_keys(faces: np.ndarray) -> np.ndarray:
     """Sorted vertex tuples padded to 4 with -1 (order-independent face identity)."""
-    k = np.sort(faces, axis=1)
+    k = np.sort(faces, axis=1, kind="stable")
     if k.shape[1] == 3:
         k = np.concatenate([np.full((k.shape[0], 1), -1, dtype=k.dtype), k], axis=1)
     return k
@@ -347,7 +347,9 @@ def _grow_coplanar(
     opened = opened.copy()
     if not opened.any():
         return opened
-    e = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+    e = np.sort(
+        np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1, kind="stable"
+    )
     owner = np.tile(np.arange(tris.shape[0]), 3)
     key = _void(e)
     order = np.argsort(key, kind="stable")

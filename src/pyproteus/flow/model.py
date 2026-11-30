@@ -30,6 +30,7 @@ from pyproteus.flow.boundary import Boundary, Plane, build_boundary
 from pyproteus.flow.mesh import Location, UnstructuredMesh
 from pyproteus.flow.placement import Placement
 from pyproteus.flow.source import FieldMap, FlowSource, detect_field_names, read_flow_source
+from pyproteus.numerics import matlab_round
 
 __all__ = ["FlowModel", "MeshSeriesField", "load_flow"]
 
@@ -287,7 +288,7 @@ def _detection_velocity(
 
     def f(centroids: np.ndarray, normals: np.ndarray) -> np.ndarray:
         n = field.times.size
-        ks = np.unique(np.linspace(0, n - 1, min(n, max(1, n_steps))).round().astype(int))
+        ks = np.unique(matlab_round(np.linspace(0, n - 1, min(n, max(1, n_steps)))).astype(int))
         # probe just inside the cell owning each triangle
         loc = field.mesh.locate(centroids - 1e-6 * _local_size(field.mesh) * normals)
         miss = ~loc.inside

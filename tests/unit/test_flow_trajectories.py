@@ -16,6 +16,7 @@ from pyproteus.flow.model import MeshSeriesField, load_flow
 from pyproteus.flow.placement import Placement, rotation_matrix
 from pyproteus.flow.seeding import InletInjector, bubble_count, mesh_volume, uniform_in_volume
 from pyproteus.flow.trajectories import Reentry, generate_trajectories
+from pyproteus.numerics import matlab_round
 from tests.unit.flow_cases import (
     pipe_mesh,
     poiseuille,
@@ -175,7 +176,7 @@ def test_uniform_in_volume(kind):
     assert stats.kstest(x[:, 2] / L, "uniform").pvalue > 1e-3
     r = np.hypot(x[:, 0], x[:, 1]) / R
     assert stats.kstest(r, lambda s: np.clip(s, 0, 1) ** 2).statistic < 0.02
-    assert bubble_count(m.mesh, concentration=1e12) == round(1e12 * mesh_volume(m.mesh))
+    assert bubble_count(m.mesh, concentration=1e12) == int(matlab_round(1e12 * mesh_volume(m.mesh)))
 
 
 @pytest.mark.parametrize("kind", KINDS)
