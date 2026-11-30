@@ -8,6 +8,7 @@ PROTEUS regular-grid nearest-voxel field (steady: ``t`` is ignored).
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
@@ -15,7 +16,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from pyproteus.flow.vessel import VesselGrid, VesselStruct, get_velocity, get_vtu_indices
-from pyproteus.numerics import matlab_round
+from pyproteus.numerics import matlab_round, sub2ind
 
 
 @runtime_checkable
@@ -41,7 +42,13 @@ class FlowField(Protocol):
 
 
 class GridFlowField:
-    """PROTEUS regular grid, nearest-voxel velocity, steady (``t`` ignored).
+    """PROTEUS regular grid, steady (``t`` ignored).
+
+    ``interpolation="nearest"`` is the PROTEUS field (velocity of the nearest
+    voxel, piecewise constant). ``"trilinear"`` (D-37) interpolates the velocity
+    linearly between the eight surrounding voxel centres; voxels outside the
+    vessel count as zero velocity (no slip), so the speed falls to zero over the
+    wall layer. ``inside`` is the nearest-voxel test in both modes.
 
     ``inside_mask`` (optional, bool ``grid.shape``): the flow domain per grid
     node. ``None`` (default) is the PROTEUS rule: a node is inside when it holds
@@ -52,11 +59,17 @@ class GridFlowField:
     """
 
     def __init__(
-        self, vessel: VesselStruct, grid: VesselGrid, inside_mask: ArrayLike | None = None
+        self,
+        vessel: VesselStruct,
+        grid: VesselGrid,
+        inside_mask: ArrayLike | None = None,
+        interpolation: str = "nearest",
     ) -> None:
         if vessel.velocities is None:
             raise ValueError("the vessel has no velocities")
-        self.vessel, self.grid = vessel, grid
+        if interpolation not in ("nearest", "trilinear"):
+            raise ValueError("interpolation must be 'nearest' or 'trilinear'")
+        self.vessel, self.grid, self.interpolation = vessel, grid, interpolation
         self.inside_mask = None
         if inside_mask is not None:
             mask = np.asarray(inside_mask, dtype=bool)
@@ -77,11 +90,72 @@ class GridFlowField:
     def time_range(self) -> tuple[float, float]:
         return (-np.inf, np.inf)
 
-    def velocity(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
-        v = get_velocity(points, self.grid, self.vessel.velocities)
-        if self.inside_mask is not None:
-            v[~self._in_mask(points)] = 0.0
+    # -- grid access (cell_crossing adapters) -------------------------------
+
+    @property
+    def origin(self) -> np.ndarray:
+        g = self.grid
+        return np.array([g.X[0], g.Y[0], g.Z[0]])
+
+    @property
+    def spacing(self) -> np.ndarray:
+        g = self.grid
+        return np.array([g.dX, g.dY, g.dZ])
+
+    def cell_list_index(self, ijk: ArrayLike) -> np.ndarray:
+        """0-based cell-list index of grid subscripts ``ijk`` (k×3, 0-based); ``-1`` for a grid
+        point that is no vessel cell or lies outside the grid."""
+        sub = np.atleast_2d(np.asarray(ijk, dtype=np.intp))
+        shape = np.array(self.grid.shape)
+        ok = np.all((sub >= 0) & (sub < shape), axis=1)
+        ind = sub2ind(self.grid.shape, *np.clip(sub, 0, shape - 1).T)
+        ci = self.grid.cell_index
+        pos = np.minimum(np.searchsorted(ci, ind), max(ci.size - 1, 0))
+        found = ok & (ci[pos] == ind) if ci.size else np.zeros(ind.shape, dtype=bool)
+        return np.where(found, self.grid.cell_vtu[pos], -1)
+
+    def cell_velocity(self, ijk: ArrayLike) -> np.ndarray:
+        idx = self.cell_list_index(ijk)
+        v = np.zeros((idx.size, 3))
+        ins = idx >= 0
+        v[ins] = self.vessel.velocities[idx[ins]]
         return v
+
+    def cell_inside(self, ijk: ArrayLike) -> np.ndarray:
+        if self.inside_mask is not None:
+            sub = np.atleast_2d(np.asarray(ijk, dtype=np.intp))
+            shape = np.array(self.grid.shape)
+            ok = np.all((sub >= 0) & (sub < shape), axis=1)
+            c = np.clip(sub, 0, shape - 1)
+            return ok & self.inside_mask[c[:, 0], c[:, 1], c[:, 2]]
+        return self.cell_list_index(ijk) >= 0
+
+    def negated(self) -> GridFlowField:
+        """The same grid with reversed velocities (backpropagation)."""
+        v = dataclasses.replace(self.vessel, velocities=-self.vessel.velocities)
+        return GridFlowField(v, self.grid, self.inside_mask, self.interpolation)
+
+    # -- FlowField ------------------------------------------------------------
+
+    def velocity(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
+        if self.interpolation == "nearest":
+            v = get_velocity(points, self.grid, self.vessel.velocities)
+            if self.inside_mask is not None:
+                v[~self._in_mask(points)] = 0.0
+            return v
+        p = np.atleast_2d(np.asarray(points, dtype=np.float64))
+        u = (p - self.origin) / self.spacing
+        i0 = np.floor(u)
+        f = u - i0
+        i0 = i0.astype(np.intp)
+        out = np.zeros(p.shape)
+        for corner in range(8):
+            off = np.array([(corner >> d) & 1 for d in range(3)])
+            w = np.prod(np.where(off == 1, f, 1 - f), axis=1)
+            live = w > 0
+            if live.any():
+                out[live] += w[live, None] * self.cell_velocity(i0[live] + off)
+        return out
 
     def inside(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
         if self.inside_mask is not None:
@@ -101,6 +175,27 @@ class GridFlowField:
         for s in sub:
             s[~ok] = 0
         return ok & self.inside_mask[sub[0], sub[1], sub[2]]
+
+
+class NegatedField:
+    """``field`` with reversed velocities (any :class:`FlowField`)."""
+
+    def __init__(self, field: FlowField) -> None:
+        self.field = field
+
+    @property
+    def bounds(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.field.bounds
+
+    @property
+    def time_range(self) -> tuple[float, float]:
+        return self.field.time_range
+
+    def velocity(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
+        return -self.field.velocity(points, t)
+
+    def inside(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
+        return self.field.inside(points, t)
 
 
 def exit_event(field: FlowField) -> Callable[[float, ArrayLike], tuple[np.ndarray, ...]]:

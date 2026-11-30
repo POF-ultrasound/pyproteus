@@ -160,3 +160,11 @@ Format:
 - Ported in: `pyproteus.flow.draw_random_radii` (same construction with `numpy.unique` first occurrences and `numerics.interp1`).
 - Test: `tests/oracle/test_flow.py::test_draw_random_radii_same_stream` (same stream, P with zero entries at both ends); `tests/unit/test_flow.py::test_draw_random_radii_distribution`.
 - Planned fix (proposal for after parity): sample the bins by `randi_weighted` on `P` and place the radius at the bin (or interpolate within the bin only), so zero-probability radii are never drawn; changes the radius distribution by the mass in the first interval.
+
+## Q-230 — `get_probability_density`: the inlet cells are filtered by the x component of the velocity only
+- MATLAB: `streamline-module/get_probability_density.m:81-82` (oracle commit 8d37938): `logical(vtuStruct.velocities(vtuIndGrid))`.
+- Behaviour: `velocities` is N×3 and `vtuIndGrid` holds cell indices ≤ N, so the linear index picks column 1: a cell is kept if its **x** velocity is non-zero. An inlet whose normal is y or z, or whose flow is not along x, loses every cell with `v_x = 0` (all of them for a pure y or z inlet flow).
+- Ported in: `pyproteus.flow.get_probability_density(..., nonzero_velocity="x_component")`; `"any"` tests the speed.
+- Test: `tests/oracle/test_streamlines.py::test_get_probability_density` (shim of the script); `tests/unit/test_streamlines.py::test_probability_density_x_component_quirk`.
+- Planned fix (proposal for after parity): default to `"any"` (the speed); changes the inlet only for geometries whose inlet is not along x.
+

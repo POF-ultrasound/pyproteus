@@ -378,6 +378,15 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-222 — meshio reads whole datasets per step, no spatial slicing (design limit)
 - `read_data(k)` reads each attribute dataset completely (`f[()]`) and re-reads nothing else, so memory per call is one step (as intended). A step stored as many small spatial chunks decompresses slowly; whole-step chunking is the recommended layout. Points/cells are read once and kept in `FlowSource`. Revisit with an h5py slice reader only if profiling on a real series shows a cost.
 
+## B-230 — `backpropagation`: the batch integrators have no last step, so `end_velocity` is estimated differently (design difference)
+- PROTEUS takes `end_velocity` from the last two `ode23` outputs (finite difference over the final step, which depends on the step sequence and ends on the event interpolation). `ode23_batch`, `cell_crossing` and `rk4_cfl` return only the output grid and the exit point, so `backpropagation(integrator=...)` uses the mean in-vessel velocity at the six axis neighbours (± one cell) of the exit point. Only the direction of the mean is used (inlet normal), and the oracle test checks axis, sign and 20 % magnitude of the mean for the serial path. Serial `ode23` keeps the finite difference.
+
+## B-231 — acquisition times of PROTEUS must be increasing in (frame, pulse) order (limitation, as PROTEUS)
+- `generate_streamlines.m` passes the `NPulses×NFrames` times in column-major order (pulses of a frame first) to `ode23`, which needs a monotone `tspan`. With `NumberOfPulses · TimeBetweenPulses ≥ 1/FrameRate` MATLAB errors inside `ode23`; `generate_streamlines` raises a `ValueError` naming the condition before integrating.
+
+## B-232 — `generate_streamlines`: one extra start-position draw per bubble (quirk, kept for the random stream)
+- After the last streamline segment MATLAB still draws a new inlet position (`track_bubble`, line 279) that is never used. The serial path (`integrator="ode23"`) draws it too, so `MatlabRNG(seed)` stays in step with `rng(seed)` for the following bubbles; the batch integrators don't (their stream is not PROTEUS' anyway).
+
 
 ## B-225 — mesh-backed fields: the flow domain is the mesh, not `v ≠ 0` (design difference; PROTEUS path unchanged)
 - Where: `pyproteus.flow.mesh.MeshFlowField`, `flow.resample.resample_to_grid`, `flow.field.GridFlowField(inside_mask=...)` vs `load_vessel_data.m` (drops zero-velocity cells, so a wall cell is a hole).
@@ -408,3 +417,6 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.timefield.TimeInterpolator`.
 - Linear in time between stored steps, LRU window of 2 lazily loaded steps (`load(k)` returns a velocity array on a fixed `UnstructuredMesh`, located once per call, or any steady `FlowField`). Periodic: `period=None` means the last stored step is the cycle end (same state as step 0, `period = t_last − t0`); `period > t_last − t0` adds the closing interval back to step 0 (cycle stored without its end point). Non-periodic: `ValueError` outside `[t0, t_last]` (no silent clamping). One step = steady. The velocity is only C⁰ at stored steps: cap the integrator step at a fraction of the data step and restart at step boundaries (design note §4) when wiring the tracking.
 - Test: `test_flow_mesh.py::test_time_interpolation_linear_exact_steps_and_laziness`, `test_time_interpolation_periodic_wrap`, `test_time_interpolation_over_flow_fields_and_single_step`.
+
+## B-233 — `ode23` exit point at exactly an acquisition time is dropped (measure-zero difference)
+- `_ode23_serial` removes the event row from the output; MATLAB's `intersect(t, acquisitionTimes)` would keep it if `te` equals an acquisition time bit for bit. Not reachable in practice (`te` is a located root). The failed-integration branch of `generate_streamlines` only fires for the batch integrators (`ode23` raises).

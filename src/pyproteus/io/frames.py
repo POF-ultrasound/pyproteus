@@ -163,7 +163,14 @@ class FlowSimulationParameters:
 
 
 def read_flow_simulation_parameters(folder: str | PathLike[str]) -> FlowSimulationParameters:
-    """``<folder>/FlowSimulationParameters.mat`` as :class:`FlowSimulationParameters`."""
+    """``<folder>/FlowSimulationParameters.mat`` (or the header of a ground-truth HDF5,
+    :mod:`pyproteus.io.groundtruth`) as :class:`FlowSimulationParameters`."""
+    from pyproteus.io.groundtruth import GroundTruthFile, resolve_ground_truth_h5
+
+    if resolve_ground_truth_h5(folder) is not None:
+        return FlowSimulationParameters.from_tree(
+            GroundTruthFile(folder).flow_simulation_parameters()
+        )
     file = Path(folder) / "FlowSimulationParameters.mat"
     if not file.is_file():
         raise FileNotFoundError(f"{file} not found")
