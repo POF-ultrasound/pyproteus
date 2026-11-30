@@ -150,7 +150,7 @@ def test_missing_filter_message(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     _write_series(tmp_path / "s.xdmf", "tet", 2)
     with read_flow_source(tmp_path / "s.xdmf") as src:
 
-        def boom(self, k):  # noqa: ANN001
+        def boom(self, k):
             raise OSError("Can't read data (required filter 'blosc' is not registered)")
 
         monkeypatch.setattr(meshio.xdmf.TimeSeriesReader, "read_data", boom)
@@ -163,7 +163,7 @@ def test_step_reads_only_step_k(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     calls: list[str] = []
     orig = meshio.xdmf.TimeSeriesReader._read_data_item
 
-    def spy(self, item):  # noqa: ANN001
+    def spy(self, item):
         calls.append(item.text.strip())
         return orig(self, item)
 
@@ -185,7 +185,7 @@ def test_missing_field_error(tmp_path: Path) -> None:
     _write_series(tmp_path / "s.xdmf", "tet", 2)
     with read_flow_source(tmp_path / "s.xdmf") as src:
         assert src.get("u", 1).values.shape == (8, 3)
-        with pytest.raises(KeyError, match="velocity.*available.*'u'"):
+        with pytest.raises(KeyError, match=r"velocity.*available.*'u'"):
             src.get("velocity")
         with pytest.raises(IndexError):
             src.fields(2)
