@@ -406,7 +406,11 @@ def rk4_cfl(
         ``1.5 cfl`` cells, or whose velocity changes too fast for it
         (``h * L > cfl``, ``L`` the velocity gradient along the path estimated
         from the stages), is retried 2-4x shorter (counted in ``nfailed``); a
-        step grows at most 4x over the previous one. Error ``O(cfl^4)``.
+        step grows at most 4x over the previous one. A step whose end or last
+        stage point crosses a terminal event is accepted once it is at most
+        ``cfl/4`` cells long (stages past a domain exit see a velocity jump, B-240);
+        that step follows the start velocity (Euler, ``O(h^2)``), so its exit time
+        and point are accurate to ``O((cfl/4 · cell)^2 L)``. Error ``O(cfl^4)``.
         Explicit time dependence at a fixed point is not seen by these limits:
         give ``max_step`` for unsteady fields.
     max_step
@@ -488,6 +492,7 @@ def rk4_cfl(
         tn, hs = np.empty(n), np.empty(n)
         yn, f1 = np.empty((n, m)), np.empty((n, m))
         todo = np.ones(n, dtype=bool)
+        euler = np.zeros(n, dtype=bool)  # accepted event-crossing steps (B-240)
         limit = 1.5 * cfl * csize[act]
         for _ in range(64):
             r = np.flatnonzero(todo)
@@ -496,7 +501,8 @@ def rk4_cfl(
             k3 = rhs(ta[r] + 0.5 * hr, ya[r] + (0.5 * hr)[:, None] * k2)
             tn[r] = np.where(land[r], t_out[j[r]], ta[r] + hr)
             hs[r] = tn[r] - ta[r]
-            k4 = rhs(tn[r], ya[r] + hs[r, None] * k3)
+            y4 = ya[r] + hs[r, None] * k3  # last stage point (the furthest along the step)
+            k4 = rhs(tn[r], y4)
             yn[r] = ya[r] + (hs[r] / 6)[:, None] * (k1[r] + 2 * k2 + 2 * k3 + k4)
             f1[r] = rhs(tn[r], yn[r])  # next step's k1 (and the interpolant's end slope)
             # The CFL limit must hold for the speeds met during the step, not only at
@@ -521,6 +527,22 @@ def rk4_cfl(
                     axis=0,
                 )
             bad = ((h[r] * vst > limit[r]) | (h[r] * L > cfl)) & (h[r] > hmin[r])
+            if events is not None and bad.any():
+                # A step that crosses a terminal event (e.g. leaves the domain, where a
+                # field is 0) sees a velocity jump in its stages, so the limits above
+                # would shrink it towards zero and the exit never fires (B-240). Accept
+                # it once it is within a quarter of the start-point CFL step: the event
+                # is then located inside the step.
+                # The end point or the last stage point counts (a stage just past the
+                # boundary with the end point still inside causes the same rejection).
+                ib = np.flatnonzero(bad)
+                rb0 = r[ib]
+                gp, arm = g_prev[act[rb0]], armed[act[rb0]]
+                crossing = _crossed(gp, g_eval(tn[rb0], yn[rb0].copy()), ev_dir, arm).any(axis=1)
+                crossing |= _crossed(gp, g_eval(tn[rb0], y4[ib].copy()), ev_dir, arm).any(axis=1)
+                acc = ib[crossing & (h[rb0] <= 0.25 * h_cfl[rb0])]
+                bad[acc] = False
+                euler[r[acc]] = True
             if not bad.any():
                 break
             rb = r[bad]
@@ -534,6 +556,16 @@ def rk4_cfl(
             h[rb] = np.where(land[rb], to_out[rb], h[rb])
             todo[:] = False
             todo[rb] = True
+        f1_interp = f1
+        if euler.any():
+            # The RK4 end point of a step whose stages left the domain is corrupted by the
+            # zero velocity outside: take the Euler path ya + h k1 instead (O(h^2) at
+            # h <= cfl/4 cells), interpolated linearly for the event location.
+            e = np.flatnonzero(euler)
+            yn[e] = ya[e] + hs[e, None] * k1[e]
+            f1[e] = rhs(tn[e], yn[e])
+            f1_interp = f1.copy()
+            f1_interp[e] = k1[e]
         nsteps[act] += 1
         stop = np.zeros(act.size, dtype=bool)
         if events is not None:
@@ -554,7 +586,7 @@ def rk4_cfl(
                     ya[sel],
                     yn[sel],
                     k1[sel],
-                    f1[sel],
+                    f1_interp[sel],
                     hs[sel],
                 )
                 te[act[sel]], ye[act[sel]], ie[act[sel]] = tz, yz, iz

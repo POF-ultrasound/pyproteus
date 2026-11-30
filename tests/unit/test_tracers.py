@@ -392,3 +392,81 @@ def test_field_without_time_range_is_time_varying() -> None:
 
     r = rk4_cfl(field_rhs(Moving()), [0.0, 2.0], np.zeros((2, 3)), cell_size=0.1, start=[0, 0])
     np.testing.assert_allclose(r.y[:, -1, 0], 2.0, rtol=1e-12)  # x = t^2 / 2
+
+
+def test_rk4_exit_with_zero_velocity_outside_does_not_crawl() -> None:
+    """B-240: a field that is 0 outside the domain (every FlowField). Stages past the
+    outlet see a velocity jump; the step control used to shrink the step towards zero
+    instead of letting the exit event fire."""
+
+    class Pipe:  # sheared flow in the slab x < 1, zero outside
+        time_range = (-np.inf, np.inf)
+
+        def inside(self, Y, t=0.0):
+            return np.atleast_2d(Y)[:, 0] < 1.0
+
+        def velocity(self, Y, t=0.0):
+            Y = np.atleast_2d(Y)
+            v = np.zeros_like(Y)
+            v[:, 0] = 1.0 + 0.5 * Y[:, 1]
+            v[~self.inside(Y)] = 0.0
+            return v
+
+    p = Pipe()
+    Y0 = np.array([[0.0, 0.0, 0.0], [0.93, 0.4, 0.0], [0.5, -0.2, 0.0]])
+    t_out = np.linspace(0.0, 2.0, 5)
+    r = rk4_cfl(field_rhs(p), t_out, Y0, cell_size=0.1, events=field_exit_event(p), max_steps=500)
+    assert not r.failed.any()
+    assert np.all(r.nsteps <= 25) and np.all(r.nfailed <= 6)
+    t_exit = (1.0 - Y0[:, 0]) / (1.0 + 0.5 * Y0[:, 1])
+    # the crossing step follows the start velocity: O((cfl/4 cell)^2 * |dv/dy| ...) small
+    np.testing.assert_allclose(r.te, t_exit, rtol=1e-6)
+    np.testing.assert_allclose(r.ye[:, 0], 1.0, atol=1e-6)
+
+
+def test_rk4_exit_accuracy_in_accelerating_flow() -> None:
+    """B-240 fix, velocity varying along the path: exit time to O((cfl/4 cell)^2 L)."""
+
+    class Slab:
+        time_range = (-np.inf, np.inf)
+
+        def inside(self, Y, t=0.0):
+            return np.atleast_2d(Y)[:, 0] < 1.0
+
+        def velocity(self, Y, t=0.0):
+            Y = np.atleast_2d(Y)
+            v = np.zeros_like(Y)
+            v[:, 0] = np.where(self.inside(Y), 1.0 + 0.3 * Y[:, 0], 0.0)
+            return v
+
+    s = Slab()
+    x0 = np.array([0.0, 0.37, 0.9])
+    Y0 = np.column_stack([x0, np.zeros(3), np.zeros(3)])
+    r = rk4_cfl(field_rhs(s), [0.0, 3.0], Y0, cell_size=0.1, events=field_exit_event(s))
+    t_exit = np.log(1.3 / (1 + 0.3 * x0)) / 0.3
+    np.testing.assert_allclose(r.te, t_exit, atol=3e-5)  # ~ (0.0125)^2 * 0.3 * 1.3 / 2
+    assert np.all(r.nfailed <= 6)
+
+
+def test_rk4_backward_exit_does_not_crawl() -> None:
+    """B-240 fix integrating backwards (decreasing t_out): exit through x = 0."""
+
+    class Slab:
+        time_range = (-np.inf, np.inf)
+
+        def inside(self, Y, t=0.0):
+            return np.atleast_2d(Y)[:, 0] > 0.0
+
+        def velocity(self, Y, t=0.0):
+            Y = np.atleast_2d(Y)
+            v = np.zeros_like(Y)
+            v[:, 0] = np.where(self.inside(Y), 1.0 + 0.3 * Y[:, 0], 0.0)
+            return v
+
+    s = Slab()
+    x0 = np.array([1.0, 0.4])
+    Y0 = np.column_stack([x0, np.zeros(2), np.zeros(2)])
+    r = rk4_cfl(field_rhs(s), [3.0, 0.0], Y0, cell_size=0.1, events=field_exit_event(s))
+    t_exit = 3.0 - np.log(1 + 0.3 * x0) / 0.3  # x(t) back to 0
+    np.testing.assert_allclose(r.te, t_exit, atol=3e-5)
+    assert np.all(r.nfailed <= 6)

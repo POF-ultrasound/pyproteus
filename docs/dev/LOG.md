@@ -3,6 +3,11 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-11-30 — M4 flow follow-ups (m4/flow-followups, D-39)
+- `generate_streamlines`/`integrate_field`: `integrator=None` → `cell_crossing` on a nearest-voxel `GridFlowField`, `rk4_cfl` otherwise (`default_integrator`); parity tests and `tools/m4/streamline_study.py` pass `integrator="ode23"`. `backpropagation` keeps its `ode23` default (preprocessing parity).
+- B-240 fixed in `numerics.tracers.rk4_cfl`: an event-crossing step is accepted at ≤ cfl/4 cells and follows the start velocity; the engine's outside-velocity extension removed. Tests in `test_tracers.py` (no crawl: ≤ 25 steps; exit to 3e-5 in accelerating flow).
+- `flow.trajectories` uses `pyproteus.io.groundtruth.GroundTruth` directly (stand-in removed; round-trip test no longer skips). D-39 recorded.
+
 ## 2026-11-30 — M4 W2-G: general-flow trajectory engine (m4/general-flow)
 - Readers (`flow.source`): PVD, lists of VTUs (times from `dt`/`times`/`TimeValue`), Gmsh physical groups → named patches, SimVascular results folders (svSolver `all_results_*` and svMultiPhysics `result_*`, faces from `mesh-surfaces/*.vtp` via `GlobalNodeID`, time step from `solver.inp`/solver XML), OpenFOAM ASCII cases (`flow._openfoam`, cells rebuilt from faces), own VTP reader (`flow._vtkxml`: ascii/binary/appended, zlib/lzma). Volume cells only in `cells`; tagged surfaces in `patches`. `detect_field_names`/`FieldMap` (vector or 3 components; pressure optional). `pyramid` cells added to `flow.mesh`.
 - `flow.placement.Placement` (STL placement formula + velocity/pressure/time scales, MATLAB-style keys, `from_geometry`); `flow.boundary` (boundary faces, roles from tags/overrides/flux detection, exact closest point, `vessel_mask`, STL facets); `flow.seeding` (uniform in volume, flux-weighted `InletInjector`, `bubble_count`); `flow.model` (`MeshSeriesField` with per-point times, linear/cubic, periodic detection; `load_flow` → `FlowModel`); `flow.trajectories.generate_trajectories` → `GroundTruth` (rk4_cfl, wall slide, outlet re-entry with constant N, `Reentry` hook for random delays, pressure per bubble).

@@ -380,3 +380,19 @@ def test_few_times_and_single_bubble(pipe, inlet, integrator, n_frames, n_pulses
 def test_even_kernel_rejected():
     with pytest.raises(ValueError, match="odd"):
         smooth_distribution(np.ones((1, 5, 5)), 4, 1.0)
+
+
+def test_default_integrator_is_cell_crossing_on_the_grid(pipe, inlet):
+    """D-39: the PROTEUS grid defaults to exact cell crossing; other fields to rk4_cfl."""
+    from pyproteus.flow.streamlines import default_integrator
+
+    near = GridFlowField(pipe.vessel, pipe.grid)
+    assert default_integrator(near) == "cell_crossing"
+    assert (
+        default_integrator(GridFlowField(pipe.vessel, pipe.grid, interpolation="trilinear"))
+        == "rk4_cfl"
+    )
+    a = generate_streamlines(near, inlet, n_bubbles=6, size_distribution=(P, R), rng=3, **ACQ)
+    b = _run(pipe, inlet, "cell_crossing", n=6)
+    assert a.settings["integrator"] == "cell_crossing"
+    np.testing.assert_array_equal(a.positions, b.positions)

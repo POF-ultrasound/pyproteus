@@ -421,11 +421,11 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-233 — `ode23` exit point at exactly an acquisition time is dropped (measure-zero difference)
 - `_ode23_serial` removes the event row from the output; MATLAB's `intersect(t, acquisitionTimes)` would keep it if `te` equals an acquisition time bit for bit. Not reachable in practice (`te` is a located root). The failed-integration branch of `generate_streamlines` only fires for the batch integrators (`ode23` raises).
 
-## B-240 — `rk4_cfl` crawls when a stage leaves the domain (workaround in the trajectory engine)
+## B-240 — `rk4_cfl` crawls when a stage leaves the domain (fixed in `rk4_cfl`, 2026-11-30)
 - Where: `pyproteus.numerics.tracers.rk4_cfl` with a field that is 0 outside (every `FlowField`), near an outlet.
 - Symptom: a bubble one step from the outlet took millions of tiny steps (one `rk4_cfl` call ran for minutes).
 - Cause: RK4 stages past the boundary see velocity 0; the step control reads that as a steep velocity gradient (`h * L > cfl`) and rejects the step down to `hmin`, so the exit event never fires.
-- Workaround: `flow.trajectories` evaluates outside stage points at the closest point just inside the boundary (continuous extension); the exit event then fires normally. Proposal for `tracers` (not changed here): ignore stages outside the domain in the `L` estimate, or accept the step when the end point is outside and let the event locate the crossing. Test: every `test_flow_trajectories.py` run with outlets (would time out).
+- Workaround: `flow.trajectories` evaluates outside stage points at the closest point just inside the boundary (continuous extension); the exit event then fires normally. Fix (m4/flow-followups): `rk4_cfl` accepts a step whose end or last stage point crosses a terminal event once it is ≤ cfl/4 cells; that step follows the start velocity (Euler, linear interpolant for the event), exit accurate to O((cfl/4·cell)²L). The engine workaround was removed. Tests: `test_tracers.py::test_rk4_exit_with_zero_velocity_outside_does_not_crawl`, `test_rk4_exit_accuracy_in_accelerating_flow`.
 
 ## B-241 — VOXELISE misses grid rays through mesh edges or vertices (observation)
 - Where: `pyproteus.geometry.voxelise` (port of `VOXELISE.m`) used by `Boundary.vessel_mask(method="voxelise")`.

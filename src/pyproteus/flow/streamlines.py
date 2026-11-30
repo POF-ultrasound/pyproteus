@@ -8,7 +8,10 @@ Positions, velocities, stream numbers and radii are recorded at the acquisition
 times ``f / FrameRate + p * TimeBetweenPulses`` of every frame ``f`` and pulse ``p``.
 A radius is drawn per streamline segment.
 
-The integrator is an argument:
+The integrator is an argument. Default (``None``): ``"cell_crossing"`` on a
+nearest-voxel :class:`GridFlowField` (the PROTEUS grid; D-39: exact path, same exits as
+``ode23``, ~20x faster), ``"rk4_cfl"`` on any other field. Pass ``"ode23"`` for the
+parity path:
 
 ``"ode23"``
     PROTEUS: adaptive Bogacki-Shampine per bubble with a terminal exit event
@@ -57,6 +60,13 @@ __all__ = [
 
 Integrator = Literal["ode23", "ode23_batch", "cell_crossing", "rk4_cfl"]
 INTEGRATORS = ("ode23", "ode23_batch", "cell_crossing", "rk4_cfl")
+
+
+def default_integrator(field: FlowField) -> Integrator:
+    """``"cell_crossing"`` on a nearest-voxel :class:`GridFlowField`, else ``"rk4_cfl"`` (D-39)."""
+    if isinstance(field, GridFlowField) and field.interpolation == "nearest":
+        return "cell_crossing"
+    return "rk4_cfl"
 
 
 def acquisition_times(
@@ -136,7 +146,7 @@ def integrate_field(
     t_out: ArrayLike,
     start: ArrayLike | None = None,
     *,
-    integrator: Integrator = "ode23",
+    integrator: Integrator | None = None,
     ode_options: Mapping[str, Any] | None = None,
     max_step: float | None = None,
     cell_size: float | None = None,
@@ -152,6 +162,7 @@ def integrate_field(
     ``max_step`` overrides ``MaxStep``. ``cell_size``/``cfl`` are for ``rk4_cfl``
     (default: the smallest cell of a :class:`GridFlowField`).
     """
+    integrator = default_integrator(field) if integrator is None else integrator
     y0 = np.atleast_2d(np.asarray(y0, dtype=np.float64))
     t_out = np.asarray(t_out, dtype=np.float64).ravel()
     s = (
@@ -232,7 +243,7 @@ def generate_streamlines(
     time_between_pulses: float = 0.0,
     size_distribution: tuple[ArrayLike, ArrayLike],
     bulk: Any = None,
-    integrator: Integrator = "ode23",
+    integrator: Integrator | None = None,
     ode_options: Mapping[str, Any] | None = None,
     max_step: float | None = None,
     cell_size: float | None = None,
@@ -259,8 +270,10 @@ def generate_streamlines(
         Where the first bubbles start (default ``field.vessel``: all cells, weighted by
         ``density`` if present).
     integrator, ode_options, max_step, cell_size, cfl
-        See :func:`integrate_field`. ``max_step`` defaults to PROTEUS' ``get_step_size(bulk,
-        0.95, 5)`` when ``bulk`` has velocities and ``ode_options`` has no ``MaxStep``.
+        See :func:`integrate_field`; ``integrator=None`` picks :func:`default_integrator`
+        (``"ode23"`` reproduces PROTEUS, with ``rng=MatlabRNG``). ``max_step`` defaults to
+        PROTEUS' ``get_step_size(bulk, 0.95, 5)`` when ``bulk`` has velocities and
+        ``ode_options`` has no ``MaxStep``.
     rng
         ``MatlabRNG(seed)`` reproduces PROTEUS' ``rand`` stream with ``integrator="ode23"``;
         an int seeds a NumPy generator; ``None`` draws a fresh seed (recorded in the
@@ -268,8 +281,15 @@ def generate_streamlines(
     settings
         Extra JSON-able entries for ``GroundTruth.settings``.
     """
+    integrator = default_integrator(field) if integrator is None else integrator
     if integrator not in INTEGRATORS:
         raise ValueError(f"integrator must be one of {INTEGRATORS}, got {integrator!r}")
+    if isinstance(rng, MatlabRNG) and integrator != "ode23":
+        warnings.warn(
+            f"rng=MatlabRNG with integrator={integrator!r}: draws are batched, so the random "
+            "stream is not PROTEUS'; pass integrator='ode23' for the parity path",
+            stacklevel=2,
+        )
     if bulk is None:
         bulk = getattr(field, "vessel", None)
         if bulk is None:
