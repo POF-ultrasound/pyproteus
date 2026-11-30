@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -313,7 +314,7 @@ def test_binary_path_resolution(tmp_path, monkeypatch) -> None:
 
 def test_cpp_binary_command_line(tmp_path, monkeypatch) -> None:
     """Record flags, threads and device number reach the binary as MATLAB passes them."""
-    pytest.importorskip("kwave")
+    pytest.importorskip("kwave.solvers.cpp_simulation")  # imports h5py before the patch
     exe = tmp_path / "fake-binary"
     exe.write_text("")
     calls = []
@@ -338,6 +339,49 @@ def test_cpp_binary_command_line(tmp_path, monkeypatch) -> None:
     assert cmd[cmd.index("-t") + 1] == "3" and cmd[cmd.index("-g") + 1] == "1"
     assert env["KWAVE_LIBS"] == "/x"
     assert (run_dir / "kwave_input.h5").is_file()
+
+
+LD_ERROR = (
+    "kspaceFirstOrder-CUDA: error while loading shared libraries: "
+    "libhdf5_serial_hl.so.100: cannot open shared object file: No such file or directory"
+)
+
+
+def test_missing_shared_library_error_points_to_setup(tmp_path, monkeypatch) -> None:
+    """B-188: exit 127 from ld.so names the Linux library setup and wrappers."""
+    pytest.importorskip("kwave.solvers.cpp_simulation")  # imports h5py before the patch
+    exe = tmp_path / "kspaceFirstOrder-CUDA"
+    exe.write_text("")
+    monkeypatch.setattr(
+        kw.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 127, "", LD_ERROR)
+    )
+    medium, source, sensor = _tiny()
+    with pytest.raises(RuntimeError, match=r"(?s)\(127\).*libhdf5_serial_hl.*setup_linux_libs"):
+        kw.kspace_first_order(G, medium, source, sensor, pml_size=10, binary=exe,
+                              data_path=tmp_path / "data")  # fmt: skip
+    assert kw._missing_library_hint("fake failure") == ""
+
+
+WRAPPERS = Path(__file__).resolve().parents[2] / "tools" / "m3" / "bin"
+
+
+needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell wrapper, git symlinks")
+
+
+@needs_sh
+@pytest.mark.parametrize("name", [kw.OMP_NAME, kw.CUDA_NAME])
+def test_linux_wrapper_execs_named_binary_with_libs(name, tmp_path) -> None:
+    """B-188: tools/m3/bin/<name> runs KWAVE_BINARY_DIR/<name> with KWAVE_LIBS first."""
+    exe = tmp_path / name
+    exe.write_text('#!/bin/sh\necho "$0|$*|$LD_LIBRARY_PATH|$HDF5_DISABLE_VERSION_CHECK"\n')
+    exe.chmod(0o755)
+    env = {**os.environ, "KWAVE_BINARY_DIR": str(tmp_path), "KWAVE_LIBS": "/libs",
+           "LD_LIBRARY_PATH": "/old"}  # fmt: skip
+    env.pop("HDF5_DISABLE_VERSION_CHECK", None)
+    assert kw.binary_path("gpu" if name == kw.CUDA_NAME else "cpu", WRAPPERS).name == name
+    r = subprocess.run([str(WRAPPERS / name), "-i", "a b"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == f"{exe}|-i a b|/libs:/old|2"  # 1.10.7 headers, 1.10.6 lib
 
 
 # --- binary runs (skip without it)
@@ -452,3 +496,16 @@ def test_cpp_data_path_unique_folders_and_delete_data(binary, tmp_path) -> None:
         assert (d / "kwave_input.h5").is_file() and (d / "kwave_output.h5").is_file()
     # the OpenMP binary is not bit-reproducible run to run (~1e-6 rel seen)
     assert _rel(b["p"], a["p"]) < 1e-5 and _rel(c["p"], a["p"]) < 1e-5
+
+
+@needs_sh
+def test_linux_wrapper_reports_missing_binary(tmp_path) -> None:
+    env = {**os.environ, "KWAVE_BINARY_DIR": str(tmp_path)}
+    r = subprocess.run([str(WRAPPERS / kw.CUDA_NAME)], env=env, capture_output=True, text=True)
+    assert r.returncode == 127 and "no executable kspaceFirstOrder-CUDA" in r.stderr
+
+
+def test_missing_libcuda_hint_names_the_driver() -> None:
+    err = "x: error while loading shared libraries: libcuda.so.1: cannot open shared object file"
+    assert "driver" in kw._missing_library_hint(err)
+    assert "setup_linux_libs" not in kw._missing_library_hint(err)

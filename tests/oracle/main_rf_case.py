@@ -187,20 +187,33 @@ def build(eng: Any, oracle_path: Path, root: Path, case: Case) -> tuple[Path, Pa
 
 
 def transmit_only_rf(
-    settings_file: Path, gt: Path, *, binary_path: Any = None, binary_env: Any = None, seed: int = 0
+    settings_file: Any,
+    gt: Path,
+    *,
+    binary_path: Any = None,
+    binary_env: Any = None,
+    seed: int = 0,
+    device_number: int | None = None,
 ) -> list[np.ndarray]:
     """pyproteus RF of the transducer's own transmit (no bubbles), one array per pulse.
 
     The RF of ``main_RF`` is this plus the bubble echoes; errors are reported
     against ``max |RF - transmit_only_rf|`` (the bubble part), which the
-    transmit cross-talk would otherwise hide.
+    transmit cross-talk would otherwise hide. ``settings_file`` may be a
+    :class:`~pyproteus.config.Settings` (e.g. with ``Solver = '3DG'``).
     """
     from pyproteus.acoustic import compute_RF_data, define_source_transducer, run_simulation
     from pyproteus.acoustic.main import _nt, _with_seq_pulse, prepare_simulation
     from pyproteus.acoustic.setup import setup_run
     from pyproteus.numerics import MatlabRNG
 
-    setup = setup_run(settings_file, gt, gt.parent / "_transmit_only", binary_path=binary_path)
+    setup = setup_run(
+        settings_file,
+        gt,
+        gt.parent / "_transmit_only",
+        binary_path=binary_path,
+        device_number=device_number,
+    )
     setup.settings.Medium.Save = False
     prep = prepare_simulation(setup, rng=MatlabRNG(seed))
     rp = prep.run_param
