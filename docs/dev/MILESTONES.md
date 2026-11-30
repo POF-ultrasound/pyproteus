@@ -162,6 +162,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [x] `exitVesselFcn` (2026-11-30); [ ] `filter_points`, `filter_points_proximity`
 - [x] General flow readers `flow.read_flow_source` (meshio; steady/mean/instantaneous/series, XDMF + compressed HDF5) (2026-11-30, replaces the vtu2matlab step, B-220..222)
 - [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
+- [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
 - [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)
 
 ### Geometry

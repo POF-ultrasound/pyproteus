@@ -559,3 +559,16 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | `vtu2matlab` (external MATLAB step, not in the PROTEUS repo functions) | `flow.read_flow_source` (meshio: VTU/VTK/Gmsh/XDMF, steady and time series, lazy per step; D-15). Replaces the alphaShape/vtkToolbox conversion and the 2.8 GB `.mat`; `load_vessel_data` still reads `vtu.mat` for parity | exact on points, cells, fields (synthetic files) | `test_flow_source.py` | ✅ |
 | `randi_weighted`, `draw_start_position` | `flow.randi_weighted`, `flow.draw_start_position` (`rng`: `Generator` or `MatlabRNG`, B-210) | exact/float with the same `MatlabRNG` stream | `test_flow.py::test_randi_weighted_same_stream`, `test_draw_start_position_same_stream` | ✅ |
 | `draw_random_radii` | `flow.draw_random_radii` (Q-210) | float with the same `MatlabRNG` stream | `test_flow.py::test_draw_random_radii_same_stream` | ✅ |
+
+## Mesh-backed flow fields (`pyproteus.flow.mesh`, `timefield`, `resample`; D-15 additions, M4)
+
+No PROTEUS counterpart: PROTEUS only has the cubic-cell grid (`GridFlowField`, unchanged and still the parity path). Tests are analytic, no oracle (`tests/unit/test_flow_mesh.py`). Selecting these backends changes results vs PROTEUS [R].
+
+| Where | PROTEUS | pyproteus | Why |
+|---|---|---|---|
+| flow mesh | cubic cells only, first vertex, via `vtu2matlab` | `UnstructuredMesh`/`MeshFlowField` on tetra, hexahedron, wedge, straight tetra10 (B-227), point or cell data | any CFD mesh (FEniCS/dolfinx, OpenFOAM, Nek exports through meshio) |
+| point location | grid rounding | multi-level bucket grid + exact containment, no Delaunay (B-226) | concave and anisotropic, multi-scale meshes |
+| interpolation | nearest voxel | shape functions (point data), constant (cell data) (B-228) | linear fields exact |
+| domain | voxel with `v ≠ 0` | mesh cells, walls inside; `GridFlowField(inside_mask=...)` for resampled grids (B-225) | wall cells are not holes |
+| time | steady | `TimeInterpolator`: linear, lazy 2-step window, periodic (B-229) | time series |
+| mesh → grid | — | `resample_to_grid(field, h)` → `GridFlowField` with mask (B-228) | reuse the fast grid path; cross-check |
