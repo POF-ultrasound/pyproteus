@@ -45,8 +45,6 @@ __all__ = [
     "load_vessel_data",
     "randi_weighted",
     "read_flow_source",
-
     "resample_to_grid",
-
     "synthetic_pipe",
 ]

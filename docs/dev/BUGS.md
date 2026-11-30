@@ -369,6 +369,16 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - D-15 proposal (not built): a direct VTU reader (meshio) would remove the `vtu2matlab` step (alphaShape, vtkToolbox, MATLAB) and the 2.8 GB `.mat`; cell connectivity and `cellData` come straight from the `.vtu`. Needs only `meshio`; the zero-velocity filter and grid construction in `build_vessel` stay as they are.
 
 
+## B-220 — meshio `TimeSeriesWriter` writes the HDF5 file into the working directory (tooling quirk)
+- `TimeSeriesWriter(path)` creates `<stem>.h5` relative to the cwd, not next to the XDMF file, and references it by bare name. A file written elsewhere is unreadable by any reader that resolves paths against the XDMF location. Tests `chdir` into `tmp_path`. Reading is unaffected (meshio resolves relative to the XDMF).
+
+## B-221 — meshio XDMF reader needs a `<Time>` per step and ignores `TimeType`/hyperslab time lists (limitation)
+- `TimeSeriesReader.read_data` raises if a step has no `<Time Value=...>`; time given as a `TimeType="List"` or an `Information` element is not supported. `read_flow_source` raises a clear `ValueError` naming the step. Not seen in dolfinx/ParaView exports; add an own parser (h5py + ElementTree) only if a real file needs it.
+
+## B-222 — meshio reads whole datasets per step, no spatial slicing (design limit)
+- `read_data(k)` reads each attribute dataset completely (`f[()]`) and re-reads nothing else, so memory per call is one step (as intended). A step stored as many small spatial chunks decompresses slowly; whole-step chunking is the recommended layout. Points/cells are read once and kept in `FlowSource`. Revisit with an h5py slice reader only if profiling on a real series shows a cost.
+
+
 ## B-225 — mesh-backed fields: the flow domain is the mesh, not `v ≠ 0` (design difference; PROTEUS path unchanged)
 - Where: `pyproteus.flow.mesh.MeshFlowField`, `flow.resample.resample_to_grid`, `flow.field.GridFlowField(inside_mask=...)` vs `load_vessel_data.m` (drops zero-velocity cells, so a wall cell is a hole).
 - New backends (D-15 additions, design note §8 decision 5): every mesh cell is inside, including wall cells with zero velocity; velocity is 0 outside. `resample_to_grid` takes the domain from mesh containment and stores it as an explicit `inside_mask` on the `GridFlowField` (all inside nodes are cells, zero velocities included). `GridFlowField(vessel, grid)` without a mask is unchanged (PROTEUS rule, `test_flow.py` untouched).
@@ -398,14 +408,3 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.timefield.TimeInterpolator`.
 - Linear in time between stored steps, LRU window of 2 lazily loaded steps (`load(k)` returns a velocity array on a fixed `UnstructuredMesh`, located once per call, or any steady `FlowField`). Periodic: `period=None` means the last stored step is the cycle end (same state as step 0, `period = t_last − t0`); `period > t_last − t0` adds the closing interval back to step 0 (cycle stored without its end point). Non-periodic: `ValueError` outside `[t0, t_last]` (no silent clamping). One step = steady. The velocity is only C⁰ at stored steps: cap the integrator step at a fraction of the data step and restart at step boundaries (design note §4) when wiring the tracking.
 - Test: `test_flow_mesh.py::test_time_interpolation_linear_exact_steps_and_laziness`, `test_time_interpolation_periodic_wrap`, `test_time_interpolation_over_flow_fields_and_single_step`.
-
-## B-220 — meshio `TimeSeriesWriter` writes the HDF5 file into the working directory (tooling quirk)
-- `TimeSeriesWriter(path)` creates `<stem>.h5` relative to the cwd, not next to the XDMF file, and references it by bare name. A file written elsewhere is unreadable by any reader that resolves paths against the XDMF location. Tests `chdir` into `tmp_path`. Reading is unaffected (meshio resolves relative to the XDMF).
-
-## B-221 — meshio XDMF reader needs a `<Time>` per step and ignores `TimeType`/hyperslab time lists (limitation)
-- `TimeSeriesReader.read_data` raises if a step has no `<Time Value=...>`; time given as a `TimeType="List"` or an `Information` element is not supported. `read_flow_source` raises a clear `ValueError` naming the step. Not seen in dolfinx/ParaView exports; add an own parser (h5py + ElementTree) only if a real file needs it.
-
-## B-222 — meshio reads whole datasets per step, no spatial slicing (design limit)
-- `read_data(k)` reads each attribute dataset completely (`f[()]`) and re-reads nothing else, so memory per call is one step (as intended). A step stored as many small spatial chunks decompresses slowly; whole-step chunking is the recommended layout. Points/cells are read once and kept in `FlowSource`. Revisit with an h5py slice reader only if profiling on a real series shows a cost.
-
-
