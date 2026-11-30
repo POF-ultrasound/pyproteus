@@ -16,7 +16,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from pyproteus.flow.vessel import VesselGrid, VesselStruct, get_velocity, get_vtu_indices
-from pyproteus.numerics import sub2ind
+from pyproteus.numerics import matlab_round, sub2ind
 
 
 @runtime_checkable
@@ -49,16 +49,33 @@ class GridFlowField:
     linearly between the eight surrounding voxel centres; voxels outside the
     vessel count as zero velocity (no slip), so the speed falls to zero over the
     wall layer. ``inside`` is the nearest-voxel test in both modes.
+
+    ``inside_mask`` (optional, bool ``grid.shape``): the flow domain per grid
+    node. ``None`` (default) is the PROTEUS rule: a node is inside when it holds
+    a cell, and cells with zero velocity were dropped when the vessel was built.
+    With a mask, a point is inside when its nearest node is in the grid and in
+    the mask (zero-velocity wall nodes stay inside), and the velocity is zero
+    outside the mask (D-15; used by :func:`~pyproteus.flow.resample.resample_to_grid`).
     """
 
     def __init__(
-        self, vessel: VesselStruct, grid: VesselGrid, interpolation: str = "nearest"
+        self,
+        vessel: VesselStruct,
+        grid: VesselGrid,
+        inside_mask: ArrayLike | None = None,
+        interpolation: str = "nearest",
     ) -> None:
         if vessel.velocities is None:
             raise ValueError("the vessel has no velocities")
         if interpolation not in ("nearest", "trilinear"):
             raise ValueError("interpolation must be 'nearest' or 'trilinear'")
         self.vessel, self.grid, self.interpolation = vessel, grid, interpolation
+        self.inside_mask = None
+        if inside_mask is not None:
+            mask = np.asarray(inside_mask, dtype=bool)
+            if mask.shape != grid.shape:
+                raise ValueError(f"inside_mask must have shape {grid.shape}, got {mask.shape}")
+            self.inside_mask = mask
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
@@ -105,18 +122,27 @@ class GridFlowField:
         return v
 
     def cell_inside(self, ijk: ArrayLike) -> np.ndarray:
+        if self.inside_mask is not None:
+            sub = np.atleast_2d(np.asarray(ijk, dtype=np.intp))
+            shape = np.array(self.grid.shape)
+            ok = np.all((sub >= 0) & (sub < shape), axis=1)
+            c = np.clip(sub, 0, shape - 1)
+            return ok & self.inside_mask[c[:, 0], c[:, 1], c[:, 2]]
         return self.cell_list_index(ijk) >= 0
 
     def negated(self) -> GridFlowField:
         """The same grid with reversed velocities (backpropagation)."""
         v = dataclasses.replace(self.vessel, velocities=-self.vessel.velocities)
-        return GridFlowField(v, self.grid, self.interpolation)
+        return GridFlowField(v, self.grid, self.inside_mask, self.interpolation)
 
     # -- FlowField ------------------------------------------------------------
 
     def velocity(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
         if self.interpolation == "nearest":
-            return get_velocity(points, self.grid, self.vessel.velocities)
+            v = get_velocity(points, self.grid, self.vessel.velocities)
+            if self.inside_mask is not None:
+                v[~self._in_mask(points)] = 0.0
+            return v
         p = np.atleast_2d(np.asarray(points, dtype=np.float64))
         u = (p - self.origin) / self.spacing
         i0 = np.floor(u)
@@ -132,7 +158,23 @@ class GridFlowField:
         return out
 
     def inside(self, points: ArrayLike, t: float = 0.0) -> np.ndarray:
+        if self.inside_mask is not None:
+            return self._in_mask(points)
         return get_vtu_indices(points, self.grid) >= 0
+
+    def _in_mask(self, points: ArrayLike) -> np.ndarray:
+        """Nearest node (``get_vtu_indices`` rounding) is in the grid and in the mask."""
+        p = np.atleast_2d(np.asarray(points, dtype=np.float64))
+        g = self.grid
+        ok = np.ones(p.shape[0], dtype=bool)
+        sub = []
+        for d, (axis, h) in enumerate(((g.X, g.dX), (g.Y, g.dY), (g.Z, g.dZ))):
+            i = matlab_round((p[:, d] - axis[0]) / h)
+            ok &= (i >= 0) & (i <= axis.size - 1)  # False for NaN
+            sub.append(np.where(ok, i, 0).astype(np.intp))
+        for s in sub:
+            s[~ok] = 0
+        return ok & self.inside_mask[sub[0], sub[1], sub[2]]
 
 
 class NegatedField:

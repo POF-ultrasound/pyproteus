@@ -163,6 +163,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [x] General flow readers `flow.read_flow_source` (meshio; steady/mean/instantaneous/series, XDMF + compressed HDF5) (2026-11-30, replaces the vtu2matlab step, B-220..222)
 - [x] `generate_streamlines` (integrator argument: `ode23` serial parity, `ode23_batch`, `cell_crossing`, `rk4_cfl`; trilinear `GridFlowField`), `backpropagation` (2026-11-30, `flow.streamlines`, `flow.preprocess`; renal tree parity, `tools/m4/streamline_study.py`)
 - [x] Ground-truth output (D-38): `io.GroundTruth` + HDF5 writer/reader, `main_RF` reads it, optional `Frame_N.mat` export (2026-11-30); notebook `examples/streamlines.ipynb`
+- [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
 
 ### Geometry
 - [ ] Reference geometries (renal tree, mouse brain) from Zenodo via pooch (m1-grid-medium, PR #18)

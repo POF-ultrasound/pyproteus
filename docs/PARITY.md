@@ -566,3 +566,16 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | ground truth `Frame_N.mat` per frame | one HDF5 per run (`io.GroundTruth`, D-38), `Frame_N.mat` only as optional export; `main_RF` reads both | n/a (format) | `tests/unit/test_streamlines.py::test_main_rf_reads_hdf5_like_the_matlab_folder` | ✅ |
 | nearest-voxel velocity only | `GridFlowField(interpolation="trilinear")` option (D-37), tracers `cell_crossing`, `rk4_cfl` | new (not in PROTEUS) | `test_trilinear_velocity`, `test_integrators_agree_on_the_nearest_voxel_field` | ✅ |
 
+
+## Mesh-backed flow fields (`pyproteus.flow.mesh`, `timefield`, `resample`; D-15 additions, M4)
+
+No PROTEUS counterpart: PROTEUS only has the cubic-cell grid (`GridFlowField`, unchanged and still the parity path). Tests are analytic, no oracle (`tests/unit/test_flow_mesh.py`). Selecting these backends changes results vs PROTEUS [R].
+
+| Where | PROTEUS | pyproteus | Why |
+|---|---|---|---|
+| flow mesh | cubic cells only, first vertex, via `vtu2matlab` | `UnstructuredMesh`/`MeshFlowField` on tetra, hexahedron, wedge, straight tetra10 (B-227), point or cell data | any CFD mesh (FEniCS/dolfinx, OpenFOAM, Nek exports through meshio) |
+| point location | grid rounding | multi-level bucket grid + exact containment, no Delaunay (B-226) | concave and anisotropic, multi-scale meshes |
+| interpolation | nearest voxel | shape functions (point data), constant (cell data) (B-228) | linear fields exact |
+| domain | voxel with `v ≠ 0` | mesh cells, walls inside; `GridFlowField(inside_mask=...)` for resampled grids (B-225) | wall cells are not holes |
+| time | steady | `TimeInterpolator`: linear, lazy 2-step window, periodic (B-229) | time series |
+| mesh → grid | — | `resample_to_grid(field, h)` → `GridFlowField` with mask (B-228) | reuse the fast grid path; cross-check |

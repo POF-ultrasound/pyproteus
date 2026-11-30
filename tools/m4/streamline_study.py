@@ -160,7 +160,7 @@ def main() -> None:
         t0 = time.perf_counter()
         runs[name] = integrate_field(field, y0, t_acq, **kw)
         print(f"{name:18s} {time.perf_counter() - t0:8.2f} s for {n} bubbles")
-    tri = GridFlowField(vessel, grid, "trilinear")
+    tri = GridFlowField(vessel, grid, interpolation="trilinear")
     t0 = time.perf_counter()
     runs["rk4_cfl trilinear"] = integrate_field(
         tri, y0, t_acq, integrator="rk4_cfl", max_step=max_step

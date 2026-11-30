@@ -5,6 +5,7 @@ and the inlet preprocessing come on top of these.
 """
 
 from pyproteus.flow.field import FlowField, GridFlowField, NegatedField, exit_event
+from pyproteus.flow.mesh import Location, MeshFlowField, UnstructuredMesh
 from pyproteus.flow.preprocess import (
     Backpropagation,
     backpropagation,
@@ -14,6 +15,7 @@ from pyproteus.flow.preprocess import (
     points_to_distribution,
     smooth_distribution,
 )
+from pyproteus.flow.resample import resample_to_grid
 from pyproteus.flow.sampling import draw_random_radii, draw_start_position, randi_weighted
 from pyproteus.flow.source import FieldData, FlowSource, read_flow_source
 from pyproteus.flow.streamlines import (
@@ -23,6 +25,7 @@ from pyproteus.flow.streamlines import (
     integrate_field,
 )
 from pyproteus.flow.synthetic import SyntheticVessel, synthetic_pipe
+from pyproteus.flow.timefield import TimeInterpolator
 from pyproteus.flow.vessel import (
     VesselGrid,
     VesselStruct,
@@ -40,8 +43,12 @@ __all__ = [
     "FlowField",
     "FlowSource",
     "GridFlowField",
+    "Location",
+    "MeshFlowField",
     "NegatedField",
     "SyntheticVessel",
+    "TimeInterpolator",
+    "UnstructuredMesh",
     "VesselGrid",
     "VesselStruct",
     "acquisition_times",
@@ -64,6 +71,7 @@ __all__ = [
     "points_to_distribution",
     "randi_weighted",
     "read_flow_source",
+    "resample_to_grid",
     "smooth_distribution",
     "synthetic_pipe",
 ]

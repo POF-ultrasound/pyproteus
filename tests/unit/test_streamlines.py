@@ -53,7 +53,7 @@ def inlet(pipe):
 
 
 def _run(pipe, inlet, integrator, interpolation="nearest", rng=3, n=24, **kw):
-    field = GridFlowField(pipe.vessel, pipe.grid, interpolation)
+    field = GridFlowField(pipe.vessel, pipe.grid, interpolation=interpolation)
     return generate_streamlines(
         field,
         inlet,
@@ -129,7 +129,7 @@ def test_integrators_agree_on_the_nearest_voxel_field(pipe):
 
 
 def test_trilinear_velocity(pipe):
-    f = GridFlowField(pipe.vessel, pipe.grid, "trilinear")
+    f = GridFlowField(pipe.vessel, pipe.grid, interpolation="trilinear")
     g = pipe.grid
     # at a cell centre, trilinear equals the cell velocity
     c = pipe.vessel.points[::37]
@@ -153,7 +153,7 @@ def test_trilinear_velocity(pipe):
 
 
 def test_cell_crossing_rejects_other_fields(pipe):
-    f = GridFlowField(pipe.vessel, pipe.grid, "trilinear")
+    f = GridFlowField(pipe.vessel, pipe.grid, interpolation="trilinear")
     with pytest.raises(ValueError, match="nearest"):
         integrate_field(f, pipe.vessel.points[:2], [0.0, 0.01], integrator="cell_crossing")
 

@@ -414,7 +414,7 @@ def generate_streamlines_from_folder(
     }
     kwargs.setdefault("ode_options", options)
     return generate_streamlines(
-        GridFlowField(vessel, grid, interpolation),
+        GridFlowField(vessel, grid, interpolation=interpolation),
         inlet,
         n_bubbles=n_bubbles,
         n_pulses=n_pulses,
