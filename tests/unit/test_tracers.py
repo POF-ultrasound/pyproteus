@@ -446,3 +446,27 @@ def test_rk4_exit_accuracy_in_accelerating_flow() -> None:
     t_exit = np.log(1.3 / (1 + 0.3 * x0)) / 0.3
     np.testing.assert_allclose(r.te, t_exit, atol=3e-5)  # ~ (0.0125)^2 * 0.3 * 1.3 / 2
     assert np.all(r.nfailed <= 6)
+
+
+def test_rk4_backward_exit_does_not_crawl() -> None:
+    """B-240 fix integrating backwards (decreasing t_out): exit through x = 0."""
+
+    class Slab:
+        time_range = (-np.inf, np.inf)
+
+        def inside(self, Y, t=0.0):
+            return np.atleast_2d(Y)[:, 0] > 0.0
+
+        def velocity(self, Y, t=0.0):
+            Y = np.atleast_2d(Y)
+            v = np.zeros_like(Y)
+            v[:, 0] = np.where(self.inside(Y), 1.0 + 0.3 * Y[:, 0], 0.0)
+            return v
+
+    s = Slab()
+    x0 = np.array([1.0, 0.4])
+    Y0 = np.column_stack([x0, np.zeros(2), np.zeros(2)])
+    r = rk4_cfl(field_rhs(s), [3.0, 0.0], Y0, cell_size=0.1, events=field_exit_event(s))
+    t_exit = 3.0 - np.log(1 + 0.3 * x0) / 0.3  # x(t) back to 0
+    np.testing.assert_allclose(r.te, t_exit, atol=3e-5)
+    assert np.all(r.nfailed <= 6)

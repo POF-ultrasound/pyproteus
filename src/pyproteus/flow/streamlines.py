@@ -284,6 +284,12 @@ def generate_streamlines(
     integrator = default_integrator(field) if integrator is None else integrator
     if integrator not in INTEGRATORS:
         raise ValueError(f"integrator must be one of {INTEGRATORS}, got {integrator!r}")
+    if isinstance(rng, MatlabRNG) and integrator != "ode23":
+        warnings.warn(
+            f"rng=MatlabRNG with integrator={integrator!r}: draws are batched, so the random "
+            "stream is not PROTEUS'; pass integrator='ode23' for the parity path",
+            stacklevel=2,
+        )
     if bulk is None:
         bulk = getattr(field, "vessel", None)
         if bulk is None:
