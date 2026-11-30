@@ -323,3 +323,12 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.matfile.read_vtu_mat` vs `load_vessel_data.m` (`load(filename,'vtuStruct')`).
 - PROTEUS loads the whole struct (points, all cell vertices, every cell field; 0.7 GB renal tree, 2.8 GB mouse brain on disk). pyproteus reads `points`, the velocity field and only row 0 of `cells` from the HDF5 file (MATLAB arrays are stored transposed). Small v5 files (the synthetic test file) go through SciPy.
 - D-15 proposal (not built): a direct VTU reader (meshio) would remove the `vtu2matlab` step (alphaShape, vtkToolbox, MATLAB) and the 2.8 GB `.mat`; cell connectivity and `cellData` come straight from the `.vtu`. Needs only `meshio`; the zero-velocity filter and grid construction in `build_vessel` stay as they are.
+
+## B-220 — meshio `TimeSeriesWriter` writes the HDF5 file into the working directory (tooling quirk)
+- `TimeSeriesWriter(path)` creates `<stem>.h5` relative to the cwd, not next to the XDMF file, and references it by bare name. A file written elsewhere is unreadable by any reader that resolves paths against the XDMF location. Tests `chdir` into `tmp_path`. Reading is unaffected (meshio resolves relative to the XDMF).
+
+## B-221 — meshio XDMF reader needs a `<Time>` per step and ignores `TimeType`/hyperslab time lists (limitation)
+- `TimeSeriesReader.read_data` raises if a step has no `<Time Value=...>`; time given as a `TimeType="List"` or an `Information` element is not supported. `read_flow_source` raises a clear `ValueError` naming the step. Not seen in dolfinx/ParaView exports; add an own parser (h5py + ElementTree) only if a real file needs it.
+
+## B-222 — meshio reads whole datasets per step, no spatial slicing (design limit)
+- `read_data(k)` reads each attribute dataset completely (`f[()]`) and re-reads nothing else, so memory per call is one step (as intended). A step stored as many small spatial chunks decompresses slowly; whole-step chunking is the recommended layout. Points/cells are read once and kept in `FlowSource`. Revisit with an h5py slice reader only if profiling on a real series shows a cost.

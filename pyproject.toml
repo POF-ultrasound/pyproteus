@@ -34,10 +34,13 @@ dependencies = [
 [project.optional-dependencies]
 cuda = ["cupy-cuda12x>=13"]
 gui = ["nicegui>=2"]
+# Flow-data readers (VTU/VTK/Gmsh/XDMF); blosc/zstd-compressed XDMF also need hdf5plugin.
+flow = ["meshio>=5.3"]
 # MATLAB Engine for R2025a; needs a local MATLAB install and Python <=3.12.
 oracle = ["matlabengine==25.1.*"]
 docs = ["mkdocs-material>=9", "mkdocstrings[python]>=0.25"]
 dev = [
+    "meshio>=5.3",
     "pytest>=8",
     "pytest-xdist>=3",
     "hypothesis>=6.100",
