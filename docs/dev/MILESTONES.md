@@ -157,13 +157,13 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 
 ### Streamlines
 - [x] `load_vessel_data` (reads vtu.mat; direct VTU reader proposed, B-212), `get_vtu_indices`, `get_velocity`, `get_step_size` (2026-11-30, `pyproteus.flow`)
-- [ ] `points_to_distribution`, `smooth_distribution` (`convn` same), `get_probability_density`
+- [x] `points_to_distribution`, `smooth_distribution` (`convn` same), `get_probability_density` (2026-11-30, `flow.preprocess`; Q-230)
 - [x] `randi_weighted`, `draw_start_position`, `draw_random_radii` (2026-11-30)
-- [x] `exitVesselFcn` (2026-11-30); [ ] `filter_points`, `filter_points_proximity`
+- [x] `exitVesselFcn` (2026-11-30); [x] `filter_points`, `filter_points_proximity` (2026-11-30)
 - [x] General flow readers `flow.read_flow_source` (meshio; steady/mean/instantaneous/series, XDMF + compressed HDF5) (2026-11-30, replaces the vtu2matlab step, B-220..222)
-- [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
+- [x] `generate_streamlines` (integrator argument: `ode23` serial parity, `ode23_batch`, `cell_crossing`, `rk4_cfl`; trilinear `GridFlowField`), `backpropagation` (2026-11-30, `flow.streamlines`, `flow.preprocess`; renal tree parity, `tools/m4/streamline_study.py`)
+- [x] Ground-truth output (D-38): `io.GroundTruth` + HDF5 writer/reader, `main_RF` reads it, optional `Frame_N.mat` export (2026-11-30); notebook `examples/streamlines.ipynb`
 - [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
-- [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)
 - [x] General-flow trajectory engine (W2-G, D-33..D-38): PVD/VTU-list/Gmsh/SimVascular/OpenFOAM readers, field mapping, placement, boundary roles (tags/override/auto), acoustic vessel mask, uniform/bolus seeding, flux-weighted re-entry, wall slide, rk4_cfl, non-periodic/periodic time, pressure per bubble; Poiseuille + Womersley validation, svMultiPhysics sample (2026-11-30, `flow.trajectories`, B-240..B-246)
 
 ### Geometry
@@ -171,7 +171,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [x] Port `VOXELISE` (keep the notice; the licence is BSD-3-Clause) (2026-11-23, moved into M1: `pyproteus.geometry`, also `READ_stl` and the `define_medium` vessel block; 100 % voxel parity)
 
 ### Done when
-- [ ] Streamlines: paths agree until the first voxel flip, and the distributions match (D-13)
+- [x] Streamlines: paths agree until the first voxel flip, and the distributions match (D-13) (2026-11-30: synthetic pipe and renal tree, serial `ode23`)
 - [ ] Full pipeline from geometry to RF matches MATLAB on a small case
 
 ## M5: execution and hardware
