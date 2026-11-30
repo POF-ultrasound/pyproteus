@@ -330,3 +330,22 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Measured on the synthetic voxel tube (Poiseuille + swirl, 2000 bubbles): against the exact solution (`numerics.cell_crossing`), 132 bubbles (6.6 %) leave the domain more than 1 ms late, worst 23 ms and 2 voxels in position. The error test only sees steps that straddle a velocity jump, so it does not bound the trajectory error. Tightened ode23 (`RelTol` 1e-9, `MaxStep` 1e-4) converges to `cell_crossing` within 5e-9 s.
 - On converging faces (sliding) ode23 needs ~1/RelTol steps: 6730 steps at 1e-4, against 10 face crossings for `cell_crossing` (`tests/unit/test_tracers.py::test_converging_face_slides_filippov`).
 - Consequence (D-32): parity runs reproduce PROTEUS including this error; `cell_crossing` is the accurate option for the steady nearest-voxel field.
+
+## B-210 — PROTEUS `randi_weighted` needs the Curve Fitting Toolbox (`subplus`); pyproteus has no such dependency (difference)
+- Where: `streamline-module/private/randi_weighted.m:11` (`find(subplus(Pcml - x),1)`), used by `draw_start_position` for the inlet density.
+- Symptom: without the toolbox licence MATLAB errors with "subplus requires Curve Fitting Toolbox" (here: the oracle MATLAB lacks it).
+- Port: `pyproteus.flow.randi_weighted` is a binary search on the cumulative sum (`searchsorted(..., side="right")`, the first entry above the uniform draw); same draws as MATLAB for the same uniform stream. Oracle tests use the test-only shim `tests/oracle/shims/subplus.m` (`max(x,0)`, documented definition). D-15.
+- Test: `tests/oracle/test_flow.py::test_randi_weighted_same_stream`, `test_draw_start_position_same_stream[True-*]`.
+
+## B-211 — grid → cell lookup is a sorted-index search, not a sparse vector (design change, same results)
+- Where: `pyproteus.flow.vessel.VesselGrid` / `get_vtu_indices` vs `load_vessel_data.m` (`Grid.vtu_indices = sparse(ind, 1, 1:N, NX*NY*NZ, 1)`) and `get_vtu_indices.m`.
+- Change (D-15): keep the sorted linear indices of the occupied cells and their list index; look queries up with `searchsorted`. Memory ∝ number of cells instead of the bounding-box voxel count; no SciPy sparse; results identical on every grid node and query tested (ties at .5, outside, NaN/±Inf).
+- Conventions: 0-based list index, `-1` outside (MATLAB: 1-based, `0`). `exit_vessel_fcn` still returns MATLAB's value (1-based index, zero outside) because the ODE event needs a zero crossing.
+- Two cells on one grid point: MATLAB `sparse` silently adds their indices (a meaningless index); `build_vessel` raises `ValueError`.
+- Test: `tests/oracle/test_flow.py::test_load_vessel_data`, `test_get_vtu_indices_and_velocity`, `test_exit_vessel_fcn`; `tests/unit/test_flow.py`.
+
+## B-212 — `vtu.mat` v7.3 is read with h5py, only the first cell vertex (design change, same results)
+- Where: `pyproteus.flow.matfile.read_vtu_mat` vs `load_vessel_data.m` (`load(filename,'vtuStruct')`).
+- PROTEUS loads the whole struct (points, all cell vertices, every cell field; 0.7 GB renal tree, 2.8 GB mouse brain on disk). pyproteus reads `points`, the velocity field and only row 0 of `cells` from the HDF5 file (MATLAB arrays are stored transposed). Small v5 files (the synthetic test file) go through SciPy.
+- D-15 proposal (not built): a direct VTU reader (meshio) would remove the `vtu2matlab` step (alphaShape, vtkToolbox, MATLAB) and the 2.8 GB `.mat`; cell connectivity and `cellData` come straight from the `.vtu`. Needs only `meshio`; the zero-velocity filter and grid construction in `build_vessel` stay as they are.
+
