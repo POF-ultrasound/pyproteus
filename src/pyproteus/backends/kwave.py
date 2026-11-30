@@ -650,6 +650,19 @@ def read_cpp_output(output_file: str, record: Iterable[str], n_sensor: int, Nt: 
     return out
 
 
+def _missing_library_hint(stderr: str) -> str:
+    """Advice when the binary cannot load its shared libraries (B-188)."""
+    if "error while loading shared libraries" in stderr:  # Linux ld.so
+        return (
+            "\nk-wave-python's Linux binaries are built on Ubuntu 22.04 (HDF5 1.10 as "
+            "libhdf5_serial*, CUDA 13 for the CUDA binary). Run tools/m3/setup_linux_libs.sh "
+            "and pass binary_path='tools/m3/bin' (or set PYPROTEUS_KWAVE_BINARY)."
+        )
+    if "Library not loaded" in stderr:  # macOS dyld
+        return "\nOn macOS use the D-10 wrapper tools/tracer_bullet/bin (setup_libs.sh)."
+    return ""
+
+
 def _run_cpp(
     kgrid, kw_grid, medium, source, sensor, record, exe, binary_env, data_dir, device, device_num,
     num_threads, common,
@@ -665,6 +678,7 @@ def _run_cpp(
     if r.returncode != 0:
         raise RuntimeError(
             f"k-Wave binary failed ({r.returncode}): {' '.join(cmd)}\n{r.stdout}\n{r.stderr}"
+            + _missing_library_hint(r.stderr)
         )
     return read_cpp_output(output_file, record, int(np.count_nonzero(sensor.mask)), kgrid.Nt)
 

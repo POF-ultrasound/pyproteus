@@ -20,7 +20,10 @@ Medium case: P4-1 with 32 elements (9.4 mm), PPW 6, bounding box
 10 × 6 × 2 mm from 10 mm depth, 200 bubbles, 2 frames, 2 interactions,
 Standard pulsing, GUI-default medium (Inhomogeneity 0.02, BonA 6, 0.75 dB/cm/MHz^1.5).
 
-Cluster commands (from the repository root, env with pyproteus[dev] + cupy):
+Cluster commands (from the repository root, env with pyproteus[dev] + cupy).
+Once per checkout, ``sh tools/m3/setup_linux_libs.sh``: k-wave-python's Linux
+binaries need Ubuntu 22.04's HDF5 and CUDA 13 libraries (B-188); ``run`` then
+uses the wrappers in ``tools/m3/bin`` automatically.
 
     python tools/m3/gpu_medium_case.py run FOLDER --device gpu --device-number 0
     python tools/m3/gpu_medium_case.py run FOLDER --device cpu  # or copy cpu_hybrid/
@@ -51,6 +54,9 @@ MEDIUM = dict(
     n_mb=200,
     n_frames=2,
 )
+HERE = Path(__file__).resolve().parent
+LINUX_LIBS = HERE / ".kwave-libs-linux"  # made by setup_linux_libs.sh (B-188)
+LINUX_WRAPPERS = HERE / "bin"
 
 
 def prepare(folder: Path) -> None:
@@ -59,6 +65,7 @@ def prepare(folder: Path) -> None:
 
     from m3.run_case import ORACLE, engine
 
+    folder = folder.expanduser().resolve()  # MATLAB's cwd is not ours
     folder.mkdir(parents=True, exist_ok=True)
     eng = engine()
     case = Case(**MEDIUM)
@@ -86,6 +93,12 @@ def run(
         from tracer_bullet import kwave_tracer as kt  # D-10 wrapper on the Mac
 
         binary, kw = str(kt.WRAPPER), {"binary_env": kt.binary_env()}
+    elif sys.platform.startswith("linux") and binary is None and LINUX_LIBS.is_dir():
+        import kwave  # B-188: Ubuntu-built binaries, libraries from setup_linux_libs.sh
+
+        binary = str(LINUX_WRAPPERS)
+        env = {"KWAVE_BINARY_DIR": str(kwave.BINARY_PATH), "KWAVE_LIBS": str(LINUX_LIBS / "lib")}
+        kw = {"binary_env": env}
     out = folder / f"{device}_{path}" if gridded == "off" else folder / f"{device}_{path}_{gridded}"
     t0 = time.time()
     with warnings.catch_warnings():

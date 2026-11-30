@@ -1,0 +1,13 @@
+#!/bin/sh
+# Wrapper around k-wave-python's Linux k-Wave binaries (B-188). Called through
+# the symlinks kspaceFirstOrder-OMP / kspaceFirstOrder-CUDA, it execs the binary
+# of the same name in KWAVE_BINARY_DIR (default: k-wave-python's) with the
+# libraries from KWAVE_LIBS (default: the prefix made by ../setup_linux_libs.sh)
+# first on LD_LIBRARY_PATH. Pass this folder as the binary path
+# (main_RF(binary_path=...), gpu_medium_case.py --binary tools/m3/bin).
+here=$(cd "$(dirname "$0")" && pwd)
+name=$(basename "$0")
+: "${KWAVE_LIBS:=$here/../.kwave-libs-linux/lib}"
+: "${KWAVE_BINARY_DIR:=$("${KWAVE_PYTHON:-python}" -c 'import kwave; print(kwave.BINARY_PATH)')}"
+export LD_LIBRARY_PATH="$KWAVE_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$KWAVE_BINARY_DIR/$name" "$@"
