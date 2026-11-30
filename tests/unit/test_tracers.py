@@ -299,3 +299,96 @@ def test_argument_errors() -> None:
             cell_size=1,
             events=lambda t, Y: (Y[:, :1], [0], [0]),
         )
+
+
+def _field_from(shape, vfun, mask=None):
+    ijk = np.stack(np.meshgrid(*(np.arange(k) for k in shape), indexing="ij"), axis=-1)
+    V = vfun(ijk)
+    Vf = np.stack([V[..., c].reshape(-1, order="F") for c in range(3)], axis=1)
+    m = np.ones(Vf.shape[0], bool) if mask is None else mask(ijk).reshape(-1, order="F")
+    return GridField([0, 0, 0], [1.0, 1.0, 1.0], shape, Vf, m)
+
+
+def test_zero_time_vertex_cycle_is_stopped() -> None:
+    """Velocities circling a vertex (+x, +y, -x, -y): stopped quickly, not after max_crossings."""
+
+    def v(ijk):
+        i, j = ijk[..., 0], ijk[..., 1]
+        out = np.zeros(ijk.shape)
+        out[..., 0] = np.where((i == 0) & (j == 0), 1.0, np.where((i == 1) & (j == 1), -1.0, 0))
+        out[..., 1] = np.where((i == 1) & (j == 0), 1.0, np.where((i == 0) & (j == 1), -1.0, 0))
+        return out
+
+    f = _field_from((2, 2, 1), v)
+    r = f.crossing([0, 10], np.array([[0.5, 0.5, 0.0], [0.0, 0.0, 0.0]]))
+    assert r.failed[0] and r.nsteps[0] < 100
+    assert r.failed[1] and np.isnan(r.te).all()  # reaches the vertex at t = 0.5, then cycles
+
+
+def test_slide_then_leave_face_into_B_and_exit() -> None:
+    """Slide along x = 4.5 (as above) until the cells beyond y = 2.5 flow +x on both sides."""
+
+    def v(ijk):
+        i, j = ijk[..., 0], ijk[..., 1]
+        vx = np.where(j >= 3, 1.0, np.where(i < 5, 1.0, -1.0))
+        return np.stack([vx, np.full(i.shape, 0.25), np.zeros(i.shape)], axis=-1)
+
+    f = _field_from((9, 6, 3), v)
+    y0 = np.array([[1.0, 0.0, 1.0]])
+    t_out = np.linspace(0, 20, 201)
+    r = f.crossing(t_out, y0)
+    # x = 4.5 at t = 3.5 (y = 0.875); slide to y = 2.5 at t = 10; then +x to x = 8.5 at t = 14.
+    assert r.te[0] == pytest.approx(14.0, rel=1e-13) and not r.failed[0]
+    np.testing.assert_allclose(r.ye[0], [8.5, 3.5, 1.0], rtol=1e-13)
+    o = ode23_batch(
+        field_rhs(f),
+        t_out,
+        y0,
+        {"RelTol": 1e-5, "AbsTol": 1e-8, "MaxStep": 0.05, "Events": field_exit_event(f)},
+    )
+    assert abs(o.te[0] - r.te[0]) <= 10 * 1e-5 * 20
+    k = min(r.n_out[0], o.n_out[0])
+    assert np.abs(o.y[0, :k] - r.y[0, :k]).max() <= 10 * 1e-5 * 9 + 1e-8
+
+
+def test_corner_crossing_goes_diagonal() -> None:
+    f = uniform_box([1.0, 1.0, 0.0], shape=(4, 4, 1), spacing=(1.0, 1.0, 1.0))
+    r = f.crossing(np.linspace(0, 10, 11), np.array([[0.0, 0.0, 0.0]]))
+    assert r.te[0] == pytest.approx(3.5) and r.nsteps[0] == 4  # three vertices, then the exit
+    np.testing.assert_allclose(r.ye[0], [3.5, 3.5, 0.0])
+
+
+def test_exit_exactly_at_t_end_fires() -> None:
+    f = uniform_box([1.0, 0.0, 0.0], shape=(4, 1, 1), spacing=(1.0, 1.0, 1.0))
+    r = f.crossing([0.0, 1.0, 3.5], np.array([[0.0, 0.0, 0.0]]))
+    assert r.te[0] == 3.5 and r.n_out[0] == 2
+
+
+def test_rk4_step_limit_follows_speed_growth() -> None:
+    """v = y from y0 = 1e-6: the start speed alone would allow one 20 s step (result 8e-3)."""
+    fun = lambda t, Y: Y.copy()  # noqa: E731
+    r = rk4_cfl(fun, [0.0, 20.0], np.full((1, 3), 1e-6), cell_size=1.0, cfl=0.25)
+    assert r.y[0, -1, 0] == pytest.approx(1e-6 * np.exp(20.0), rel=1e-3)
+    assert r.nfailed[0] > 0 and r.nsteps[0] < 5000
+
+
+def test_rk4_slow_cell_next_to_fast_cell() -> None:
+    """Shear layer: from a nearly still point, the step must not jump into the fast region."""
+    fun = lambda t, Y: np.stack([np.tanh(50 * Y[:, 1]) + 1, 0 * t + 0.1, 0 * t], 1)  # noqa: E731
+    y0 = np.array([[0.0, -0.3, 0.0]])
+    t_out = np.array([0.0, 5.0])
+    a = rk4_cfl(fun, t_out, y0, cell_size=0.02, cfl=0.25)
+    b = ode23_batch(fun, t_out, y0, {"RelTol": 1e-9, "AbsTol": 1e-12})
+    np.testing.assert_allclose(a.y[0, -1], b.y[0, -1], rtol=1e-4, atol=1e-6)
+
+
+def test_field_without_time_range_is_time_varying() -> None:
+    class Moving:
+        def velocity(self, Y, t=0.0):
+            return np.tile([t, 0.0, 0.0], (len(Y), 1))
+
+        def inside(self, Y, t=0.0):
+            return np.ones(len(Y), bool)
+
+    r = rk4_cfl(field_rhs(Moving()), [0.0, 2.0], np.zeros((2, 3)), cell_size=0.1, start=[0, 0])
+    np.testing.assert_allclose(r.y[:, -1, 0], 2.0, rtol=1e-12)  # x = t^2 / 2

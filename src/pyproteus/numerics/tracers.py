@@ -74,15 +74,16 @@ def _check_grid_out(t_out, Y0, start):
 
 
 def _is_steady(field: Any) -> bool:
-    tr = getattr(field, "time_range", (-np.inf, np.inf))
+    tr = getattr(field, "time_range", (0.0, 0.0))  # unknown: treat as time-varying
     return not (np.isfinite(tr[0]) or np.isfinite(tr[1]))
 
 
 def field_rhs(field: Any) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
     """``fun(t, Y)`` from ``field.velocity(points, t)``.
 
-    A steady field (``time_range`` infinite) is called once per stage; a
-    time-varying one once per distinct time among the bubbles (vectorise
+    A steady field (``time_range == (-inf, inf)``) is called once per stage; a
+    time-varying one (or one without ``time_range``) once per distinct time among
+    the bubbles (vectorise
     ``velocity`` over time in the field for large batches).
     """
     steady = _is_steady(field)
@@ -132,7 +133,7 @@ def cell_crossing(
     t_out: ArrayLike,
     Y0: ArrayLike,
     start: ArrayLike | None = None,
-    max_crossings: int = 10_000_000,
+    max_crossings: int = 1_000_000,
 ) -> BatchEventResult:
     """Exact trajectories in a steady nearest-voxel field.
 
@@ -159,7 +160,15 @@ def cell_crossing(
         ``te``/``ye`` at the face where a bubble leaves the vessel (``ie`` 0);
         ``nsteps`` counts face crossings, ``nfevals`` calls of ``cell_velocity``.
         A bubble starting outside the vessel stays where it is (zero velocity
-        outside) and has no event, as with ``ode23`` (B-200).
+        outside) and has no event, as with ``ode23`` (B-200). ``ye`` lies on the
+        face: by the nearest-voxel tie rule (halves away from zero) the face
+        point itself may belong to the fluid cell, so ``inside(ye)`` can be true.
+        An output time equal to the exit time is not filled (the event point
+        replaces it; ``ode23`` keeps it and fires ~1e-12 later). A crossing
+        exactly through an edge or vertex goes straight to the diagonal cell (the
+        tie rule's cell; ``ode23``'s round-off may pass through a side cell).
+        Bubbles caught in a cycle of crossings that does not advance time
+        (velocities circling a vertex) are stopped and flagged ``failed``.
     """
     t_out, M, sign, Y0, N, s0 = _check_grid_out(t_out, Y0, start)
     if Y0.shape[1] != 3:
@@ -193,6 +202,7 @@ def cell_crossing(
     ie = np.full(N, -1, dtype=np.intp)
     failed = np.zeros(N, dtype=bool)
     ncross = np.zeros(N, dtype=np.int64)
+    zero_run = np.zeros(N, dtype=np.int64)  # consecutive crossings without time advance
 
     t = t_out[s0].copy()
     x = Y0.copy()
@@ -232,7 +242,7 @@ def cell_crossing(
         dta[sa >= 0, sa[sa >= 0]] = np.inf
         dt = dta.min(axis=1)
         rem = np.abs(t_end - t[act])
-        ends = dt >= rem
+        ends = dt > rem  # an exit exactly at t_end still fires
         # Finished: no face before t_end.
         if ends.any():
             e = act[ends]
@@ -306,8 +316,11 @@ def cell_crossing(
                 nA = sd * wA[r][np.arange(r.size), a]
                 nB = sd * wB[np.arange(r.size), a]
                 keep = (nA > 0) & (nB < 0)
-                to_B = (nA > 0) & (nB >= 0)
-                # else: into A' (nA <= 0), including a diverging face (choice).
+                # Diverging face (nA <= 0 <= nB, non-unique): the nearest-voxel tie
+                # rule (matlab_round, halves away from zero) picks the side.
+                u = (x[g[r], a] - origin[a]) / spacing[a]
+                b_by_tie = (np.sign(u) * sd) > 0
+                to_B = ((nA > 0) & (nB >= 0)) | ((nA <= 0) & (nB >= 0) & b_by_tie)
                 with np.errstate(divide="ignore", invalid="ignore"):
                     ws = (nB[:, None] * wA[r] - nA[:, None] * wB) / (nB - nA)[:, None]
                 ws[np.arange(r.size), a] = 0.0
@@ -322,7 +335,10 @@ def cell_crossing(
             failed[g[pushback]] = True
             w[g], ijk[g], slide[g], sdir[g] = new_w, new_ijk, new_slide, new_sdir
             stop[go] |= failed[g]
-        too_many = ncross[idx] >= max_crossings
+        # A cycle of face crossings that never advances time (velocities circling a
+        # grid vertex: a sink of the discontinuous field) is stopped.
+        zero_run[idx] = np.where(dtc == 0, zero_run[idx] + 1, 0)
+        too_many = (ncross[idx] >= max_crossings) | (zero_run[idx] > 16)
         failed[idx[too_many]] = True
         stop |= too_many
         done = np.zeros(N, dtype=bool)
@@ -386,7 +402,13 @@ def rk4_cfl(
         Length scale of the field (smallest cell size; scalar or ``(N,)``).
     cfl
         Courant number: a step moves at most ``cfl`` cells at the speed of its
-        start point. Error ``O(cfl^4)`` on smooth fields.
+        start point; a step whose stage or end speeds would move more than
+        ``1.5 cfl`` cells, or whose velocity changes too fast for it
+        (``h * L > cfl``, ``L`` the velocity gradient along the path estimated
+        from the stages), is retried 2-4x shorter (counted in ``nfailed``); a
+        step grows at most 4x over the previous one. Error ``O(cfl^4)``.
+        Explicit time dependence at a fixed point is not seen by these limits:
+        give ``max_step`` for unsteady fields.
     max_step
         Upper bound on the step (default: none besides the output times);
         used where the velocity is zero, too.
@@ -426,6 +448,8 @@ def rk4_cfl(
     ie = np.full(N, -1, dtype=np.intp)
     failed = np.zeros(N, dtype=bool)
     nsteps = np.zeros(N, dtype=np.int64)
+    nrej = np.zeros(N, dtype=np.int64)
+    h_prev = np.full(N, np.inf)  # last accepted step: growth at most 4x per step
 
     t = t_out[s0].copy()
     y = Y0.copy()
@@ -457,17 +481,59 @@ def rk4_cfl(
         j = n_out[act]
         to_out = np.abs(t_out[j] - ta)
         hmin = 10 * _EPS * np.maximum(np.abs(ta), np.abs(t_end - t_out[s0[act]]))
-        h = np.minimum(np.minimum(h_cfl, hmax), to_out)
+        h = np.minimum(np.minimum(np.minimum(h_cfl, hmax), 4 * h_prev[act]), to_out)
         land = (h >= to_out) | (to_out - h <= hmin)
         h = np.where(land, to_out, h)
-        hs = sign * h
-        k2 = rhs(ta + 0.5 * hs, ya + (0.5 * hs)[:, None] * k1)
-        k3 = rhs(ta + 0.5 * hs, ya + (0.5 * hs)[:, None] * k2)
-        tn = np.where(land, t_out[j], ta + hs)
-        hs = tn - ta
-        k4 = rhs(tn, ya + hs[:, None] * k3)
-        yn = ya + (hs / 6)[:, None] * (k1 + 2 * k2 + 2 * k3 + k4)
-        f1 = rhs(tn, yn)  # next step's k1 (and the interpolant's end slope)
+        n = act.size
+        tn, hs = np.empty(n), np.empty(n)
+        yn, f1 = np.empty((n, m)), np.empty((n, m))
+        todo = np.ones(n, dtype=bool)
+        limit = 1.5 * cfl * csize[act]
+        for _ in range(64):
+            r = np.flatnonzero(todo)
+            hr = sign * h[r]
+            k2 = rhs(ta[r] + 0.5 * hr, ya[r] + (0.5 * hr)[:, None] * k1[r])
+            k3 = rhs(ta[r] + 0.5 * hr, ya[r] + (0.5 * hr)[:, None] * k2)
+            tn[r] = np.where(land[r], t_out[j[r]], ta[r] + hr)
+            hs[r] = tn[r] - ta[r]
+            k4 = rhs(tn[r], ya[r] + hs[r, None] * k3)
+            yn[r] = ya[r] + (hs[r] / 6)[:, None] * (k1[r] + 2 * k2 + 2 * k3 + k4)
+            f1[r] = rhs(tn[r], yn[r])  # next step's k1 (and the interpolant's end slope)
+            # The CFL limit must hold for the speeds met during the step, not only at
+            # its start (a slow cell next to a fast one, a growing field), and the
+            # velocity may change by at most a fraction cfl over the step:
+            # h * L <= cfl with L ~ |dv|/|dy| from the stages (free). Else retry.
+            nrm = lambda a: np.sqrt(np.sum(a[:, : min(m, 3)] ** 2, axis=1))  # noqa: E731
+            vst = np.max([nrm(k) for k in (k2, k3, k4, f1[r])], axis=0)
+            dys = (
+                (0.5 * hr)[:, None] * k1[r],
+                (0.5 * hr)[:, None] * k2,
+                hs[r, None] * k3,
+                yn[r] - ya[r],
+            )
+            dks = (k2 - k1[r], k3 - k1[r], k4 - k1[r], f1[r] - k1[r])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                L = np.max(
+                    [
+                        np.where(nrm(d) > 0, nrm(dk) / nrm(d), 0.0)
+                        for d, dk in zip(dys, dks, strict=True)
+                    ],
+                    axis=0,
+                )
+            bad = ((h[r] * vst > limit[r]) | (h[r] * L > cfl)) & (h[r] > hmin[r])
+            if not bad.any():
+                break
+            rb = r[bad]
+            nrej[act[rb]] += 1
+            # Shrink by 2..4 per retry (the stage speeds of an oversized step overrate).
+            with np.errstate(divide="ignore"):
+                h_want = np.minimum(cfl * csize[act[rb]] / vst[bad], cfl / L[bad])
+            h_try = np.clip(h_want, h[rb] / 4, h[rb] / 2)
+            h[rb] = np.maximum(h_try, hmin[rb])
+            land[rb] = (h[rb] >= to_out[rb]) | (to_out[rb] - h[rb] <= hmin[rb])
+            h[rb] = np.where(land[rb], to_out[rb], h[rb])
+            todo[:] = False
+            todo[rb] = True
         nsteps[act] += 1
         stop = np.zeros(act.size, dtype=bool)
         if events is not None:
@@ -501,6 +567,8 @@ def rk4_cfl(
             o = act[out]
             y_out[o, n_out[o]] = yn[out]
             n_out[o] += 1
+        # A step shortened to land on an output does not limit the next one.
+        h_prev[act] = np.where(land, np.maximum(h_prev[act], np.abs(hs)), np.abs(hs))
         t[act], y[act], f0[act] = tn, yn, f1
         reached = n_out[act] >= M
         too_many = nsteps[act] >= max_steps
@@ -515,6 +583,6 @@ def rk4_cfl(
         n_out=n_out,
         failed=failed,
         nsteps=nsteps,
-        nfailed=np.zeros(N, dtype=np.int64),
+        nfailed=nrej,
         nfevals=nfev,
     )
