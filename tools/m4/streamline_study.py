@@ -113,6 +113,7 @@ def main() -> None:
             n_bubbles=a.bubbles,
             size_distribution=(P, R),
             ode_options=options,
+            integrator="ode23",
             rng=MatlabRNG(a.seed),
             **acq,
         )

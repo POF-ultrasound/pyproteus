@@ -37,7 +37,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -47,6 +47,7 @@ from pyproteus.flow.boundary import CELL_FACES, INLET, OUTLET, WALL, _cell_centr
 from pyproteus.flow.model import FlowModel
 from pyproteus.flow.sampling import draw_random_radii as _draw_random_radii
 from pyproteus.flow.seeding import InletInjector, bubble_count, uniform_in_volume
+from pyproteus.io.groundtruth import GroundTruth, write_ground_truth
 from pyproteus.numerics.tracers import rk4_cfl
 
 __all__ = ["Reentry", "acquisition_times", "generate_trajectories"]
@@ -121,32 +122,6 @@ def _rng_record(rng: np.random.Generator | int | None) -> tuple[np.random.Genera
     return np.random.default_rng(seed), {"generator": "numpy", "seed": seed}
 
 
-def _ground_truth_class() -> Any:
-    try:
-        from pyproteus.io.groundtruth import GroundTruth
-    except ImportError:  # until the streamline session's io.groundtruth is on main
-        return _GroundTruth
-    return GroundTruth
-
-
-@dataclass
-class _GroundTruth:
-    """Stand-in with the fields of ``pyproteus.io.groundtruth.GroundTruth``."""
-
-    positions: np.ndarray
-    velocities: np.ndarray
-    radii: np.ndarray
-    stream_numbers: np.ndarray
-    acquisition_times: np.ndarray
-    frame_rate: float
-    time_between_pulses: float
-    size_distribution: tuple[np.ndarray, np.ndarray] | None = None
-    settings: dict[str, Any] = field(default_factory=dict)
-    seeds: dict[str, Any] = field(default_factory=dict)
-    versions: dict[str, str] = field(default_factory=dict)
-    extra: dict[str, np.ndarray] = field(default_factory=dict)
-
-
 class _Tracker:
     """State and stepping of one run (see :func:`generate_trajectories`)."""
 
@@ -187,28 +162,17 @@ class _Tracker:
 
     # ------------------------------------------------------------ dynamics
     def rhs(self, s: np.ndarray, Y: np.ndarray) -> np.ndarray:
-        """Velocity of the state ``[x, y, z, phase, nx, ny, nz]``.
-
-        Points outside the mesh (RK stages past a boundary) get the velocity just
-        inside the closest boundary point: a zero velocity outside would look like a
-        velocity jump to rk4_cfl's step control, which then shrinks the step towards
-        zero instead of letting the exit event fire (B-240). A sliding bubble
-        (``n`` = outward normal of the wall it touched, else 0) loses the outward
-        normal component of its velocity.
-        """
+        """Velocity of the state ``[x, y, z, phase, nx, ny, nz]``; a sliding bubble
+        (``n`` = outward normal of the wall it touched, else 0) loses the outward normal
+        component of its velocity. Outside the mesh the velocity is 0; ``rk4_cfl``
+        accepts the short step that crosses the exit (B-240)."""
         out = np.zeros_like(Y)
         if not Y.shape[0]:
             return out
-        X = Y[:, :3]
-        t = np.broadcast_to(s + self.offset + Y[:, 3], (X.shape[0],))
-        v = self.field.velocity(X, t)
-        outside = ~self.field.locate(X).inside
-        if outside.any():
-            Xi = self.put_inside(X[outside], known_outside=True)
-            v[outside] = self.field.velocity(Xi, t[outside])
+        t = np.broadcast_to(s + self.offset + Y[:, 3], (Y.shape[0],))
+        v = self.field.velocity(Y[:, :3], t)
         n = Y[:, 4:7]
-        vn = np.einsum("ij,ij->i", v, n)
-        v -= np.maximum(vn, 0.0)[:, None] * n
+        v -= np.maximum(np.einsum("ij,ij->i", v, n), 0.0)[:, None] * n
         out[:, :3] = v
         return out
 
@@ -220,9 +184,9 @@ class _Tracker:
         return np.asarray(s, dtype=float) + self.offset + phase
 
     # ------------------------------------------------------------ boundaries
-    def put_inside(self, X: np.ndarray, known_outside: bool = False) -> np.ndarray:
+    def put_inside(self, X: np.ndarray) -> np.ndarray:
         """Points outside the mesh moved just inside the closest boundary triangle."""
-        out = np.ones(X.shape[0], dtype=bool) if known_outside else ~self.field.inside(X)
+        out = ~self.field.inside(X)
         if out.any():
             tri, cp, _ = self.boundary.closest(X[out])
             cc = _cell_centroids(self.model.mesh, self.boundary.cell[tri])
@@ -548,8 +512,7 @@ def generate_trajectories(
         "stats": dict(tracker.stats),
         **dict(settings or {}),
     }
-    GT = _ground_truth_class()
-    gt = GT(
+    gt = GroundTruth(
         positions=to_pf(pos),
         velocities=to_pf(vel),
         radii=to_pf(rad),
@@ -563,9 +526,5 @@ def generate_trajectories(
         extra=extra,
     )
     if output is not None:
-        try:
-            from pyproteus.io.groundtruth import write_ground_truth
-        except ImportError as err:  # pragma: no cover - until io.groundtruth is on main
-            raise ImportError("writing needs pyproteus.io.groundtruth") from err
         write_ground_truth(output, gt)
     return gt

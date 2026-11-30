@@ -420,7 +420,8 @@ def test_cell_data_series_and_steady_errors():
 
 
 def test_ground_truth_round_trip(tmp_path):
-    gtio = pytest.importorskip("pyproteus.io.groundtruth")  # lands with the streamline PR
+    import pyproteus.io.groundtruth as gtio
+
     m = pipe_model(n=4, nz=4)
     gt = generate_trajectories(
         m, n_bubbles=10, n_pulses=2, n_frames=3, frame_rate=100, time_between_pulses=1e-4,

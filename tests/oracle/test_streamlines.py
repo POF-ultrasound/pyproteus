@@ -347,6 +347,7 @@ def serial_pair(eng, pipe_case, tmp_path_factory):
         n_bubbles=n,
         size_distribution=(P_DIST, R_DIST),
         ode_options=pipe_case["options"],
+        integrator="ode23",
         rng=MatlabRNG(11),
         **ACQ,
     )
@@ -439,7 +440,12 @@ def test_generate_streamlines_renal_tree(eng):
         sn.append([np.ravel(tr[f"Pulse{k}"]["StreamNumber"]) for k in range(1, npulse + 1)])
     mpos, msn = (np.swapaxes(np.asarray(a), 0, 1) for a in (pos, sn))
     gt = generate_streamlines_from_folder(
-        folder, n_bubbles=n, size_distribution=(P_DIST, R_DIST), rng=MatlabRNG(5), **acq
+        folder,
+        n_bubbles=n,
+        size_distribution=(P_DIST, R_DIST),
+        integrator="ode23",
+        rng=MatlabRNG(5),
+        **acq,
     )
     assert msn.max() >= 2  # bubbles left the vessel and were replaced
     h = 6e-6
