@@ -231,9 +231,11 @@ Class D-13 (PR #10; replaces the old 1e-8 bubble class): per component `max|y_py
 |---|---|---|---|---|
 | `[t,y] = ode45(f, tspan, y0, opts)` on smooth problems | `ode45` | D-13 (measured worst: 38 % of bound vs MATLAB, 83 % vs DOP853 reference) | `test_ode45.py::test_solution_matches_matlab` | ✅ |
 | Stacked Rayleigh–Plesset-like batch, PROTEUS options | `ode45` | D-13 (measured ≤ 4.5e-6 rel at RelTol 1e-6) | `test_ode45.py::test_rayleigh_plesset_batch` | ✅ |
-| `ode23` + events | — | — | — | ⬜ (M4) |
+| `[t,y,te,ye,ie] = ode23(f, tspan, y0, opts)` incl. `Events` | `ode23` | D-13; event times `10·RelTol·max(\|t\|) + AbsTol` (measured worst: solutions 21 % of bound vs MATLAB, 85 % vs DOP853 reference; event times 16 %) | `test_ode23.py` (solutions, events, voxel streamlines) | ✅ |
 
 Notes: options covered `RelTol`, `AbsTol` (scalar, vector), `NormControl`, `MaxStep`, `InitialStep`, `Refine`, `OutputFcn`; `BDF`/`MaxOrder`/`Stats` accepted and ignored; other options raise. Forward and backward; 2-point and many-point `tspan`.
+
+`ode23` (M4, clean-room Bogacki–Shampine 3(2), cubic Hermite dense output): same interface plus `Events` (`ode45` raises on `Events`); `ie` is 0-based. Event semantics B-200; safety factor 0.8 (B-201); no eps-sized last step (B-202, a better-PROTEUS change that does not alter results). PROTEUS uses only `MaxStep` + `Events` (`GeometryProperties.mat` `options` holds `MaxStep` alone). `ode23_batch` (D-15 extra): many bubbles at once, per-bubble steps and terminal events, equal to `ode23` per bubble to 1e-12 (unit test); terminal events only. Opt-in tracers (D-32, `numerics.tracers`): `cell_crossing` is the exact solution of the nearest-voxel ODE (tight `ode23` converges to it, 5e-9 s), so it differs from PROTEUS by PROTEUS' own integration error (B-204); `rk4_cfl` for general fields, error O(cfl⁴). Not parity paths.
 
 ## Microbubble model and mass source (`pyproteus.microbubble`, `pyproteus.acoustic.mass_source`, M2)
 
@@ -550,3 +552,9 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | bubble ODE batches | shared steps per batch | `step_control="independent"` default (D-22), `"shared"` option | batch-independent results |
 | `main_pressure_field` | `pressure_maps.mat` | `PressureMaps` + `pressure_maps.h5` (B-183) | formats |
 | `pulse_sequence` | `switch` in `main_RF.m` | `acoustic.pulse_sequence` (one implementation; `pulsing_sequence` removed) | one place |
+| `load_vessel_data` | `flow.load_vessel_data`, `flow.build_vessel` | float (units, grid), exact (cell map); sorted-index map instead of a sparse vector (B-211), h5py first-vertex read (B-212) | `test_flow.py::test_load_vessel_data` | ✅ |
+| `get_vtu_indices`, `get_velocity` | `flow.get_vtu_indices` (0-based, −1 outside), `flow.get_velocity` | exact (ties at .5, outside, NaN/±Inf) | `test_flow.py::test_get_vtu_indices_and_velocity` | ✅ |
+| `get_step_size` | `flow.get_step_size` (`np.partition` instead of a full sort of 20 M speeds, D-15) | float | `test_flow.py::test_get_step_size` | ✅ |
+| `exitVesselFcn` | `flow.exit_vessel_fcn` (ode23 event: value, isterminal, direction) | exact | `test_flow.py::test_exit_vessel_fcn` | ✅ |
+| `randi_weighted`, `draw_start_position` | `flow.randi_weighted`, `flow.draw_start_position` (`rng`: `Generator` or `MatlabRNG`, B-210) | exact/float with the same `MatlabRNG` stream | `test_flow.py::test_randi_weighted_same_stream`, `test_draw_start_position_same_stream` | ✅ |
+| `draw_random_radii` | `flow.draw_random_radii` (Q-210) | float with the same `MatlabRNG` stream | `test_flow.py::test_draw_random_radii_same_stream` | ✅ |

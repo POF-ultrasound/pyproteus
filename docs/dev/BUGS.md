@@ -323,3 +323,47 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `tools/m3/gpu_medium_case.py compare`, cluster 2026-11-30 (Quadro RTX 6000, hybrid, exact receive both devices). Total RF 6.2e-7 × max (class 1e-5); transmit-only RF 5.9e-7; bubble part (RF − transmit-only RF, relative to its max) 1.26e-4 (frame 1), 1.03e-4 (frame 2); max|RF| / max|bubble| ≈ 750–820.
 - Reading: `rf.h5` and the transmit-only RF are float32 (`DATA_CAST_RF 'single'`, as MATLAB); the bubble part is a difference of four float32-rounded arrays, each rounding up to eps/2 × 800 ≈ 5e-5 of max|bubble|, so up to ≈ 2e-4 in all; the GPU/CPU transmit difference (5.9e-7 × max|T| ≈ 5e-4 of max|bubble|) also cancels only partly between the main_RF and the transmit-only runs (different time windows). 1.3e-4 is within that floor: no sign of a CPU/GPU difference in the bubble path, but it cannot be measured below ~1e-4 this way.
 - Open (main session): the GPU-vs-CPU class of the bubble part is not defined; the script passes it at D-24's 1e-3 (the MATLAB bubble-part parity reached ≤ 4.8e-4, B-184). A tighter check would need double RF (`DATA_CAST_RF 'double'` on both devices) or the bubble mass sources/receive pressure compared before RF.
+
+## B-200 — `ode23` event semantics: sign changes incl. to/from zero (behaviour as MATLAB, documented)
+- Where: `pyproteus.numerics.ode23` (`Events`), used by M4 streamlines (`exitVesselFcn`: voxel index > 0 inside, 0 outside, a piecewise-constant event function).
+- Found by the oracle: MATLAB reports a 0 → nonzero transition as an event (`step-event-backward-tspan`: g goes 0 → 1, MATLAB stops at the jump), so an event is a change of sign (−1, 0, +1) between step ends, direction = sign of that change along the integration; an event function exactly zero at `t0` fires when it leaves zero but does not stop the integration (`zero-at-t0`), while a terminal event later in the first step does stop (`terminal-in-first-step`). Implemented that way.
+- Own choices: location by Illinois regula falsi with a bisection safeguard (piecewise-constant g converges to the jump, `te` = bracket end with the new sign, `16 eps` bracket); a component that reaches exactly 0 through an event and goes on to the opposite sign is one crossing, going back is a new event (e.g. re-entering a vessel). Not compared with MATLAB (needs an exact zero at a step end).
+- Tests: `tests/oracle/test_ode23.py::test_events_match_matlab` (11 cases incl. voxel exits), unit `tests/unit/test_ode23.py`.
+
+## B-201 — `ode23` safety factor 0.8, not ode45's 0.9 (finding, design choice)
+- Where: `pyproteus.numerics.ode23` step controller.
+- With 0.9 the global error against the DOP853 reference was systematically ~1.4× MATLAB's (≈ 12 % fewer steps) and two oracle cases left the D-13 class vs the reference. 0.8 is one of the standard factors in Hairer, Nørsett & Wanner §II.4; with it the errors vs the reference are ≤ 85 % of the bound. No other controller constant was changed.
+
+## B-202 — eps-sized last step after accumulated round-off (fixed)
+- Where: step landing rule (`1.01·h ≥ remaining` and `remaining ≤ MaxStep`), `numerics.ode45` and `numerics.ode23`.
+- Symptom: with steps of exactly `MaxStep` (e.g. constant RHS, `InitialStep = MaxStep = 0.1` on `[0, 1]`) the sum 0.1 × 10 falls 1e-16 short of `tf`; the remaining distance exceeds `MaxStep` by an ulp, the step is not the landing step, and a 1e-16 last step follows: the output has `tf` twice (to print precision).
+- Fix: also land when the leftover would be below the smallest step (`MaxStep` exceeded by < `hmin`), in `numerics.ode23`, `numerics.ode45` and `microbubble.solver.dopri5_batch` (developer, PR #43). Tests: `test_no_eps_sized_last_step` in `tests/unit/test_ode23.py` and `test_ode45.py`.
+
+## B-203 — `ode23` oracle cases: 10·RelTol class only for well-conditioned problems (test design)
+- Where: `tests/oracle/test_ode23.py` case list.
+- A 3rd-order method accumulates more global error than ode45: on a growing mode (λ = 17 integrated backwards over 3 s) and a 4.8-period rotation at RelTol 1e-6, MATLAB's own ode23 is 5× and 3× outside the D-13 bound against the reference. Those cases were shortened (λ ≤ 5 over 1.5 s; ω = 6 over 1 s); pyproteus vs MATLAB stays ≤ 21 % of the bound on all cases. PROTEUS streamlines run at the default RelTol 1e-3 with `MaxStep` below a voxel transit, where the voxel cases sit well inside the class.
+
+## B-204 — PROTEUS ode23 settings are coarse on nearest-voxel fields (finding)
+- Where: streamline integration at PROTEUS settings (`RelTol` 1e-3 default, `MaxStep` ≈ half a voxel transit from `get_step_size`), `numerics.ode23`/`ode23_batch` and MATLAB `ode23` alike.
+- Measured on the synthetic voxel tube (Poiseuille + swirl, 2000 bubbles): against the exact solution (`numerics.cell_crossing`), 132 bubbles (6.6 %) leave the domain more than 1 ms late, worst 23 ms and 2 voxels in position. The error test only sees steps that straddle a velocity jump, so it does not bound the trajectory error. Tightened ode23 (`RelTol` 1e-9, `MaxStep` 1e-4) converges to `cell_crossing` within 5e-9 s.
+- On converging faces (sliding) ode23 needs ~1/RelTol steps: 6730 steps at 1e-4, against 10 face crossings for `cell_crossing` (`tests/unit/test_tracers.py::test_converging_face_slides_filippov`).
+- Consequence (D-32): parity runs reproduce PROTEUS including this error; `cell_crossing` is the accurate option for the steady nearest-voxel field.
+
+## B-210 — PROTEUS `randi_weighted` needs the Curve Fitting Toolbox (`subplus`); pyproteus has no such dependency (difference)
+- Where: `streamline-module/private/randi_weighted.m:11` (`find(subplus(Pcml - x),1)`), used by `draw_start_position` for the inlet density.
+- Symptom: without the toolbox licence MATLAB errors with "subplus requires Curve Fitting Toolbox" (here: the oracle MATLAB lacks it).
+- Port: `pyproteus.flow.randi_weighted` is a binary search on the cumulative sum (`searchsorted(..., side="right")`, the first entry above the uniform draw); same draws as MATLAB for the same uniform stream. Oracle tests use the test-only shim `tests/oracle/shims/subplus.m` (`max(x,0)`, documented definition). D-15.
+- Test: `tests/oracle/test_flow.py::test_randi_weighted_same_stream`, `test_draw_start_position_same_stream[True-*]`.
+
+## B-211 — grid → cell lookup is a sorted-index search, not a sparse vector (design change, same results)
+- Where: `pyproteus.flow.vessel.VesselGrid` / `get_vtu_indices` vs `load_vessel_data.m` (`Grid.vtu_indices = sparse(ind, 1, 1:N, NX*NY*NZ, 1)`) and `get_vtu_indices.m`.
+- Change (D-15): keep the sorted linear indices of the occupied cells and their list index; look queries up with `searchsorted`. Memory ∝ number of cells instead of the bounding-box voxel count; no SciPy sparse; results identical on every grid node and query tested (ties at .5, outside, NaN/±Inf).
+- Conventions: 0-based list index, `-1` outside (MATLAB: 1-based, `0`). `exit_vessel_fcn` still returns MATLAB's value (1-based index, zero outside) because the ODE event needs a zero crossing.
+- Two cells on one grid point: MATLAB `sparse` silently adds their indices (a meaningless index); `build_vessel` raises `ValueError`.
+- Test: `tests/oracle/test_flow.py::test_load_vessel_data`, `test_get_vtu_indices_and_velocity`, `test_exit_vessel_fcn`; `tests/unit/test_flow.py`.
+
+## B-212 — `vtu.mat` v7.3 is read with h5py, only the first cell vertex (design change, same results)
+- Where: `pyproteus.flow.matfile.read_vtu_mat` vs `load_vessel_data.m` (`load(filename,'vtuStruct')`).
+- PROTEUS loads the whole struct (points, all cell vertices, every cell field; 0.7 GB renal tree, 2.8 GB mouse brain on disk). pyproteus reads `points`, the velocity field and only row 0 of `cells` from the HDF5 file (MATLAB arrays are stored transposed). Small v5 files (the synthetic test file) go through SciPy.
+- D-15 proposal (not built): a direct VTU reader (meshio) would remove the `vtu2matlab` step (alphaShape, vtkToolbox, MATLAB) and the 2.8 GB `.mat`; cell connectivity and `cellData` come straight from the `.vtu`. Needs only `meshio`; the zero-velocity filter and grid construction in `build_vessel` stay as they are.
+

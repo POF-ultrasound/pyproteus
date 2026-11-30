@@ -219,12 +219,15 @@ def test_define_medium_broadcast_views_work_with_kwave_adapter() -> None:
     np.testing.assert_array_equal(a["p"], b["p"])
 
 
-def test_geometry_registry_lists_the_shipped_stls() -> None:
-    from tools.fetch_geometries import SOURCES, read_registry
+def test_geometry_registry_lists_the_shipped_files() -> None:
+    from tools.fetch_geometries import OPTIONAL_SOURCES, SOURCES, read_registry
 
     entries = read_registry()
-    assert set(entries) == set(SOURCES)
-    assert set(entries) == {"renal_tree/maa.stl", "mouse_brain/lpa_mouse_t10.stl"}
+    assert set(entries) == set(SOURCES) | set(OPTIONAL_SOURCES)
+    assert {"renal_tree/maa.stl", "mouse_brain/lpa_mouse_t10.stl"} <= set(entries)
+    assert {
+        f"{g}/{n}" for g in ("renal_tree", "mouse_brain") for n in ("inlet.mat", "vtu.mat")
+    } <= set(entries)
     assert all(v.startswith("sha256:") and len(v) == 7 + 64 for v in entries.values())
 
 

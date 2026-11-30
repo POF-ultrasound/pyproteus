@@ -153,3 +153,10 @@ Format:
 - Ported in: `pyproteus.acoustic.define_source_transducer` (absent `SourceType` reproduced).
 - Test: `tests/oracle/test_source.py::test_define_source_transducer[*-absent]` (MATLAB parity; mask equals the sensor mask), `tests/unit/test_sensor_source.py::test_source_types_and_masks`.
 - Planned fix (after parity, proposal): default `SourceType` to `'dipole'` (with the shift) or `'monopole'`; changes the transmitted field by a half-cell (≈ λ/(2·PPW)) offset and the corresponding arrival times.
+
+## Q-210 — `draw_random_radii`: a zero-probability first radius still anchors the first interval; the sum check is one-sided
+- MATLAB: `streamline-module/private/draw_random_radii.m:19-30` (oracle commit 8d37938).
+- Behaviour: the cdf is shifted to start at 0 and `unique` keeps the first entry of every repeated cdf value, so the radius list is inverted by linear `interp1` over `(cdf, R)`. If `P(1) = 0` the cdf is `0` at `R(1)` and at the first non-zero entry: draws fall between `R(1)` and the radius of the first non-zero `P` instead of starting at the latter, and radii with `P = 0` inside the list are skipped by linear interpolation across the flat section (so they can be drawn in between neighbours). The warning fires only for `sum(P) - 1 > 0.01`; a sum below 1 is normalised silently.
+- Ported in: `pyproteus.flow.draw_random_radii` (same construction with `numpy.unique` first occurrences and `numerics.interp1`).
+- Test: `tests/oracle/test_flow.py::test_draw_random_radii_same_stream` (same stream, P with zero entries at both ends); `tests/unit/test_flow.py::test_draw_random_radii_distribution`.
+- Planned fix (proposal for after parity): sample the bins by `randi_weighted` on `P` and place the radius at the bin (or interpolate within the bin only), so zero-probability radii are never drawn; changes the radius distribution by the mass in the first interval.

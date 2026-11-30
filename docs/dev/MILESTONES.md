@@ -152,14 +152,14 @@ Plan: pyproteus Roadmap §6. k-Wave, port order steps 8-9.
 Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare statistically in serial mode (D-13).
 
 ### Clean-room ode23
-- [ ] Bogacki-Shampine with terminal event location (no MATLAB source)
-- [ ] Oracle tests incl. events
+- [x] Bogacki-Shampine with terminal event location (no MATLAB source)
+- [x] Oracle tests incl. events
 
 ### Streamlines
-- [ ] `load_vessel_data` (VTU via meshio/pyvista), `get_vtu_indices`, `get_velocity`, `get_step_size`
+- [x] `load_vessel_data` (reads vtu.mat; direct VTU reader proposed, B-212), `get_vtu_indices`, `get_velocity`, `get_step_size` (2026-11-30, `pyproteus.flow`)
 - [ ] `points_to_distribution`, `smooth_distribution` (`convn` same), `get_probability_density`
-- [ ] `randi_weighted`, `draw_start_position`, `draw_random_radii`
-- [ ] `exitVesselFcn`, `filter_points`, `filter_points_proximity`
+- [x] `randi_weighted`, `draw_start_position`, `draw_random_radii` (2026-11-30)
+- [x] `exitVesselFcn` (2026-11-30); [ ] `filter_points`, `filter_points_proximity`
 - [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
 - [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)
 
