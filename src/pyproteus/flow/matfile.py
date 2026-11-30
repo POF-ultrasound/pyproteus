@@ -46,7 +46,7 @@ def read_vtu_mat(
         ]
         return (
             np.asarray(s["points"], dtype=np.float64),
-            np.asarray(s["cells"])[:, :1],
+            _first_column(s["cells"]),
             np.asarray(s["cellData"][velocity_field], dtype=np.float64),
         )
     except NotImplementedError:  # MATLAB v7.3
@@ -60,3 +60,9 @@ def read_vtu_mat(
         cells = np.asarray(s["cells"][0, :])[:, None]
         velocity = np.asarray(s["cellData"][velocity_field][()], dtype=np.float64).T
     return points, cells, velocity
+
+
+def _first_column(cells: object) -> np.ndarray:
+    """First column of ``cells`` as (N, 1); ``simplify_cells`` squeezes N×1 to 1-D."""
+    a = np.asarray(cells)
+    return a.reshape(-1, 1) if a.ndim == 1 else a[:, :1]

@@ -57,16 +57,24 @@ def eng(matlab_engine, oracle, tmp_path_factory):
     matlab_engine.rmpath(str(folder), nargout=0)
 
 
-@pytest.fixture(scope="module")
-def case(eng, tmp_path_factory):
-    """Synthetic pipe in micrometres (cell 128 µm), shuffled, plus zero-velocity cells."""
+@pytest.fixture(scope="module", params=["micrometres", "binary_exact"])
+def case(request, eng, tmp_path_factory):
+    """Synthetic pipe, shuffled, plus zero-velocity cells.
+
+    ``micrometres``: cell 128 µm, SI units by 1e-6 / 1e-3. ``binary_exact``: cell 2**-12 m and
+    unit factors 1, so the grid is exact in binary and queries at k + .5 cells are true ties.
+    """
+    if request.param == "micrometres":
+        cell, lu, vu, vmax = 128.0, 1e-6, 1e-3, 40.0
+    else:
+        cell, lu, vu, vmax = 2.0**-12, 1.0, 1.0, 0.04
     pipe = synthetic_pipe(
-        n_along=10, n_across=6, cell=128.0, v_max=40.0, length_unit=1e-6, velocity_unit=1e-3
+        n_along=10, n_across=6, cell=cell, v_max=vmax, length_unit=lu, velocity_unit=vu
     )
     r = np.random.default_rng(5)
     points, velocity = pipe.points, pipe.velocity
     # extra cells with zero velocity, dropped by load_vessel_data
-    extra = np.array([[0, 0, 768], [128, 128, 896], [256, 0, 896.0]])
+    extra = np.array([[0, 0, 6], [1, 1, 7], [2, 0, 7.0]]) * cell
     points = np.vstack([points, extra])
     velocity = np.vstack([velocity, np.zeros((3, 3))])
     order = r.permutation(points.shape[0])
@@ -77,7 +85,7 @@ def case(eng, tmp_path_factory):
         np.array(
             [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]
         )
-        * 128.0
+        * cell
     )
     verts = (points[:, None, :] + off[None]).reshape(-1, 3)
     cells8 = np.arange(verts.shape[0]).reshape(-1, 8)
@@ -183,7 +191,7 @@ def test_draw_start_position_same_stream(eng, case, seed, weighted):
     vessel, _, pipe, _ = case
     s = pipe.inlet if weighted else vessel
     put(eng, pts=s.points, cs=row(s.cellsize))
-    eng.eval("vs.points = pts; vs.cellsize = cs;", nargout=0)
+    eng.eval("clear vs; vs.points = pts; vs.cellsize = cs;", nargout=0)
     if weighted:
         put(eng, dens=row(s.density))
         eng.eval("vs.density = dens;", nargout=0)
@@ -194,7 +202,7 @@ def test_draw_start_position_same_stream(eng, case, seed, weighted):
 @pytest.mark.parametrize("seed", [6, 7])
 def test_draw_random_radii_same_stream(eng, seed):
     R = np.linspace(1e-6, 8e-6, 15)
-    P = np.array([0, 0.02, 0.08, 0.15, 0.2, 0.2, 0.1, 0.1, 0.05, 0.05, 0.03, 0.02, 0, 0, 0.0])
+    P = np.array([0, 0.02, 0.08, 0.15, 0, 0, 0.2, 0.2, 0.1, 0.1, 0.05, 0.05, 0.03, 0.02, 0.0])
     put(eng, P=row(P), R=row(R))
     eng.eval(f"rng({seed},'twister'); X = draw_random_radii(P, R, 200);", nargout=0)
     assert_rel(draw_random_radii(P, R, 200, rng(seed)), get(eng, "X").ravel(), 1e-12)

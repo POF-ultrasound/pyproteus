@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from pyproteus.numerics import matlab_round, sort, sub2ind
+from pyproteus.numerics import matlab_round, sub2ind
 
 
 @dataclass
@@ -202,8 +202,8 @@ def get_step_size(vessel: VesselStruct, velocity_percentile: float, step_toleran
     k = int(np.floor(velocity_percentile * n))
     if not 1 <= k <= n:
         raise IndexError(f"velocity percentile {velocity_percentile} selects index {k} of {n}")
-    speed = sort(np.linalg.norm(vessel.velocities, axis=1))[0]
-    return float(vessel.cellsize[0] / speed[k - 1] * step_tolerance)
+    speed = np.partition(np.linalg.norm(vessel.velocities, axis=1), k - 1)[k - 1]
+    return float(vessel.cellsize[0] / speed * step_tolerance)
 
 
 def exit_vessel_fcn(
