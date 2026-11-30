@@ -34,8 +34,10 @@ other solver step for step):
   is not used; plain eq. (4.13) is the textbook controller and PROTEUS'
   bubble problems are non-stiff, where the gain is small);
 - from DOPRI5: every attempt lands on ``tfinal`` when ``1.01 h`` reaches it
-  (here only if the remaining distance is within ``MaxStep``, which is never
-  exceeded); ``RelTol`` must exceed ``10 eps``; integration stops with a
+  (here only if the remaining distance is within ``MaxStep``), and also when
+  the leftover would be below the smallest step (no eps-sized last step after
+  accumulated round-off; ``MaxStep`` is then exceeded by less than that step,
+  B-202); ``RelTol`` must exceed ``10 eps``; integration stops with a
   warning when the error test fails at ``|h| <= 10 eps |t|`` (own addition:
   ``|t|`` is floored at ``|tfinal - t0|`` so the test also works near
   ``t = 0``); own validation: a ``MaxStep`` below that smallest step on
@@ -99,7 +101,8 @@ _FACMIN = 0.2
 _FACMAX = 10.0
 _EPS = float(np.finfo(float).eps)
 
-#: ``odeset`` names understood by :func:`ode45`. ``BDF``/``MaxOrder`` are
+#: ``odeset`` names understood by :func:`ode45` and :func:`~pyproteus.numerics.ode23`
+#: (``Events``: ode23 only, ode45 raises on it). ``BDF``/``MaxOrder`` are
 #: ``ode15s`` options; they do not apply to ode45 and are ignored (PROTEUS
 #: passes ``'BDF','on'``). ``Stats`` is accepted and ignored.
 _KNOWN = {
@@ -113,6 +116,7 @@ _KNOWN = {
     "Stats",
     "BDF",
     "MaxOrder",
+    "Events",
 }
 
 #: ``OutputFcn(t, y, flag) -> bool``; ``flag`` is ``"init"``, ``""`` or ``"done"``.
@@ -120,7 +124,7 @@ OutputFcn = Callable[[np.ndarray, np.ndarray, str], Any]
 
 
 def odeset(**options: Any) -> dict[str, Any]:
-    """MATLAB ``odeset`` restricted to the options ``ode45`` uses (case-sensitive names)."""
+    """MATLAB ``odeset`` restricted to the options ``ode45``/``ode23`` use (case-sensitive)."""
     unknown = set(options) - _KNOWN
     if unknown:
         raise ValueError(f"unsupported ode45 options: {sorted(unknown)}")
@@ -138,7 +142,7 @@ class ODEStats:
 
 @dataclass
 class ODEResult:
-    """Result of :func:`ode45`; unpacks as ``t, y = ode45(...)``.
+    """Result of :func:`ode45` and :func:`ode23`; unpacks as ``t, y = ode45(...)``.
 
     ``t`` has shape ``(n,)``, ``y`` shape ``(n, neq)`` (MATLAB's ``[t, y]``).
     ``t_steps``/``y_steps`` hold every accepted step.
@@ -153,6 +157,11 @@ class ODEResult:
     #: true, or the step size fell below the minimum).
     stopped: bool = False
     message: str = ""
+    #: Events located by ``ode23`` (MATLAB's ``te``, ``ye``, ``ie``; ``ie`` is
+    #: 0-based). Empty when no ``Events`` function was given or none fired.
+    te: np.ndarray = field(default_factory=lambda: np.empty(0))
+    ye: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    ie: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.intp))
 
     def __iter__(self):
         yield self.t
@@ -201,6 +210,8 @@ def ode45(
     unknown = set(opts) - _KNOWN
     if unknown:
         raise ValueError(f"unsupported ode45 options: {sorted(unknown)}")
+    if opts.get("Events") is not None:
+        raise NotImplementedError("ode45 has no event location; use ode23")
 
     tspan = np.asarray(tspan, dtype=np.float64).reshape(-1)
     if not np.all(np.isfinite(tspan)):
@@ -307,8 +318,11 @@ def ode45(
         rejected = False
         while True:
             remaining = abs(t_end - t)
-            # Land on t_end when 1.01*step reaches it (HNW DOPRI5), never beyond MaxStep.
-            last = 1.01 * step >= remaining and remaining <= max_step
+            # Land on t_end when 1.01*step reaches it (HNW DOPRI5) within MaxStep, or
+            # when the leftover would be below the smallest step (B-202).
+            last = (1.01 * step >= remaining and remaining <= max_step) or (
+                remaining - step <= hmin
+            )
             if last:
                 step = remaining
             h = sign * step

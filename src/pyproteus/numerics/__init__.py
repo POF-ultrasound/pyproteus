@@ -15,23 +15,30 @@ from .colon import colon
 from .convolution import conv, convn
 from .indexing import find, ind2sub, sub2ind
 from .interpolation import GriddedInterpolant, gridded_interpolant, interp1, pchip
+from .ode23 import ode23
+from .ode23_batch import BatchEventResult, ode23_batch
 from .ode45 import ODEResult, ODEStats, ode45, odeset
 from .random import MatlabRNG, rng
 from .rounding import matlab_round
 from .sorting import argsort, first_nonsingleton_axis, sort
 from .spectral import hilbert, ifft_symmetric
+from .tracers import cell_crossing, field_exit_event, field_rhs, rk4_cfl
 from .trig import cosd, sind
 
 __all__ = [
+    "BatchEventResult",
     "GriddedInterpolant",
     "MatlabRNG",
     "ODEResult",
     "ODEStats",
     "argsort",
+    "cell_crossing",
     "colon",
     "conv",
     "convn",
     "cosd",
+    "field_exit_event",
+    "field_rhs",
     "find",
     "first_nonsingleton_axis",
     "gridded_interpolant",
@@ -40,9 +47,12 @@ __all__ = [
     "ind2sub",
     "interp1",
     "matlab_round",
+    "ode23",
+    "ode23_batch",
     "ode45",
     "odeset",
     "pchip",
+    "rk4_cfl",
     "rng",
     "sind",
     "sort",
