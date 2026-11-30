@@ -424,7 +424,7 @@ def test_reltol_just_above_floor_accepted() -> None:
         (dict(tspan=[0, np.nan, 1]), "finite"),
         (dict(tspan=[0, np.inf]), "finite"),
         (dict(options={"NormControl": "on", "AbsTol": [1e-6, 1e-7]}), "NormControl"),
-        (dict(options={"Events": None}), "unsupported"),
+        (dict(options={"Mass": None}), "unsupported"),
     ],
 )
 def test_argument_errors(kwargs, msg) -> None:

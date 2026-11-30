@@ -15,6 +15,7 @@ from .colon import colon
 from .convolution import conv, convn
 from .indexing import find, ind2sub, sub2ind
 from .interpolation import GriddedInterpolant, gridded_interpolant, interp1, pchip
+from .ode23 import ode23
 from .ode45 import ODEResult, ODEStats, ode45, odeset
 from .random import MatlabRNG, rng
 from .rounding import matlab_round
@@ -40,6 +41,7 @@ __all__ = [
     "ind2sub",
     "interp1",
     "matlab_round",
+    "ode23",
     "ode45",
     "odeset",
     "pchip",

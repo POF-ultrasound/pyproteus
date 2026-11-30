@@ -305,3 +305,22 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `hybrid_simulator` receive stage (`run_param.gridded = true`, from `hybrid_simulator.m`), `propagate_homogeneous` on CuPy.
 - M2 cluster run (Quadro RTX 6000, single): speedup over the CPU ×8.7 gridded and ×64 exact on the 1000-bubble / 864-point benchmark; on the GPU the exact path is faster in absolute terms (the gridded kernel loops over sources in small blocks). `gridded` is a CPU speed device of PROTEUS that also rounds each distance to the time grid (±dt/2 per element, B-185 stage B).
 - Decided (D-31, applied in this PR): with `DATA_CAST = 'gpuArray-*'` the receive stage uses exact distances by default (`gridded=False`), keeping `gridded=True` on the CPU and as an option; changes results by the rounding only (≤ 1 ns mean timing, per-element ±dt/2). Developer measures it with `tools/m3/gpu_medium_case.py` on the cluster before release.
+
+## B-200 — `ode23` event semantics: sign changes incl. to/from zero (behaviour as MATLAB, documented)
+- Where: `pyproteus.numerics.ode23` (`Events`), used by M4 streamlines (`exitVesselFcn`: voxel index > 0 inside, 0 outside, a piecewise-constant event function).
+- Found by the oracle: MATLAB reports a 0 → nonzero transition as an event (`step-event-backward-tspan`: g goes 0 → 1, MATLAB stops at the jump), so an event is a change of sign (−1, 0, +1) between step ends, direction = sign of that change along the integration; an event function exactly zero at `t0` fires when it leaves zero but does not stop the integration (`zero-at-t0`), while a terminal event later in the first step does stop (`terminal-in-first-step`). Implemented that way.
+- Own choices: location by Illinois regula falsi with a bisection safeguard (piecewise-constant g converges to the jump, `te` = bracket end with the new sign, `16 eps` bracket); a component that reaches exactly 0 through an event and goes on to the opposite sign is one crossing, going back is a new event (e.g. re-entering a vessel). Not compared with MATLAB (needs an exact zero at a step end).
+- Tests: `tests/oracle/test_ode23.py::test_events_match_matlab` (11 cases incl. voxel exits), unit `tests/unit/test_ode23.py`.
+
+## B-201 — `ode23` safety factor 0.8, not ode45's 0.9 (finding, design choice)
+- Where: `pyproteus.numerics.ode23` step controller.
+- With 0.9 the global error against the DOP853 reference was systematically ~1.4× MATLAB's (≈ 12 % fewer steps) and two oracle cases left the D-13 class vs the reference. 0.8 is one of the standard factors in Hairer, Nørsett & Wanner §II.4; with it the errors vs the reference are ≤ 85 % of the bound. No other controller constant was changed.
+
+## B-202 — eps-sized last step after accumulated round-off (fixed in ode23; latent in ode45, open)
+- Where: step landing rule (`1.01·h ≥ remaining` and `remaining ≤ MaxStep`), `numerics.ode45` and `numerics.ode23`.
+- Symptom: with steps of exactly `MaxStep` (e.g. constant RHS, `InitialStep = MaxStep = 0.1` on `[0, 1]`) the sum 0.1 × 10 falls 1e-16 short of `tf`; the remaining distance exceeds `MaxStep` by an ulp, the step is not the landing step, and a 1e-16 last step follows: the output has `tf` twice (to print precision).
+- Fix (ode23): also land when the leftover would be below the smallest step (`MaxStep` exceeded by < `hmin`). ode45 untouched in this PR (no PROTEUS bubble run hits it: `tspan` vectors, adaptive steps); same one-line fix proposed.
+
+## B-203 — `ode23` oracle cases: 10·RelTol class only for well-conditioned problems (test design)
+- Where: `tests/oracle/test_ode23.py` case list.
+- A 3rd-order method accumulates more global error than ode45: on a growing mode (λ = 17 integrated backwards over 3 s) and a 4.8-period rotation at RelTol 1e-6, MATLAB's own ode23 is 5× and 3× outside the D-13 bound against the reference. Those cases were shortened (λ ≤ 5 over 1.5 s; ω = 6 over 1 s); pyproteus vs MATLAB stays ≤ 21 % of the bound on all cases. PROTEUS streamlines run at the default RelTol 1e-3 with `MaxStep` below a voxel transit, where the voxel cases sit well inside the class.
