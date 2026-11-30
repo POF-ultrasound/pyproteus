@@ -166,6 +166,7 @@ def filter_points_proximity(points: ArrayLike, proximity: float) -> np.ndarray:
     are each other's neighbours at distance 0.
     """
     pts = np.asarray(points, dtype=np.float64)
+    pts = pts[~np.isnan(pts).any(axis=1)]  # MATLAB's min skips NaN distances
     if pts.shape[0] < 2:
         return pts
     dist = cKDTree(pts).query(pts, k=2)[0][:, 1]
@@ -231,6 +232,8 @@ def filter_points(
 
     # round onto the grid along the normal and keep the plane with most points
     idx = get_vtu_indices(points, grid)
+    if (idx < 0).any():  # MATLAB errors on index 0
+        raise ValueError("filter_points: a point left the vessel after filtering")
     points = points.copy()
     points[:, axis] = vessel.points[idx, axis]
     plane = _mode(points[:, axis])
@@ -285,6 +288,8 @@ def smooth_distribution(P: ArrayLike, conv_kernel_size: int, sigma: float) -> np
         raise ValueError("P must be a 3-D array with one singleton axis")
     ones = [d for d in range(3) if P.shape[d] == 1]
     normal_axis = ones[0] if ones else 0
+    if conv_kernel_size % 2 == 0:
+        raise ValueError("conv_kernel_size must be odd")
     half = (conv_kernel_size - 1) // 2
     ax = [np.arange(-half, half + 1) if d != normal_axis else np.array([0]) for d in range(3)]
     X, Y, Z = np.meshgrid(*ax, indexing="ij")

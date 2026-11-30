@@ -362,3 +362,21 @@ def test_main_rf_reads_hdf5_like_the_matlab_folder(tmp_path):
     assert (fa.NBPulses, fa.NMicrobubbles, fa.NumberOfFrames) == (2.0, 7.0, 4.0)
     assert fa.distribution()[0].tolist() == fb.distribution()[0].tolist()
     assert GroundTruthFile(h5).n_frames == 4
+
+
+@pytest.mark.parametrize("integrator", ["ode23", "ode23_batch", "cell_crossing", "rk4_cfl"])
+@pytest.mark.parametrize(("n_frames", "n_pulses", "n_bubbles"), [(2, 1, 1), (3, 1, 5), (2, 2, 3)])
+def test_few_times_and_single_bubble(pipe, inlet, integrator, n_frames, n_pulses, n_bubbles):
+    field = GridFlowField(pipe.vessel, pipe.grid)
+    gt = generate_streamlines(
+        field, inlet, n_bubbles=n_bubbles, n_pulses=n_pulses, n_frames=n_frames,
+        frame_rate=100.0, time_between_pulses=1e-3, size_distribution=(P, R),
+        integrator=integrator, rng=2,
+    )  # fmt: skip
+    assert gt.positions.shape == (n_pulses, n_frames, n_bubbles, 3)
+    assert (gt.stream_numbers > 0).all() and not np.isnan(gt.positions).any()
+
+
+def test_even_kernel_rejected():
+    with pytest.raises(ValueError, match="odd"):
+        smooth_distribution(np.ones((1, 5, 5)), 4, 1.0)
