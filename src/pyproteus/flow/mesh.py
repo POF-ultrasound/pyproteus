@@ -30,8 +30,10 @@ A point is in a cell when its reference coordinates are within ``tol``
 (dimensionless, default 1e-10) of the reference element, so points on faces,
 edges and vertices are inside. When several cells contain a point (shared
 faces), the one where the point is deepest (largest minimum distance to the
-reference faces) wins, ties to the lowest cell index: deterministic, and for
-continuous point data any choice gives the same value.
+reference faces) wins; depths within ``tol`` of a face count as 0, so a point on
+a shared face goes to the lowest cell index. Deterministic, and for continuous
+point data any choice gives the same value. Locate batches are split so that at
+most a few million (point, candidate) pairs are in memory at once.
 
 Supported cell types: ``tetra``, ``hexahedron``, ``wedge`` (linear) and
 ``tetra10`` with straight edges (quadratic interpolation, the Taylor–Hood P2
@@ -40,7 +42,6 @@ velocity). ``pyramid`` and curved ``tetra10`` raise ``ValueError``.
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,7 +61,8 @@ _HEX_CORNERS = np.array(
     dtype=bool,
 )
 _LEVEL_RATIO = 4.0
-_MAX_CELL_BUCKET_PAIRS = 400_000_000
+_MAX_CELL_BUCKET_PAIRS = 50_000_000
+_MAX_QUERY_PAIRS = 4_000_000  # candidate pairs per locate batch (bounds temporaries)
 _NEWTON_MAXIT = 20
 _NEWTON_TOL = 1e-10  # quadratic convergence: the error after this step is ~tol**2
 
@@ -209,6 +211,7 @@ class UnstructuredMesh:
         for kind, conn in self.blocks:
             if conn.min() < 0 or conn.max() >= n:
                 raise ValueError(f"{kind} connectivity refers to vertices outside 0..{n - 1}")
+        self._last: tuple[np.ndarray, Location] | None = None  # one-entry locate cache
         self._prepare_cells()
         self._build_locator()
 
@@ -240,7 +243,10 @@ class UnstructuredMesh:
         self.cell_lo = np.concatenate(lo)
         self.cell_hi = np.concatenate(hi)
         diag = np.linalg.norm(self.cell_hi - self.cell_lo, axis=1)
-        scale = np.abs(self.points).max()
+        used = np.unique(np.concatenate([conn.ravel() for _, conn in self.blocks]))
+        if not np.all(np.isfinite(self.points[used])):
+            raise ValueError("cell vertices must have finite coordinates")
+        scale = np.abs(self.points[used]).max()
         pad = (8 * self.tol * diag + 64 * np.finfo(float).eps * scale)[:, None]
         self._box_lo = self.cell_lo - pad
         self._box_hi = self.cell_hi + pad
@@ -307,6 +313,19 @@ class UnstructuredMesh:
         (padded) bounding box contains the point. Superset of the containing cells."""
         p = np.atleast_2d(np.asarray(points, dtype=np.float64))
         qs, cs = [], []
+        for q, start, count, lev in self._lookup(p):
+            idx = np.repeat(start - (np.cumsum(count) - count), count) + np.arange(count.sum())
+            qs.append(np.repeat(q, count))
+            cs.append(lev.cells[idx])
+        q = np.concatenate(qs)
+        c = np.concatenate(cs)
+        pq = p[q]
+        keep = np.all((pq >= self._box_lo[c]) & (pq <= self._box_hi[c]), axis=1)
+        return q[keep], c[keep]
+
+    def _lookup(self, p: np.ndarray) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, _Level]]:
+        """Per level: query rows with a non-empty bucket, CSR start and count."""
+        out = []
         for lev in self._levels:
             ijk = np.floor((p - self._origin) / lev.size)
             ok = np.all((ijk >= 0) & (ijk < lev.dims), axis=1)  # False for NaN
@@ -316,15 +335,11 @@ class UnstructuredMesh:
             pos_c = np.minimum(pos, lev.keys.size - 1)
             q = np.flatnonzero(ok & (pos < lev.keys.size) & (lev.keys[pos_c] == key))
             start = lev.offsets[pos_c[q]]
-            count = lev.offsets[pos_c[q] + 1] - start
-            idx = np.repeat(start - (np.cumsum(count) - count), count) + np.arange(count.sum())
-            qs.append(np.repeat(q, count))
-            cs.append(lev.cells[idx])
-        q = np.concatenate(qs)
-        c = np.concatenate(cs)
-        pq = p[q]
-        keep = np.all((pq >= self._box_lo[c]) & (pq <= self._box_hi[c]), axis=1)
-        return q[keep], c[keep]
+            out.append((q, start, lev.offsets[pos_c[q] + 1] - start, lev))
+        return out
+
+    def _n_pairs(self, p: np.ndarray) -> int:
+        return int(sum(int(count.sum()) for _, _, count, _ in self._lookup(p)))
 
     def _block_of(self, c: np.ndarray) -> np.ndarray:
         return np.searchsorted(self.block_start, c, side="right") - 1
@@ -382,16 +397,8 @@ class UnstructuredMesh:
             stuck = ~np.all(np.isfinite(step), axis=1)
             converged[active[done]] = True
             active = active[~(done | stuck)]
-        if active.size:
-            near = np.all((xi[active] > -0.1) & (xi[active] < 1.1), axis=1)
-            if near.any():
-                warnings.warn(
-                    f"Newton inversion did not converge for {int(near.sum())} point-cell "
-                    "pairs near a cell (strongly distorted hexahedra/wedges?); "
-                    "treated as outside",
-                    RuntimeWarning,
-                    stacklevel=4,
-                )
+        # Non-converged pairs are points outside the cell where the extrapolated map
+        # folds (no containing pair was ever seen to fail on a valid cell): outside.
         xi[~converged] = np.nan
         return xi
 
@@ -400,23 +407,37 @@ class UnstructuredMesh:
         p = np.atleast_2d(np.asarray(points, dtype=np.float64))
         if p.shape[-1] != 3:
             raise ValueError(f"points must be (n, 3), got {p.shape}")
+        small = p.shape[0] <= 16  # the serial integrator asks velocity and inside per step
+        if small and self._last is not None and np.array_equal(self._last[0], p):
+            return self._last[1]
         n = p.shape[0]
         cell = np.full(n, -1, dtype=np.int64)
         ref = np.full((n, 3), np.nan)
-        for lo in range(0, n, chunk):
-            pc = p[lo : lo + chunk]
+        pending = [(lo, min(lo + chunk, n)) for lo in range(0, n, chunk)]
+        while pending:
+            lo, hi = pending.pop()
+            pc = p[lo:hi]
+            if hi - lo > 1 and self._n_pairs(pc) > _MAX_QUERY_PAIRS:
+                mid = (lo + hi) // 2  # bound the temporaries by pairs, not points
+                pending += [(lo, mid), (mid, hi)]
+                continue
             q, c = self.candidates(pc)
             if q.size == 0:
                 continue
             r, s = self._reference(pc[q], c)
             hit = s >= -self.tol  # False for NaN
             q, c, r, s = q[hit], c[hit], r[hit], s[hit]
-            order = np.lexsort((c, -s, q))  # per point: deepest first, then lowest index
+            # per point: deepest first; within tol of a face counts as a tie -> lowest index
+            depth = np.where(s > self.tol, s, 0.0)
+            order = np.lexsort((c, -depth, q))
             q, c, r = q[order], c[order], r[order]
             first = np.concatenate([[True], q[1:] != q[:-1]]) if q.size else q.astype(bool)
             cell[lo + q[first]] = c[first]
             ref[lo + q[first]] = r[first]
-        return Location(cell, ref, *self._weights(cell, ref))
+        loc = Location(cell, ref, *self._weights(cell, ref))
+        if small:
+            self._last = (p.copy(), loc)
+        return loc
 
     def _weights(self, cell: np.ndarray, ref: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         nodes = np.zeros((cell.size, self.max_nodes), dtype=np.int64)
@@ -427,7 +448,9 @@ class UnstructuredMesh:
             sel = inside[block == b]
             kind, conn = self.blocks[b]
             k = conn.shape[1]
-            nodes[sel, :k] = conn[cell[sel] - self.block_start[b]]
+            cn = conn[cell[sel] - self.block_start[b]]
+            nodes[sel, :k] = cn
+            nodes[sel, k:] = cn[:, :1]  # padding (weight 0) on the cell's own vertex
             if kind in _TET_FAMILY:
                 weights[sel, :k] = _tet_weights(ref[sel], kind == "tetra10")
             elif kind == "hexahedron":

@@ -48,7 +48,10 @@ def resample_to_grid(
     """
     if not h > 0:
         raise ValueError(f"h must be > 0, got {h}")
-    lo, hi = (np.asarray(b, dtype=np.float64).reshape(3) for b in (bounds or field.bounds))
+    lo, hi = (
+        np.asarray(b, dtype=np.float64).reshape(3)
+        for b in (field.bounds if bounds is None else bounds)
+    )
     if np.any(hi < lo):
         raise ValueError("bounds: hi < lo")
     n = np.maximum(np.ceil((hi - lo) / h * (1 - 1e-12)), 1).astype(np.int64)

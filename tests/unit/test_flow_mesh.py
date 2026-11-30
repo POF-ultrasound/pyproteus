@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from scipy.spatial import Delaunay
 
+import pyproteus.flow.mesh as mesh_module
 from pyproteus.flow import (
     FlowField,
     GridFlowField,
@@ -19,7 +20,13 @@ from pyproteus.flow import (
     resample_to_grid,
     synthetic_pipe,
 )
-from pyproteus.flow.mesh import _HEX_CORNERS, _TET10_EDGES
+
+# VTK / meshio node orders, written out here (not imported) so a wrong order in
+# the module is not copied into the test meshes
+_HEX_CORNERS = np.array(
+    [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]
+)
+_TET10_EDGES = np.array([[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], [2, 3]])
 
 RNG = np.random.default_rng(20261130)
 
@@ -316,8 +323,10 @@ def test_cell_data_piecewise_constant_and_ties():
     face = np.array([[0.25, 0.1, 0.1]])
     assert f.locate(face).cell[0] == 0
     np.testing.assert_array_equal(f.velocity(face), vel[:1])
-    # a point just inside cell 1 is in cell 1 (deepest cell, not lowest index)
-    assert f.locate(np.array([[0.25 + 1e-12, 0.1, 0.1]])).cell[0] == 1
+    # a point inside cell 1 by more than tol is in cell 1 (deepest, not lowest index);
+    # within tol of the face it is a tie -> cell 0
+    assert f.locate(np.array([[0.25 + 1e-9, 0.1, 0.1]])).cell[0] == 1
+    assert f.locate(np.array([[0.25 + 1e-12, 0.1, 0.1]])).cell[0] == 0
 
 
 def test_mixed_blocks_cell_data_order_and_list_input():
@@ -551,3 +560,91 @@ def test_grid_flow_field_mask_validation_and_default():
     assert full.inside(q).all()
     np.testing.assert_array_equal(full.velocity(q), g.velocity(q))
     assert g.inside_mask is None and not g.inside(q).all()
+
+
+# ------------------------------------------------------- review regressions
+def test_tie_on_oblique_shared_faces_goes_to_lowest_index():
+    pts, hexes, _ = unit_cube(3, jitter=0.1, rotate=True)
+    tets = kuhn_tets(hexes)
+    mesh = UnstructuredMesh(pts, [("tetra", tets)])
+    x = pts[tets]
+    w = RNG.dirichlet(np.ones(3), size=tets.shape[0])
+    face = np.einsum("nk,nkd->nd", w, x[:, 1:])  # on the face opposite vertex 0
+    q, c = mesh.candidates(face)
+    _, score = mesh._reference(face[q], c)
+    ok = score >= -mesh.tol
+    lowest = np.full(face.shape[0], np.iinfo(np.int64).max)
+    np.minimum.at(lowest, q[ok], c[ok])
+    np.testing.assert_array_equal(mesh.locate(face).cell, lowest)
+
+
+def test_nominal_period_with_rounding():
+    mesh, steps = _series(4)
+    ti = TimeInterpolator(
+        [0.1, 0.2, 0.3, 0.4], lambda k: steps[k], mesh=mesh, periodic=True, period=0.3
+    )
+    assert ti.period == ti.times[-1] - ti.times[0]
+    assert ti._knots.size == 4  # no ~1e-17 closing interval
+    assert ti.bracket(0.4) == (0, 1, 0.0)
+
+
+def test_resample_accepts_array_bounds():
+    pts, hexes, _ = unit_cube(2)
+    f = MeshFlowField(pts, [("hexahedron", hexes)], linear(pts))
+    g = resample_to_grid(f, 0.25, bounds=np.array([[0.0, 0, 0], [1, 1, 1]]))
+    assert g.inside_mask.shape == (4, 4, 4)
+
+
+def test_nan_at_unused_vertex_does_not_leak_into_other_blocks():
+    pts, hexes, _ = unit_cube(2)
+    c = pts[hexes].mean(axis=1)
+    hx, tt = hexes[c[:, 0] < 0.5], kuhn_tets(hexes[c[:, 0] > 0.5])
+    vel = linear(pts)
+    vel[0] = np.nan  # vertex 0 belongs to hexahedra only
+    f = MeshFlowField(pts, [("hexahedron", hx), ("tetra", tt)], vel)
+    q = np.column_stack([RNG.uniform(0.6, 1, 200), RNG.uniform(0, 1, (200, 2))])
+    np.testing.assert_allclose(f.velocity(q), linear(q), atol=1e-12)
+
+
+def test_non_finite_vertices():
+    pts, hexes, _ = unit_cube(2)
+    bad = pts.copy()
+    bad[hexes[0, 0]] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        UnstructuredMesh(bad, [("hexahedron", hexes)])
+    extra = np.vstack([pts, [[np.nan, 0, 0], [1e30, 0, 0]]])  # unused vertices are ignored
+    f = MeshFlowField(extra, [("hexahedron", hexes)], linear(extra))
+    q = inside_cube(100)
+    np.testing.assert_allclose(f.velocity(q), linear(q), atol=1e-12)
+
+
+def test_distorted_hexes_locate_without_warnings():
+    pts, hexes, _ = unit_cube(6, jitter=0.2)
+    f = MeshFlowField(pts, [("hexahedron", hexes)], linear(pts))
+    q = np.vstack([inside_cube(5000), RNG.uniform(-0.1, 1.1, (2000, 3))])
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        v = f.velocity(q)
+    inside = np.all((q >= 0) & (q <= 1), axis=1)
+    np.testing.assert_allclose(v[inside], linear(q[inside]), atol=1e-12)
+    assert np.all(v[~inside] == 0)
+
+
+def test_locate_splits_batches_by_pair_count(monkeypatch):
+    pts, hexes, _ = unit_cube(5, jitter=0.1)
+    f = MeshFlowField(pts, [("tetra", kuhn_tets(hexes))], linear(pts))
+    q = inside_cube(3000)
+    ref = f.locate(q).cell
+    monkeypatch.setattr(mesh_module, "_MAX_QUERY_PAIRS", 50)
+    np.testing.assert_array_equal(f.mesh.locate(q, chunk=1000).cell, ref)
+
+
+def test_locate_cache_returns_same_result_for_small_batches():
+    pts, hexes, _ = unit_cube(3)
+    f = MeshFlowField(pts, [("hexahedron", hexes)], linear(pts))
+    p = np.array([[0.3, 0.4, 0.5]])
+    a = f.locate(p)
+    assert f.locate(p.copy()) is a
+    assert f.locate(np.array([[0.31, 0.4, 0.5]])) is not a

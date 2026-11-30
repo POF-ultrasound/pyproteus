@@ -58,8 +58,8 @@ class TimeInterpolator:
         self._load, self.mesh, self.center = load, mesh, center
         self.periodic = bool(periodic)
         span = float(self.times[-1] - self.times[0])
-        if period is None:
-            period = span
+        if period is None or abs(period - span) <= 1e-9 * max(abs(period), span):
+            period = span  # a nominal period equal to the stored span, up to rounding
         if self.periodic:
             if not period > 0 or period < span:
                 raise ValueError(f"period {period} must be > 0 and >= t_last - t0 = {span}")
