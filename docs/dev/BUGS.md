@@ -316,11 +316,17 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.numerics.ode23` step controller.
 - With 0.9 the global error against the DOP853 reference was systematically ~1.4× MATLAB's (≈ 12 % fewer steps) and two oracle cases left the D-13 class vs the reference. 0.8 is one of the standard factors in Hairer, Nørsett & Wanner §II.4; with it the errors vs the reference are ≤ 85 % of the bound. No other controller constant was changed.
 
-## B-202 — eps-sized last step after accumulated round-off (fixed in ode23; latent in ode45, open)
+## B-202 — eps-sized last step after accumulated round-off (fixed)
 - Where: step landing rule (`1.01·h ≥ remaining` and `remaining ≤ MaxStep`), `numerics.ode45` and `numerics.ode23`.
 - Symptom: with steps of exactly `MaxStep` (e.g. constant RHS, `InitialStep = MaxStep = 0.1` on `[0, 1]`) the sum 0.1 × 10 falls 1e-16 short of `tf`; the remaining distance exceeds `MaxStep` by an ulp, the step is not the landing step, and a 1e-16 last step follows: the output has `tf` twice (to print precision).
-- Fix (ode23): also land when the leftover would be below the smallest step (`MaxStep` exceeded by < `hmin`). ode45 untouched in this PR (no PROTEUS bubble run hits it: `tspan` vectors, adaptive steps); same one-line fix proposed.
+- Fix: also land when the leftover would be below the smallest step (`MaxStep` exceeded by < `hmin`), in `numerics.ode23`, `numerics.ode45` and `microbubble.solver.dopri5_batch` (developer, PR #43). Tests: `test_no_eps_sized_last_step` in `tests/unit/test_ode23.py` and `test_ode45.py`.
 
 ## B-203 — `ode23` oracle cases: 10·RelTol class only for well-conditioned problems (test design)
 - Where: `tests/oracle/test_ode23.py` case list.
 - A 3rd-order method accumulates more global error than ode45: on a growing mode (λ = 17 integrated backwards over 3 s) and a 4.8-period rotation at RelTol 1e-6, MATLAB's own ode23 is 5× and 3× outside the D-13 bound against the reference. Those cases were shortened (λ ≤ 5 over 1.5 s; ω = 6 over 1 s); pyproteus vs MATLAB stays ≤ 21 % of the bound on all cases. PROTEUS streamlines run at the default RelTol 1e-3 with `MaxStep` below a voxel transit, where the voxel cases sit well inside the class.
+
+## B-204 — PROTEUS ode23 settings are coarse on nearest-voxel fields (finding)
+- Where: streamline integration at PROTEUS settings (`RelTol` 1e-3 default, `MaxStep` ≈ half a voxel transit from `get_step_size`), `numerics.ode23`/`ode23_batch` and MATLAB `ode23` alike.
+- Measured on the synthetic voxel tube (Poiseuille + swirl, 2000 bubbles): against the exact solution (`numerics.cell_crossing`), 132 bubbles (6.6 %) leave the domain more than 1 ms late, worst 23 ms and 2 voxels in position. The error test only sees steps that straddle a velocity jump, so it does not bound the trajectory error. Tightened ode23 (`RelTol` 1e-9, `MaxStep` 1e-4) converges to `cell_crossing` within 5e-9 s.
+- On converging faces (sliding) ode23 needs ~1/RelTol steps: 6730 steps at 1e-4, against 10 face crossings for `cell_crossing` (`tests/unit/test_tracers.py::test_converging_face_slides_filippov`).
+- Consequence (D-32): parity runs reproduce PROTEUS including this error; `cell_crossing` is the accurate option for the steady nearest-voxel field.

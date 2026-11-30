@@ -22,6 +22,7 @@ from .random import MatlabRNG, rng
 from .rounding import matlab_round
 from .sorting import argsort, first_nonsingleton_axis, sort
 from .spectral import hilbert, ifft_symmetric
+from .tracers import cell_crossing, field_exit_event, field_rhs, rk4_cfl
 from .trig import cosd, sind
 
 __all__ = [
@@ -31,10 +32,13 @@ __all__ = [
     "ODEResult",
     "ODEStats",
     "argsort",
+    "cell_crossing",
     "colon",
     "conv",
     "convn",
     "cosd",
+    "field_exit_event",
+    "field_rhs",
     "find",
     "first_nonsingleton_axis",
     "gridded_interpolant",
@@ -48,6 +52,7 @@ __all__ = [
     "ode45",
     "odeset",
     "pchip",
+    "rk4_cfl",
     "rng",
     "sind",
     "sort",

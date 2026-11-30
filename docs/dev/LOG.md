@@ -3,6 +3,13 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-11-30 — M4 A, round 2: B-202 everywhere, tracer integrators (m4/ode23)
+- Developer (on PR #43): fix B-202 in ode45 too; implement proposal 1 (exact cell crossing) and proposal 2 (RK4 under a CFL limit, opt-in); flow module need not be strict on parity (D-32).
+- B-202 fixed in `numerics.ode45` and `microbubble.solver.dopri5_batch` (same landing rule).
+- `numerics.tracers`: `cell_crossing` (3-D DDA face to face on the steady nearest-voxel field, Filippov sliding on converging faces, edge sliding flagged as failed, exit time exact at a face), `rk4_cfl` (per-bubble step `cfl·cell/|v|`, lands on output times, terminal events on the Hermite interpolant), adapters `field_rhs`/`field_exit_event` for the `FlowField` protocol of PR #44 (duck-typed, no `flow` import). Unit `tests/unit/test_tracers.py` (13): exact line/exit, backward retrace, convergence of ode23 to the exact path, wall exit, Filippov sliding vs ode23, start outside, start index, edge flag, RK4 order 4 in cfl, time-varying field, exit location, zero velocity.
+- Finding B-204: at PROTEUS settings ode23 is off the exact trajectory by up to 2 voxels for 6.6 % of tube bubbles; 2000 bubbles: `cell_crossing` 0.02 s, `ode23_batch` 0.10 s.
+- Next (wave 2, flow module): `GridFlowField` → `cell_crossing` adapter (cell lookup from `VesselGrid`), a trilinear field for `rk4_cfl`, integrator choice in `generate_streamlines`.
+
 ## 2026-11-30 — M4 A: clean-room ode23 with events (m4/ode23)
 - `pyproteus.numerics.ode23`: Bogacki–Shampine 3(2) FSAL pair, cubic Hermite dense output, MATLAB interface (`RelTol`, `AbsTol`, `NormControl`, `MaxStep`, `InitialStep`, `Refine` default 1, `OutputFcn`, `Events`), forward/backward, 2-point and many-point `tspan` (output at exactly those times, plus the event point after a terminal event); `ODEResult` gains `te`, `ye`, `ie` (0-based); `odeset` accepts `Events`, `ode45` raises on it. Sources: Bogacki & Shampine 1989, Shampine & Reichelt 1997, Hairer et al. §II.4, MATLAB docs.
 - PROTEUS needs: `generate_streamlines`/`backpropagation` use only `MaxStep` (from `GeometryProperties.mat`) + `Events` (`exitVesselFcn`); backpropagation negates the velocities and integrates forward on `[0 Tmax]`.

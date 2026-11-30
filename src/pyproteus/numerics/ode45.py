@@ -34,8 +34,10 @@ other solver step for step):
   is not used; plain eq. (4.13) is the textbook controller and PROTEUS'
   bubble problems are non-stiff, where the gain is small);
 - from DOPRI5: every attempt lands on ``tfinal`` when ``1.01 h`` reaches it
-  (here only if the remaining distance is within ``MaxStep``, which is never
-  exceeded); ``RelTol`` must exceed ``10 eps``; integration stops with a
+  (here only if the remaining distance is within ``MaxStep``), and also when
+  the leftover would be below the smallest step (no eps-sized last step after
+  accumulated round-off; ``MaxStep`` is then exceeded by less than that step,
+  B-202); ``RelTol`` must exceed ``10 eps``; integration stops with a
   warning when the error test fails at ``|h| <= 10 eps |t|`` (own addition:
   ``|t|`` is floored at ``|tfinal - t0|`` so the test also works near
   ``t = 0``); own validation: a ``MaxStep`` below that smallest step on
@@ -316,8 +318,11 @@ def ode45(
         rejected = False
         while True:
             remaining = abs(t_end - t)
-            # Land on t_end when 1.01*step reaches it (HNW DOPRI5), never beyond MaxStep.
-            last = 1.01 * step >= remaining and remaining <= max_step
+            # Land on t_end when 1.01*step reaches it (HNW DOPRI5) within MaxStep, or
+            # when the leftover would be below the smallest step (B-202).
+            last = (1.01 * step >= remaining and remaining <= max_step) or (
+                remaining - step <= hmin
+            )
             if last:
                 step = remaining
             h = sign * step

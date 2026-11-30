@@ -16,7 +16,8 @@ Wanner, *Solving ODEs I*, §II.4 and §II.6) and with the same choices: error
 ``max_i |h (K E)_i| / max(|y_i|, |ynew_i|, AbsTol/RelTol)`` accepted when
 ``<= RelTol``; step factor ``0.9 (RelTol/err)^(1/5)`` bounded to [0.2, 10],
 at most 1 right after a rejection; landing on the last output time when
-``1.01 h`` reaches it within ``MaxStep``; output at the requested times by
+``1.01 h`` reaches it within ``MaxStep`` (or when the leftover would be below
+the smallest step, B-202); output at the requested times by
 the DOPRI5 continuous extension.
 
 Failure detection (D-22, replaces PROTEUS' wall-clock timer): a system stops
@@ -159,7 +160,9 @@ def dopri5_batch(
         ti, yi, ki1 = t[idx], y[idx], k1[idx]
         hi = np.minimum(h[idx], hmax[idx])  # MaxStep is never exceeded (as ode45)
         remaining = tend[idx] - ti
-        last = (1.01 * hi >= remaining) & (remaining <= hmax[idx])
+        # Also land when the leftover would be below the smallest step (B-202).
+        hmin_i = 16 * _EPS * np.maximum(np.abs(ti), tfloor[idx])
+        last = ((1.01 * hi >= remaining) & (remaining <= hmax[idx])) | (remaining - hi <= hmin_i)
         hi = np.where(last, remaining, hi)
         hreq = hi.copy()  # requested step (``tn - ti`` below may round it up)
         K = [ki1]

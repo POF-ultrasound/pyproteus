@@ -437,3 +437,10 @@ def test_odeset() -> None:
     with pytest.raises(ValueError, match="unsupported"):
         odeset(reltol=1e-3)
     assert odeset(RelTol=1e-3, BDF="on") == {"RelTol": 1e-3, "BDF": "on"}
+
+
+def test_no_eps_sized_last_step() -> None:
+    """B-202: 10 x 0.1 != 1 must not leave a 1e-16 last step (duplicate final time)."""
+    r = ode45(lambda t, y: np.array([-1.0]), [0, 1], [1.0], odeset(InitialStep=0.1, Refine=1))
+    assert np.all(np.diff(r.t) > 0) and r.t[-1] == 1.0
+    assert np.all(np.diff(r.t_steps) > 1e-3)
