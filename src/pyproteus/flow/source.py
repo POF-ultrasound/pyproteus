@@ -41,7 +41,7 @@ def _import_meshio() -> Any:
 
 def _filter_hint(err: OSError) -> RuntimeError | None:
     msg = str(err).lower()
-    if "filter" in msg or "plugin" in msg:
+    if "required filter" in msg or "not registered" in msg or "filter plugin" in msg:
         return RuntimeError(
             "HDF5 data uses a compression filter that h5py cannot decode "
             "(gzip and lzf are built in; blosc/zstd need `pip install hdf5plugin` and "
@@ -68,6 +68,16 @@ def _build_fields(point_data: dict, cell_data: dict) -> dict[str, FieldData]:
         arrs = [np.asarray(b) for b in blocks]
         out[name] = FieldData(_shape_values(np.concatenate(arrs, axis=0)), "cell")
     return out
+
+
+def _check_cell_counts(fields: dict[str, FieldData], cells: list) -> None:
+    ncell = sum(len(b[1]) for b in cells)
+    for name, f in fields.items():
+        if f.center == "cell" and len(f.values) != ncell:
+            raise ValueError(
+                f"cell field {name!r} has {len(f.values)} values for {ncell} cells "
+                "(defined on only some cell blocks?)"
+            )
 
 
 def _clean_mesh(points: Any, cells: Any) -> tuple[np.ndarray, list[tuple[str, np.ndarray]]]:
@@ -130,10 +140,9 @@ class FlowSource:
         return f[name]
 
     def close(self) -> None:
-        if self._close is not None:
-            self._close()
-        self._close = None
-        self._read_step = None
+        close, self._close, self._read_step = self._close, None, None
+        if close is not None:
+            close()
 
     def __enter__(self) -> FlowSource:
         return self
@@ -163,6 +172,9 @@ def _open_snapshot(path: str, kind: str | None) -> FlowSource:
         raise
     points, cells = _clean_mesh(mesh.points, mesh.cells)
     fields = _build_fields(mesh.point_data, mesh.cell_data)
+    _check_cell_counts(fields, cells)
+    for f in fields.values():
+        f.values.flags.writeable = False  # shared between fields() calls
     return FlowSource(
         points,
         cells,
@@ -190,6 +202,9 @@ def _open_xdmf_series(path: str, kind: str | None) -> FlowSource | None:
             if t is None or t.get("Value") is None:
                 raise ValueError(f"time step {k} of {path} has no <Time Value=...>")
             times.append(float(t.get("Value")))
+        if not times:
+            raise ValueError(f"{path} has a temporal collection with no time steps")
+        resolved = _resolve_kind(kind, len(times))
     except OSError as err:
         reader.__exit__()
         hint = _filter_hint(err)
@@ -208,13 +223,15 @@ def _open_xdmf_series(path: str, kind: str | None) -> FlowSource | None:
             if hint is not None:
                 raise hint from err
             raise
-        return _build_fields(point_data, cell_data)
+        fields = _build_fields(point_data, cell_data)
+        _check_cell_counts(fields, blocks)
+        return fields
 
     return FlowSource(
         pts,
         blocks,
         np.asarray(times),
-        _resolve_kind(kind, len(times)),
+        resolved,
         _read_step=read_step,
         _close=lambda: reader.__exit__(),
     )

@@ -44,12 +44,10 @@ def _write_series(
     with meshio.xdmf.TimeSeriesWriter(str(path), data_format=data_format) as w:
         w.write_points_cells(pts, cells)
         for k in range(n_steps):
-            ncell = sum(len(c[1]) for c in cells)
             cell_data = {"p_cell": [np.full(len(c[1]), 10.0 * k + i) for i, c in enumerate(cells)]}
             w.write_data(
                 0.1 * k, point_data={"u": _vel(pts, k), "p": pts[:, 0] + k}, cell_data=cell_data
             )
-            assert ncell > 0
     return pts, cells
 
 
@@ -247,3 +245,45 @@ def test_dolfinx_style_xdmf(tmp_path: Path) -> None:
 def test_missing_file(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         read_flow_source(tmp_path / "nope.vtu")
+
+
+def test_zero_step_collection_rejected(tmp_path: Path) -> None:
+    _write_series(tmp_path / "e.xdmf", "tet", 0)
+    with pytest.raises(ValueError, match="no time steps"):
+        read_flow_source(tmp_path / "e.xdmf")
+
+
+def test_snapshot_fields_read_only_and_mixed_blocks(tmp_path: Path) -> None:
+    pts, cells = _mesh("mixed")
+    m = meshio.Mesh(
+        pts,
+        cells,
+        point_data={"u": _vel(pts, 0)},
+        cell_data={"c": [np.array([1.0]), np.array([2.0])]},
+    )
+    f = tmp_path / "m.vtu"
+    meshio.write(f, m)
+    with read_flow_source(f) as src:
+        assert [t for t, _ in src.cells] == ["hexahedron", "tetra"]
+        c = src.fields()["c"].values
+        np.testing.assert_array_equal(c, [1.0, 2.0])
+        with pytest.raises(ValueError, match="read-only"):
+            c[0] = 99.0
+
+
+def test_close_releases_hdf5_and_is_idempotent(tmp_path: Path) -> None:
+    _write_series(tmp_path / "s.xdmf", "tet", 2)
+    src = read_flow_source(tmp_path / "s.xdmf")
+    src.fields(0)
+    src.close()
+    src.close()
+    with h5py.File(tmp_path / "s.h5", "r+"):  # fails if still open read-only elsewhere
+        pass
+    assert not h5py.h5f.get_obj_ids(types=h5py.h5f.OBJ_FILE)
+
+
+def test_kind_error_releases_file(tmp_path: Path) -> None:
+    _write_series(tmp_path / "s.xdmf", "tet", 3)
+    with pytest.raises(ValueError, match="single time step"):
+        read_flow_source(tmp_path / "s.xdmf", kind="mean")
+    assert not h5py.h5f.get_obj_ids(types=h5py.h5f.OBJ_FILE)
