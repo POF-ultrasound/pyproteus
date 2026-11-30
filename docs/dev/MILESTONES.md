@@ -145,7 +145,7 @@ Plan: pyproteus Roadmap §6. k-Wave, port order steps 8-9.
 ### Done when
 - [x] Point scatterer at a known depth: far field, several depths, hybrid and full paths; resolve the ~4 ns one-sample term of DAS quirk Q-100 against the near-field/diffraction residuals (see B-101; D-18) (2026-11-27: off-by-one at PPW 4/6/8, k-Wave correction short by ≈ 0.05–0.1 dt; B-185, `tools/m3/q100_far_field.py`; fix in 1.x)
 - [x] Hybrid and full paths match MATLAB on tiny and small cases (CPU) (2026-11-27, `tests/oracle/test_main_rf.py`: RF ≤ 4.6e-7 × max, bubble part ≤ 4.8e-4; B-184)
-- [ ] Medium case on GPU (script and commands ready: `tools/m3/gpu_medium_case.py`, developer cluster run; GPU default D-31)
+- [x] Medium case on GPU (`tools/m3/gpu_medium_case.py`, cluster Quadro RTX 6000, hybrid, exact receive both devices): RF GPU vs CPU ≤ 6.2e-7 × max (class 1e-5), bubble part 1.3e-4 (float32 floor, B-190), GPU 87 s vs CPU 515 s (×5.9); needed B-188 (Linux binary libraries) and B-189 (CuPy in `main_RF`)
 
 ## M4: flow and geometry
 
@@ -160,6 +160,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [ ] `points_to_distribution`, `smooth_distribution` (`convn` same), `get_probability_density`
 - [x] `randi_weighted`, `draw_start_position`, `draw_random_radii` (2026-11-30)
 - [x] `exitVesselFcn` (2026-11-30); [ ] `filter_points`, `filter_points_proximity`
+- [x] General flow readers `flow.read_flow_source` (meshio; steady/mean/instantaneous/series, XDMF + compressed HDF5) (2026-11-30, replaces the vtu2matlab step, B-220..222)
 - [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
 - [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
 - [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)

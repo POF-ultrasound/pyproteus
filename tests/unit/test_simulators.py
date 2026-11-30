@@ -154,6 +154,8 @@ def test_full_simulator_rejects_unknown_mode() -> None:
 
 pytest.importorskip("kwave")
 
+from tests.unit.test_homogeneous_backend import fake_cupy  # noqa: E402, F401  (fixture)
+
 
 def _write_ground_truth(folder: Path, settings, n_frames: int, n_mb: int, seed: int = 3) -> None:
     folder.mkdir(parents=True, exist_ok=True)
@@ -226,6 +228,39 @@ def test_main_rf_hybrid_resume(tiny, monkeypatch) -> None:
     # everything written: returns without any simulation
     monkeypatch.setattr(main_mod, "prepare_simulation", no_medium)
     _main(root, s, "split", continue_=True)
+
+
+@pytest.mark.slow
+def test_main_rf_gpu_path_end_to_end(tiny, fake_cupy, monkeypatch, tmp_path) -> None:  # noqa: F811
+    """B-189: Solver 3DG through main_RF with CuPy (stand-in) propagation and RF.
+
+    k-Wave itself runs on the in-process CPU backend (no CUDA here); everything
+    after it takes the GPU code path and must give the CPU run's RF.
+    """
+    import copy
+
+    from pyproteus.acoustic import main as main_mod
+    from pyproteus.io.frames import RFFile
+
+    root, s = tiny
+    host = list(RFFile(_main(root, s, "host", gridded_receive=False)))
+
+    real = main_mod.run_simulation
+
+    def kwave_on_cpu(rp, *a, **k):
+        rp = {**rp, "solver": "kspaceFirstOrder3D", "DATA_CAST": "single"}
+        return real(rp, *a, **k)
+
+    monkeypatch.setattr(main_mod, "run_simulation", kwave_on_cpu)
+    (tmp_path / "kspaceFirstOrder-CUDA").write_text("")  # resolved, never run
+    g = copy.deepcopy(s)
+    g.SimulationParameters.Solver = "3DG"
+    gpu = list(RFFile(_main(root, g, "gpu", gridded_receive=False, binary_path=tmp_path,
+                            device_number=0)))  # fmt: skip
+    assert fake_cupy.calls.get("rfft") and fake_cupy.calls.get("asarray")  # device path taken
+    for a, b in zip(host, gpu, strict=True):
+        x, y = a.rf[0].astype(float), b.rf[0].astype(float)
+        assert np.abs(x - y).max() <= 1e-5 * np.abs(x).max()
 
 
 @pytest.mark.slow

@@ -556,6 +556,7 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | `get_vtu_indices`, `get_velocity` | `flow.get_vtu_indices` (0-based, −1 outside), `flow.get_velocity` | exact (ties at .5, outside, NaN/±Inf) | `test_flow.py::test_get_vtu_indices_and_velocity` | ✅ |
 | `get_step_size` | `flow.get_step_size` (`np.partition` instead of a full sort of 20 M speeds, D-15) | float | `test_flow.py::test_get_step_size` | ✅ |
 | `exitVesselFcn` | `flow.exit_vessel_fcn` (ode23 event: value, isterminal, direction) | exact | `test_flow.py::test_exit_vessel_fcn` | ✅ |
+| `vtu2matlab` (external MATLAB step, not in the PROTEUS repo functions) | `flow.read_flow_source` (meshio: VTU/VTK/Gmsh/XDMF, steady and time series, lazy per step; D-15). Replaces the alphaShape/vtkToolbox conversion and the 2.8 GB `.mat`; `load_vessel_data` still reads `vtu.mat` for parity | exact on points, cells, fields (synthetic files) | `test_flow_source.py` | ✅ |
 | `randi_weighted`, `draw_start_position` | `flow.randi_weighted`, `flow.draw_start_position` (`rng`: `Generator` or `MatlabRNG`, B-210) | exact/float with the same `MatlabRNG` stream | `test_flow.py::test_randi_weighted_same_stream`, `test_draw_start_position_same_stream` | ✅ |
 | `draw_random_radii` | `flow.draw_random_radii` (Q-210) | float with the same `MatlabRNG` stream | `test_flow.py::test_draw_random_radii_same_stream` | ✅ |
 
