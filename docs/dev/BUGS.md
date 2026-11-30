@@ -323,3 +323,31 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.matfile.read_vtu_mat` vs `load_vessel_data.m` (`load(filename,'vtuStruct')`).
 - PROTEUS loads the whole struct (points, all cell vertices, every cell field; 0.7 GB renal tree, 2.8 GB mouse brain on disk). pyproteus reads `points`, the velocity field and only row 0 of `cells` from the HDF5 file (MATLAB arrays are stored transposed). Small v5 files (the synthetic test file) go through SciPy.
 - D-15 proposal (not built): a direct VTU reader (meshio) would remove the `vtu2matlab` step (alphaShape, vtkToolbox, MATLAB) and the 2.8 GB `.mat`; cell connectivity and `cellData` come straight from the `.vtu`. Needs only `meshio`; the zero-velocity filter and grid construction in `build_vessel` stay as they are.
+
+## B-225 — mesh-backed fields: the flow domain is the mesh, not `v ≠ 0` (design difference; PROTEUS path unchanged)
+- Where: `pyproteus.flow.mesh.MeshFlowField`, `flow.resample.resample_to_grid`, `flow.field.GridFlowField(inside_mask=...)` vs `load_vessel_data.m` (drops zero-velocity cells, so a wall cell is a hole).
+- New backends (D-15 additions, design note §8 decision 5): every mesh cell is inside, including wall cells with zero velocity; velocity is 0 outside. `resample_to_grid` takes the domain from mesh containment and stores it as an explicit `inside_mask` on the `GridFlowField` (all inside nodes are cells, zero velocities included). `GridFlowField(vessel, grid)` without a mask is unchanged (PROTEUS rule, `test_flow.py` untouched).
+- Effect: bubbles near walls stay in the domain on the new backends where PROTEUS would restart them; only when a run selects a mesh backend [R].
+- Test: `tests/unit/test_flow_mesh.py::test_wall_cells_with_zero_velocity_are_inside`, `test_resample_concave_domain_uses_containment_not_velocity`, `test_grid_flow_field_mask_validation_and_default`.
+
+## B-226 — point location on unstructured meshes: bucket grid, no Delaunay; tolerance and tie rule (design)
+- Where: `pyproteus.flow.mesh.UnstructuredMesh.locate`.
+- `scipy.spatial.Delaunay.find_simplex` re-triangulates the vertices and fills concave regions (an L-shaped domain: about half of the notch is "inside"), so it is not used. Instead: multi-level uniform bucket grids over the cell bounding boxes (level size `b0·4^L`, `b0` = median cell size, a cell goes to the level nearest its size: bounded work for any size ratio), sparse CSR buckets (memory ∝ cell-bucket overlaps, not the bounding box), bounding-box prefilter, exact test vectorised over (point, candidate) pairs: barycentric with precomputed inverses on tetrahedra, Newton (≤ 20 iterations, step ≤ 1e-10, local coordinates) on hexahedra/wedges.
+- Inside = reference coordinates within `tol` = 1e-10 of the element: faces, edges, vertices are inside. Several containing cells (shared faces): the deepest one, ties to the lowest cell index (deterministic; cell data on a face takes the lower cell's value). Degenerate cells (|det| ≤ 1e-12·scale³) never contain; Newton non-convergence near a cell warns (`RuntimeWarning`) and counts as outside. NaN/±Inf points are outside.
+- Measured (M-series Mac): 1e6 tetrahedra build 0.9 s, 1e6 queries 2.5–4 s (tets/hexes), one point ≈ 50 µs per call (the serial integrator calls it per step; batch calls are the fast path).
+- Test: `test_flow_mesh.py::test_irregular_delaunay_mesh_against_find_simplex` (independent locator on a convex random mesh), `test_concave_l_domain`, `test_anisotropic_cells` (100:1), `test_multiscale_graded_mesh_levels_and_brute_force` (100:1 size grading), `test_points_on_faces_edges_vertices`, `test_outside_points`, `test_speed_1e5_points_on_1e5_cells`.
+
+## B-227 — cell types: `pyramid` and curved `tetra10` are rejected (limitation)
+- Where: `pyproteus.flow.mesh.CELL_NODES`.
+- Supported: `tetra`, `hexahedron`, `wedge` (linear/trilinear/linear×linear interpolation of point data) and straight-edged `tetra10` (quadratic, the Taylor–Hood P2 velocity; mid-edge nodes must sit at edge midpoints in VTK/meshio order, which also catches a foreign node order). `pyramid` (rational shape functions, singular apex) and curved `tetra10` raise `ValueError`; add them when a sample needs them.
+- Test: `test_flow_mesh.py::test_tetra10_quadratic_poiseuille_exact`, `test_curved_tetra10_rejected`, `test_errors`.
+
+## B-228 — mesh and resampled fields interpolate differently from the PROTEUS nearest voxel (difference, new backends only)
+- Where: `MeshFlowField` (point data: shape-function interpolation; cell data: piecewise constant), `resample_to_grid` (nearest voxel of side `h` on top of the mesh field).
+- Point data reproduce linear fields to 1e-12 (quadratic on `tetra10`); cell data equal PROTEUS' constant-per-cell model. The resampled field adds an error ≤ `|∇u| h √3/2` and moves the boundary by up to `h √3/2`; memory ∝ bounding box / h³ (1 byte per node for the mask, ~64 bytes per inside node). On the synthetic pipe (cubic cells, cell data) the mesh field, its resampling at the cell size and `GridFlowField` agree exactly away from voxel faces. Selecting either backend changes results vs PROTEUS [R]; the PROTEUS path is unchanged.
+- Test: `test_flow_mesh.py::test_mesh_and_resample_agree_with_grid_flow_field_on_synthetic_pipe`, `test_resample_matches_mesh_within_h`.
+
+## B-229 — `TimeInterpolator`: period convention, C⁰ in time, out-of-range times raise (design)
+- Where: `pyproteus.flow.timefield.TimeInterpolator`.
+- Linear in time between stored steps, LRU window of 2 lazily loaded steps (`load(k)` returns a velocity array on a fixed `UnstructuredMesh`, located once per call, or any steady `FlowField`). Periodic: `period=None` means the last stored step is the cycle end (same state as step 0, `period = t_last − t0`); `period > t_last − t0` adds the closing interval back to step 0 (cycle stored without its end point). Non-periodic: `ValueError` outside `[t0, t_last]` (no silent clamping). One step = steady. The velocity is only C⁰ at stored steps: cap the integrator step at a fraction of the data step and restart at step boundaries (design note §4) when wiring the tracking.
+- Test: `test_flow_mesh.py::test_time_interpolation_linear_exact_steps_and_laziness`, `test_time_interpolation_periodic_wrap`, `test_time_interpolation_over_flow_fields_and_single_step`.

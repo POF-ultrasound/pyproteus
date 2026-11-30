@@ -161,6 +161,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [x] `randi_weighted`, `draw_start_position`, `draw_random_radii` (2026-11-30)
 - [x] `exitVesselFcn` (2026-11-30); [ ] `filter_points`, `filter_points_proximity`
 - [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
+- [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
 - [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)
 
 ### Geometry
