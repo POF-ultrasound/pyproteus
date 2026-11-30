@@ -6,6 +6,7 @@ and the inlet preprocessing come on top of these.
 
 from pyproteus.flow.field import FlowField, GridFlowField, exit_event
 from pyproteus.flow.sampling import draw_random_radii, draw_start_position, randi_weighted
+from pyproteus.flow.source import FieldData, FlowSource, read_flow_source
 from pyproteus.flow.synthetic import SyntheticVessel, synthetic_pipe
 from pyproteus.flow.vessel import (
     VesselGrid,
@@ -19,7 +20,9 @@ from pyproteus.flow.vessel import (
 )
 
 __all__ = [
+    "FieldData",
     "FlowField",
+    "FlowSource",
     "GridFlowField",
     "SyntheticVessel",
     "VesselGrid",
@@ -34,5 +37,6 @@ __all__ = [
     "get_vtu_indices",
     "load_vessel_data",
     "randi_weighted",
+    "read_flow_source",
     "synthetic_pipe",
 ]

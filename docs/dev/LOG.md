@@ -3,8 +3,15 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-11-30 — general flow loader, step 1: `flow.source` readers (m4/flow-source, on m4/vessel-data)
+- `FlowSource` / `FieldData` / `read_flow_source(path, kind=None)`: points and cells once, `fields(k)` one step per call. Single snapshots (VTU, VTK, Gmsh, ...) through `meshio.read`; XDMF temporal collections through `meshio.xdmf.TimeSeriesReader` (HDF5, XML and binary DataItems). `kind` inferred (1 step = steady, else series), `mean`/`instantaneous` only on request.
+- meshio handled everything tested: tet, hex, mixed hex+tet, cell and point data, gzip HDF5, a dolfinx-style file (own Topology/Geometry per Grid, no xpointer). No h5py fallback needed (B-220..B-222 record the quirks).
+- `meshio` is the optional extra `flow` and is in `dev`. Missing compression filters (blosc/zstd) raise an error naming `hdf5plugin`.
+- 16 tests in `tests/unit/test_flow_source.py` on synthetic files.
+
 ## 2026-11-30 — M3 medium case on GPU: Linux k-Wave binary libraries (medium-case-fix)
 - Cluster `run --device gpu` failed with exit 127: k-wave-python's Linux binaries need Ubuntu 22.04's HDF5 1.10 (`libhdf5_serial*`) and, for CUDA, CUDA 13 nvrtc/nvJitLink (B-188). Added `tools/m3/setup_linux_libs.sh` + wrappers `tools/m3/bin`, auto-used by `gpu_medium_case.py run`; loader errors now carry a hint; `prepare` resolves its folder. Cluster rerun: HDF5 1.10.7/1.10.6 version check (wrapper sets `HDF5_DISABLE_VERSION_CHECK`), then B-189 (`main_RF` passed the CuPy hybrid output to `np.asarray`; end-to-end 3DG test with the CuPy stand-in added). Cluster result: medium case PASS, RF GPU vs CPU ≤ 6.2e-7 × max (class 1e-5), GPU 87 s vs CPU 515 s (×5.9). M3 medium-case item ticked. `gpu_medium_case.py` gained a `transmit` step and a bubble-part comparison (RF − transmit-only RF, B-184), since the total is dominated by the transmit; cluster: bubble part 1.26e-4, at the float32 floor (B-190; class open). Not run: `--gridded on` (D-31 timing) and `--path full`.
+
 
 ## 2026-11-30 — M4 piece B: `pyproteus.flow` primitives and streamline data (m4/vessel-data)
 - `pyproteus.flow`: `load_vessel_data`/`build_vessel`, `get_vtu_indices`, `get_velocity`, `get_step_size`, `exit_vessel_fcn` (ode23 event: value, isterminal, direction), `randi_weighted`, `draw_start_position`, `draw_random_radii`; `matfile` readers (`GeometryProperties.mat`, `inlet.mat`, `vtu.mat` v7.3 via h5py); `synthetic_pipe` (straight pipe, Poiseuille flow, for CI). Random draws take a `Generator` or `MatlabRNG`: with `MatlabRNG(seed)` the draws equal MATLAB's `rng(seed,'twister')` stream, so the oracle tests compare exactly instead of statistically.

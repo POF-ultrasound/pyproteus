@@ -160,6 +160,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [ ] `points_to_distribution`, `smooth_distribution` (`convn` same), `get_probability_density`
 - [x] `randi_weighted`, `draw_start_position`, `draw_random_radii` (2026-11-30)
 - [x] `exitVesselFcn` (2026-11-30); [ ] `filter_points`, `filter_points_proximity`
+- [x] General flow readers `flow.read_flow_source` (meshio; steady/mean/instantaneous/series, XDMF + compressed HDF5) (2026-11-30, replaces the vtu2matlab step, B-220..222)
 - [ ] `generate_streamlines`, `backpropagation` (serial mode parity)
 - [ ] Ground-truth frame output (reading MATLAB ground-truth frames moved to M3, done)
 
