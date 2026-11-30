@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 
 import numpy as np
@@ -117,6 +118,8 @@ def uniform_in_volume(mesh: UnstructuredMesh, n: int, rng: Rng | int | None = No
         todo = todo[~mesh.inside(out[todo])]
         if todo.size == 0:
             break
+    if todo.size:
+        warnings.warn(f"{todo.size} seeded points remain outside the mesh", stacklevel=2)
     return out
 
 
@@ -156,6 +159,8 @@ class InletInjector:
             else np.asarray(fallback, dtype=float).ravel()
         )
         self._cache: tuple[float, np.ndarray] | None = None
+        self._warned = False
+        self.reversed = False
 
     def inflow(self, t: float) -> np.ndarray:
         """Inflow per inlet triangle (m³/s) at time ``t``."""
@@ -168,7 +173,15 @@ class InletInjector:
             return self._cache[1]
         w = self.inflow(t)
         s = w.sum()
-        w = self.fallback / self.fallback.sum() if not s > 0 else w / s
+        self.reversed = not s > 0
+        if self.reversed and not self._warned:
+            warnings.warn(
+                f"no inflow through the inlets at t = {t:.6g} s (flow reversal): "
+                "re-entry uses the fallback weights",
+                stacklevel=3,
+            )
+            self._warned = True
+        w = self.fallback / self.fallback.sum() if self.reversed else w / s
         self._cache = (float(t), w)
         return w
 

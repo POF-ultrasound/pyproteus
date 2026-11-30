@@ -261,6 +261,19 @@ def openfoam_times(case: str | os.PathLike[str], field: str) -> list[tuple[float
     return out
 
 
+def is_kinematic_pressure(path: Path) -> bool:
+    """The field's ``dimensions`` are m²/s² (incompressible solvers store p/ρ)."""
+    try:
+        text = _read_text(path)
+    except (ValueError, FileNotFoundError):
+        return False
+    m = re.search(r"dimensions\s*\[([^\]]*)\]", text)
+    if m is None:
+        return False
+    d = m.group(1).split()
+    return len(d) >= 3 and [float(x) for x in d[:3]] == [0.0, 2.0, -2.0]
+
+
 def is_openfoam_case(path: str | os.PathLike[str]) -> bool:
     p = Path(path)
     return p.is_dir() and (p / "constant" / "polyMesh").is_dir()

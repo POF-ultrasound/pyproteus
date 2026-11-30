@@ -440,3 +440,13 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: svMultiPhysics `tests/cases/fluid/pipe_RCR_3d` (BSD-3-Clause, downloaded with the developer's OK to `PYPROTEUS_FLOW_SAMPLES_PATH`, default `~/.cache/pyproteus/flow-samples`).
 - The public svMultiPhysics test cases keep one result step (`result_002.vtu`); no small public unsteady SimVascular series was found (Vascular Model Repository results are not scriptable). The unsteady validation is the synthetic Womersley series; the real case checks the format (faces via `GlobalNodeID`, time step from `solver.xml`, cm-g-s placement), boundary roles and tracking. At step 2 the inlet and outlet fluxes differ by 15 % (start-up transient in the data, not the reader). Test: `test_svmultiphysics_pipe_sample` (skips without the sample).
 
+## B-247 — re-entry into reversed inflow loops (fixed; reviewer finding)
+- Where: `flow.trajectories` / `flow.seeding.InletInjector` when the total inlet inflow is ≤ 0 at the exit time (pulsatile flow reversal).
+- Symptom: the bubble is injected where the inlet flow points outwards, exits at once and is re-injected: thousands of re-entries per bubble and interval.
+- Fix: re-entries per bubble per frame interval are capped (`max_reentries=10`); past it the bubble is held for the rest of the interval (counted in `stats["frozen"]`, warning). The injector warns once when it falls back to static weights. Physical fix later: a re-entry delay until inflow resumes (`Reentry.delay`). Test: `test_reversed_inflow_does_not_cascade`.
+
+## B-248 — period detection of a stored cycle is a heuristic (design)
+- Where: `flow.model.MeshSeriesField._detect_period` (`periodic=True, period=None`).
+- Rule: step 0 vs the last step (cycle stored with its end point) against step 0 vs the quadratic extrapolation of the last three steps (stored without it); the closer wins, a warning when within a factor 2. Coarse series (≲ 10 steps per cycle) or cycles starting in a flat phase can be ambiguous: pass `period=`. Tests: `test_period_detection_tolerates_imperfect_cycles`, `test_periodic_detection_and_series_limits`.
+- Also from the review: open-patch growth now only takes rim triangles between an opening and a surface bend, so a port in a flat wall does not swallow the wall (B-244, `test_port_in_flat_wall_is_not_swallowed`); one-sided overrides warn; SimVascular `GlobalNodeID` bounds checked; OpenFOAM kinematic pressure warned; a passed `Generator`'s state is recorded in `seeds`. Not changed (documented): the CFL length is the start cell's shortest edge per frame interval (graded meshes: `cell_size="min"` or a length); OpenFOAM cell data stay piecewise constant (no cell-to-point averaging yet).
+

@@ -341,9 +341,12 @@ def _components(triangles: np.ndarray, n_points: int) -> np.ndarray:
 def _grow_coplanar(
     tris: np.ndarray, normals: np.ndarray, opened: np.ndarray, allowed: np.ndarray
 ) -> np.ndarray:
-    """Add to the open set the allowed triangles that share an edge with an open one and
-    are coplanar with it (normals within ~2.5°): rim triangles of a cap whose vertices
-    all lie on the no-slip wall carry no flux but belong to the cap."""
+    """Add to the open set the rim triangles of an opening: allowed triangles that share an
+    edge with a coplanar open triangle (normals within ~2.5°) and whose every edge borders
+    either an open triangle or a non-coplanar one (they sit between the opening and a
+    bend of the surface). Rim triangles of a cap whose vertices all lie on the no-slip
+    wall carry no flux but belong to the cap; a flat wall around an opening (a port in a
+    plane) does not grow into it, since its triangles border coplanar wall triangles."""
     opened = opened.copy()
     if not opened.any():
         return opened
@@ -358,11 +361,17 @@ def _grow_coplanar(
     a, c = owner[:-1][same], owner[1:][same]  # triangle pairs sharing an edge
     a, c = np.concatenate([a, c]), np.concatenate([c, a])
     coplanar = np.einsum("ij,ij->i", normals[a], normals[c]) > 0.999
+    nt = tris.shape[0]
     while True:
-        add = coplanar & opened[a] & ~opened[c] & allowed[c]
+        # per candidate c: does it touch the opening, and does it border coplanar non-open?
+        touch = np.zeros(nt, dtype=bool)
+        touch[c[coplanar & opened[a]]] = True
+        blocked = np.zeros(nt, dtype=bool)
+        blocked[c[coplanar & ~opened[a]]] = True
+        add = touch & ~blocked & ~opened & allowed
         if not add.any():
             return opened
-        opened[c[add]] = True
+        opened[add] = True
 
 
 def build_boundary(
@@ -489,6 +498,14 @@ def build_boundary(
             else:
                 roles[i] = "inlet" if flux[i] < 0 else "outlet"
     out = Boundary(mesh.points, tris, cell, patch, names, [str(r) for r in roles], flux, mesh)
+    present = set(out.role.tolist())
+    if (inlets or outlets) and not {INLET, OUTLET} <= present:
+        warnings.warn(
+            "inlets/outlets were given by hand but the boundary has "
+            f"{'no outlet' if OUTLET not in present else 'no inlet'}: the other untagged "
+            "faces are walls",
+            stacklevel=2,
+        )
     if INLET not in set(out.role.tolist()):
         warnings.warn(
             "no inlet found on the flow boundary: bubbles that leave cannot re-enter "

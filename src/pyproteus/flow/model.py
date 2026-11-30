@@ -18,6 +18,7 @@ needs (per-bubble times and phases), and carries the pressure.
 from __future__ import annotations
 
 import os
+import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -52,8 +53,8 @@ class MeshSeriesField:
 
     Time: ``times`` strictly increasing. Non-periodic (default): defined on
     ``[t0, t_last]``, ``ValueError`` outside. Periodic: wrapped into one cycle;
-    ``period=None`` detects it: ``t_last - t0`` when the last step equals the
-    first (within :data:`PERIOD_MATCH_TOL` of the largest speed), else
+    ``period=None`` detects it: ``t_last - t0`` when the last step repeats the
+    first (closer than half the typical step-to-step change), else
     ``t_last - t0 + mean step`` (cycle stored without its end point; the
     closing interval interpolates back to step 0). One step: steady.
     ``interpolation="linear"`` (default) or ``"cubic"`` (Hermite with
@@ -92,10 +93,7 @@ class MeshSeriesField:
         span = float(self.times[-1] - self.times[0])
         if self.periodic:
             if period is None:
-                u0, u1 = self.step(0)[0], self.step(n - 1)[0]
-                ref = max(float(np.abs(u0).max(initial=0)), float(np.abs(u1).max(initial=0)))
-                same = ref == 0 or float(np.abs(u1 - u0).max()) <= PERIOD_MATCH_TOL * ref
-                period = span if same else span + span / (n - 1)
+                period = self._detect_period(span)
             if not period >= span * (1 - 1e-12) or not period > 0:
                 raise ValueError(f"period {period} must be >= t_last - t0 = {span}")
             if abs(period - span) <= 1e-9 * span:
@@ -110,6 +108,34 @@ class MeshSeriesField:
             self._knots = self.times
             self._knot_step = np.arange(n)
             self.period = span
+
+    def _detect_period(self, span: float) -> float:
+        """``span`` if the last stored step repeats the first (cycle stored with its end
+        point), else ``span + mean step`` (stored without it).
+
+        Test: step 0 is compared with the last step (closed hypothesis) and with the
+        quadratic extrapolation of the last three steps one step ahead (open
+        hypothesis); the closer one wins (identical within :data:`PERIOD_MATCH_TOL` of
+        the largest speed counts as closed). Warns when the two are within a factor 2:
+        give ``period=`` for real data when in doubt.
+        """
+        n = self.times.size
+        u0, ul = self.step(0)[0], self.step(n - 1)[0]
+        ref = max(float(np.abs(u0).max(initial=0)), float(np.abs(ul).max(initial=0)))
+        d_closed = float(np.abs(ul - u0).max(initial=0))
+        if ref == 0 or d_closed <= PERIOD_MATCH_TOL * ref or n < 4:
+            return (
+                span if (ref == 0 or d_closed <= PERIOD_MATCH_TOL * ref) else span + span / (n - 1)
+            )
+        pred = 3 * ul - 3 * self.step(n - 2)[0] + self.step(n - 3)[0]
+        d_open = float(np.abs(pred - u0).max(initial=0))
+        if max(d_open, d_closed) < 2 * min(d_open, d_closed):
+            warnings.warn(
+                "periodic series: cannot tell whether the last step repeats the first "
+                f"(differences {d_closed:.3g} vs {d_open:.3g}); pass period=",
+                stacklevel=4,
+            )
+        return span if d_closed <= d_open else span + span / (n - 1)
 
     # ------------------------------------------------------------------ steps
     def step(self, k: int) -> tuple[np.ndarray, np.ndarray | None]:

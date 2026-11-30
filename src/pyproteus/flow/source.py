@@ -476,12 +476,16 @@ def _sv_surfaces_dir(folder: Path) -> Path | None:
     return None
 
 
-def _sv_patches(surfaces: Path, global_ids: np.ndarray | None) -> Patches:
+def _sv_patches(
+    surfaces: Path, global_ids: np.ndarray | None, n_points: int | None = None
+) -> Patches:
     """Faces of ``mesh-surfaces/*.vtp`` in volume vertex indices (via ``GlobalNodeID``)."""
     from pyproteus.flow._vtkxml import read_vtp
 
     if global_ids is not None:
         gid = np.asarray(global_ids).astype(np.int64).ravel()
+        if gid.min() < 0:
+            raise ValueError("negative GlobalNodeID in the volume mesh")
         inv = np.full(int(gid.max()) + 1, -1, dtype=np.int64)
         inv[gid] = np.arange(gid.size)
     patches: Patches = {}
@@ -490,8 +494,12 @@ def _sv_patches(surfaces: Path, global_ids: np.ndarray | None) -> Patches:
         if "GlobalNodeID" not in d["point_data"]:
             raise ValueError(f"{f} has no GlobalNodeID point array")
         ids = np.asarray(d["point_data"]["GlobalNodeID"]).astype(np.int64).ravel()
-        local = inv[ids] if global_ids is not None else ids - 1  # 1-based node numbers
-        if np.any(local < 0):
+        if global_ids is not None:
+            ok = (ids >= 0) & (ids < inv.size)
+            local = np.where(ok, inv[np.where(ok, ids, 0)], -1)
+        else:
+            local = ids - 1  # 1-based node numbers
+        if np.any(local < 0) or (n_points is not None and np.any(local >= n_points)):
             raise ValueError(f"{f}: GlobalNodeID values not found in the volume mesh")
         blocks = [(t, local[c]) for t, c in d["faces"] if t in ("triangle", "quad")]
         if blocks:
@@ -535,7 +543,7 @@ def _open_simvascular(
     patches: Patches | None = None
     if sdir is not None:
         first = meshio.read(steps[0][1])
-        patches = _sv_patches(sdir, first.point_data.get("GlobalNodeID"))
+        patches = _sv_patches(sdir, first.point_data.get("GlobalNodeID"), len(first.points))
     return _open_file_series([f for _, f in steps], times, kind, patches=patches, label=str(folder))
 
 
@@ -549,7 +557,7 @@ def _open_openfoam(case: Path, kind: str | None, times: Any) -> FlowSource:
     dirs = of.openfoam_times(case, "U")
     if not dirs:
         raise ValueError(f"{case}: no time directory with a U field")
-    if len(dirs) > 1 and dirs[0][0] == 0.0:
+    if times is None and len(dirs) > 1 and dirs[0][0] == 0.0:
         dirs = dirs[1:]  # 0/ holds initial/boundary conditions, not a solution
     if times is not None:
         want = np.asarray(times, dtype=float).ravel()
@@ -567,6 +575,12 @@ def _open_openfoam(case: Path, kind: str | None, times: Any) -> FlowSource:
             )
         out: dict[str, FieldData] = {}
         for name in names_cache[k]:
+            if k == 0 and name == "p" and of.is_kinematic_pressure(d / name):
+                warnings.warn(
+                    f"{d / name} is kinematic pressure p/rho (m^2/s^2): set "
+                    "Placement(pressure_scale=rho) to get Pa",
+                    stacklevel=2,
+                )
             try:
                 v = of.read_internal_field(d / name, n_cells)
             except (ValueError, FileNotFoundError):

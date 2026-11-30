@@ -115,8 +115,8 @@ def _cell_sizes(model: FlowModel) -> np.ndarray:
 
 
 def _rng_record(rng: np.random.Generator | int | None) -> tuple[np.random.Generator, dict]:
-    if isinstance(rng, np.random.Generator):
-        return rng, {"generator": "numpy", "seed": None}
+    if isinstance(rng, np.random.Generator):  # record its state to replay the run
+        return rng, {"generator": "numpy", "seed": None, "state": rng.bit_generator.state}
     seed = int(np.random.SeedSequence().entropy % (2**63)) if rng is None else int(rng)
     return np.random.default_rng(seed), {"generator": "numpy", "seed": seed}
 
@@ -162,11 +162,13 @@ class _Tracker:
         cell_size: str | float,
         wall: str,
         max_wall_contacts: int,
+        max_reentries: int,
     ) -> None:
         self.model, self.field, self.boundary = model, model.field, model.boundary
         self.offset, self.rng, self.P, self.R = offset, rng, *radii_pr
         self.cfl, self.max_step, self.wall = cfl, max_step, wall
         self.max_wall_contacts = int(max_wall_contacts)
+        self.max_reentries = int(max_reentries)
         self._roles = self.boundary.role
         sizes = _cell_sizes(model)
         if isinstance(cell_size, str):
@@ -257,6 +259,7 @@ class _Tracker:
         start = np.full(n, s0)
         Yend = Y.copy()
         contacts = np.zeros(n, dtype=np.int64)
+        exits = np.zeros(n, dtype=np.int64)
         todo = np.arange(n)
         tiny = 1e-12 * max(abs(s0), abs(s1), s1 - s0)
         while todo.size:
@@ -308,8 +311,12 @@ class _Tracker:
                 if e.size:
                     Y[ids[e], :3] = self.reinject(ids[e], te[e], state)
                     Y[ids[e], 4:7] = 0.0
+                    exits[ids[e]] += 1
                 start[ids] = te
-                frozen = contacts[ids] > self.max_wall_contacts
+                # stuck in a no-slip corner, or re-entering into reversed inflow over and over
+                frozen = (contacts[ids] > self.max_wall_contacts) | (
+                    exits[ids] > self.max_reentries
+                )
                 done = (te >= s1 - tiny) | frozen
                 Yend[ids[done]] = Y[ids[done]]
                 self.stats["frozen"] += int(np.sum(frozen & ~(te >= s1 - tiny)))
@@ -340,6 +347,7 @@ def generate_trajectories(
     max_step: float | None = None,
     cell_size: str | float = "local",
     max_wall_contacts: int = 100,
+    max_reentries: int = 10,
     sample_pressure: bool = True,
     rng: np.random.Generator | int | None = None,
     settings: Mapping[str, Any] | None = None,
@@ -380,9 +388,11 @@ def generate_trajectories(
         defaults to half the smallest stored time step for an unsteady flow;
         ``cell_size`` is ``"local"`` (shortest edge of the bubble's cell at the
         start of each interval), ``"min"`` (of the mesh) or a length.
-    max_wall_contacts
-        Wall contacts per frame interval after which a bubble stays put for the
-        rest of that interval (it is stuck in a no-slip corner).
+    max_wall_contacts, max_reentries
+        Wall contacts or re-entries per frame interval after which a bubble stays
+        put for the rest of that interval: stuck in a no-slip corner, or injected
+        again and again while the inflow is reversed (the inlet then pushes it
+        straight out; a re-entry delay, :class:`Reentry`, is the physical fix).
     sample_pressure
         Store the pressure at the bubbles in ``extra["pressure"]`` if the flow has one.
     rng
@@ -461,6 +471,7 @@ def generate_trajectories(
         cell_size=cell_size,
         wall=wall,
         max_wall_contacts=max_wall_contacts,
+        max_reentries=max_reentries,
     )
     state = {
         "phase": phase,
@@ -504,7 +515,8 @@ def generate_trajectories(
     if tracker.stats["frozen"] or tracker.stats["failed"]:
         warnings.warn(
             f"{tracker.stats['frozen']} bubble-intervals stopped after {max_wall_contacts} wall "
-            f"contacts, {tracker.stats['failed']} hit the step budget",
+            f"contacts or {max_reentries} re-entries, {tracker.stats['failed']} hit the step "
+            "budget",
             stacklevel=2,
         )
 
@@ -530,6 +542,7 @@ def generate_trajectories(
         "max_step": None if max_step is None else float(max_step),
         "cell_size": cell_size if isinstance(cell_size, str) else float(cell_size),
         "max_wall_contacts": int(max_wall_contacts),
+        "max_reentries": int(max_reentries),
         "placement": model.placement.to_dict(),
         "flow": model.source_info,
         "stats": dict(tracker.stats),

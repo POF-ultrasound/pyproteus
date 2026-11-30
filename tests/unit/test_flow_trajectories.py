@@ -360,8 +360,8 @@ def test_womersley_pathlines(kind):
 
 
 def test_periodic_detection_and_series_limits():
-    m_open, _ = womersley_model("hexahedron", 8, closed=False)
-    m_closed, (T, *_) = womersley_model("hexahedron", 8, closed=True)
+    m_open, _ = womersley_model("hexahedron", 16, closed=False)
+    m_closed, (T, *_) = womersley_model("hexahedron", 16, closed=True)
     assert m_open.field.period == pytest.approx(T)  # stored without the end point
     assert m_closed.field.period == pytest.approx(T)  # end point stored
     x = np.array([[0, 0, L / 2]])
@@ -431,3 +431,83 @@ def test_ground_truth_round_trip(tmp_path):
     np.testing.assert_array_equal(back.positions, gt.positions)
     np.testing.assert_array_equal(back.extra["pressure"], gt.extra["pressure"])
     assert back.seeds == {"generator": "numpy", "seed": 1}
+
+
+def _box_hexes(n, h):
+    """Structured hex box [0, n h]^3 (VTK node order)."""
+    g = np.arange(n + 1) * h
+    pts = np.array([[x, y, z] for z in g for y in g for x in g])
+
+    def nid(i, j, k):
+        return i + (n + 1) * (j + (n + 1) * k)
+
+    hexes = [
+        [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+         nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+        for k in range(n) for j in range(n) for i in range(n)
+    ]  # fmt: skip
+    return pts, [("hexahedron", np.array(hexes))]
+
+
+def test_port_in_flat_wall_is_not_swallowed():
+    """An inflow port in the middle of a flat floor: the rest of the floor stays wall."""
+    h, n = 1e-4, 8
+    pts, cells = _box_hexes(n, h)
+    c = n * h / 2
+    port = (np.abs(pts[:, 0] - c) < 2.01 * h) & (np.abs(pts[:, 1] - c) < 2.01 * h)
+    u = np.zeros_like(pts)
+    u[:, 2] = np.where((pts[:, 2] > 0) | port, 1e-3, 0.0)  # floor nodes outside the port at rest
+    for kind in ("hexahedron", "tetra"):
+        cl = cells
+        if kind == "tetra":
+            from tests.unit.flow_cases import HEX_TETS
+
+            cl = [("tetra", cells[0][1][:, HEX_TETS].reshape(-1, 4))]
+        m = load_flow(source_from_arrays(pts, cl, [0.0], [{"velocity": u}]))
+        b = m.boundary
+        inlet = b.role == INLET
+        assert np.allclose(b.centroids[inlet, 2], 0)
+        # open triangles touch the port nodes (port 4h x 4h, plus at most one ring of h)
+        assert 16 * h * h <= b.areas[inlet].sum() <= 36 * h * h + 1e-15
+        floor = np.isclose(b.centroids[:, 2], 0)
+        assert np.sum(floor & (b.role == WALL)) > 0
+
+
+def test_reversed_inflow_does_not_cascade():
+    """Inflow reversal: bubbles re-entering into an outflowing inlet are held, not looped."""
+    pts, cells = pipe_mesh(R, L, 4, 4)
+    base = poiseuille(pts, R, U)
+    steps = [{"velocity": base * f} for f in (1.0, 0.6, -1.0, -1.0)]
+    m = load_flow(source_from_arrays(pts, cells, [0.0, 0.1, 0.2, 0.3], steps))
+    with pytest.warns(UserWarning):
+        gt = generate_trajectories(
+            m, n_bubbles=20, n_frames=30, frame_rate=100, size_distribution=DIST, rng=9
+        )
+    st = gt.settings["stats"]
+    assert st["reentries"] <= 20 * 29 * 11
+    assert st["frozen"] > 0
+    assert m.mesh.inside(gt.positions.reshape(-1, 3)).all()
+
+
+def test_period_detection_tolerates_imperfect_cycles():
+    """A converged cycle whose end differs from its start by 2 % (mid-slope) is closed."""
+    pts, cells = pipe_mesh(R, L, 2, 2)
+    T, n = 0.1, 9
+    times = np.arange(n) * T / (n - 1)
+    amp = 1 + 0.5 * np.sin(2 * np.pi * times / T)  # mid-slope at the cycle start
+    amp[-1] *= 1.02
+    steps = [{"velocity": poiseuille(pts, R, U) * a} for a in amp]
+    m = load_flow(source_from_arrays(pts, cells, times, steps), periodic=True)
+    assert m.field.period == pytest.approx(T)
+
+
+def test_generator_state_recorded():
+    m = pipe_model(n=4, nz=4)
+    rng = np.random.default_rng(11)
+    state = rng.bit_generator.state
+    gt = generate_trajectories(m, n_bubbles=5, n_frames=3, frame_rate=100,
+                               size_distribution=DIST, rng=rng)  # fmt: skip
+    assert gt.seeds["state"] == state
+    gt2 = generate_trajectories(m, n_bubbles=5, n_frames=3, frame_rate=100,
+                                size_distribution=DIST, rng=np.random.default_rng(11))  # fmt: skip
+    np.testing.assert_array_equal(gt.positions, gt2.positions)
