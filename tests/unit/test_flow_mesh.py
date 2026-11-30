@@ -371,8 +371,8 @@ def test_degenerate_cell_never_contains():
 
 def test_errors():
     pts, hexes, _ = unit_cube(1)
-    with pytest.raises(ValueError, match="pyramid"):
-        UnstructuredMesh(pts, [("pyramid", hexes[:, :5])])
+    with pytest.raises(ValueError, match="polyhedron"):
+        UnstructuredMesh(pts, [("polyhedron", hexes[:, :5])])
     with pytest.raises(ValueError, match=r"\(M, 4\)"):
         UnstructuredMesh(pts, [("tetra", hexes)])
     with pytest.raises(ValueError, match="outside"):
@@ -648,3 +648,22 @@ def test_locate_cache_returns_same_result_for_small_batches():
     a = f.locate(p)
     assert f.locate(p.copy()) is a
     assert f.locate(np.array([[0.31, 0.4, 0.5]])) is not a
+
+
+def test_pyramids_of_a_cube():
+    """Six pyramids (a face + the centre each) fill the cube; linear data are exact."""
+    pts = np.array(
+        [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+        dtype=float,
+    )
+    pts = np.vstack([pts, [[0.5, 0.5, 0.5]]])
+    faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    # VTK order: base counter-clockwise seen from the apex
+    pyr = np.array([[*f[::-1], 8] for f in faces])
+    mesh = UnstructuredMesh(pts, [("pyramid", pyr)])
+    q = np.random.default_rng(3).random((2000, 3)) * 0.98 + 0.01
+    loc = mesh.locate(q)
+    assert loc.inside.all()
+    f = MeshFlowField.on_mesh(mesh, linear(pts))
+    np.testing.assert_allclose(f.velocity(q), linear(q), atol=1e-12)
+    assert not mesh.inside(np.array([[1.2, 0.5, 0.5], [0.5, 0.5, -0.1]])).any()
