@@ -4,15 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+    # docs-only PRs skip CI (no required status checks on main)
+    paths-ignore: ["docs/**", "**/*.md", "LICENSES/**", "CITATION.cff"]
+  schedule:
+    - cron: "0 5 * * 1"  # weekly full matrix, Monday 05:00 UTC
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # never cancel main runs
 
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,11 +34,14 @@ jobs:
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
+      # PRs: all Python versions on Linux, one on Windows and macOS (macOS runners
+      # are scarce: ~5 concurrent per org). Push to main, weekly and manual runs:
+      # the full 3 OS x 3 Python matrix. macos-15 = arm64.
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]  # macos-15 = arm64
-        python: ["3.11", "3.12", "3.13"]
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","python":"3.11"},{"os":"ubuntu-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"},{"os":"windows-latest","python":"3.12"},{"os":"macos-15","python":"3.12"}]' || '[{"os":"ubuntu-latest","python":"3.11"},{"os":"ubuntu-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"},{"os":"windows-latest","python":"3.11"},{"os":"windows-latest","python":"3.12"},{"os":"windows-latest","python":"3.13"},{"os":"macos-15","python":"3.11"},{"os":"macos-15","python":"3.12"},{"os":"macos-15","python":"3.13"}]') }}
     env:
       HYPOTHESIS_PROFILE: ci
     steps:
