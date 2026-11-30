@@ -152,8 +152,8 @@ Plan: pyproteus Roadmap §6. k-Wave, port order steps 8-9.
 Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare statistically in serial mode (D-13).
 
 ### Clean-room ode23
-- [ ] Bogacki-Shampine with terminal event location (no MATLAB source)
-- [ ] Oracle tests incl. events
+- [x] Bogacki-Shampine with terminal event location (no MATLAB source)
+- [x] Oracle tests incl. events
 
 ### Streamlines
 - [x] `load_vessel_data` (reads vtu.mat; direct VTU reader proposed, B-212), `get_vtu_indices`, `get_velocity`, `get_step_size` (2026-11-30, `pyproteus.flow`)
