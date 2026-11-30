@@ -17,5 +17,9 @@ if [ ! -x "$KWAVE_BINARY_DIR/$name" ]; then
         "(set KWAVE_BINARY_DIR, or KWAVE_PYTHON to a python with k-wave-python)" >&2
     exit 127
 fi
+# The binary's headers are HDF5 1.10.7, conda-forge's library 1.10.6 (no 1.10.7
+# there): same sonames and ABI within 1.10, but H5check_version aborts on any patch
+# mismatch unless told not to (2 = no warning either). An existing setting wins.
+export HDF5_DISABLE_VERSION_CHECK="${HDF5_DISABLE_VERSION_CHECK:-2}"
 export LD_LIBRARY_PATH="$KWAVE_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$KWAVE_BINARY_DIR/$name" "$@"

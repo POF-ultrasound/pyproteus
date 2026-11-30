@@ -373,14 +373,15 @@ needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell wrapp
 def test_linux_wrapper_execs_named_binary_with_libs(name, tmp_path) -> None:
     """B-188: tools/m3/bin/<name> runs KWAVE_BINARY_DIR/<name> with KWAVE_LIBS first."""
     exe = tmp_path / name
-    exe.write_text('#!/bin/sh\necho "$0|$*|$LD_LIBRARY_PATH"\n')
+    exe.write_text('#!/bin/sh\necho "$0|$*|$LD_LIBRARY_PATH|$HDF5_DISABLE_VERSION_CHECK"\n')
     exe.chmod(0o755)
     env = {**os.environ, "KWAVE_BINARY_DIR": str(tmp_path), "KWAVE_LIBS": "/libs",
            "LD_LIBRARY_PATH": "/old"}  # fmt: skip
+    env.pop("HDF5_DISABLE_VERSION_CHECK", None)
     assert kw.binary_path("gpu" if name == kw.CUDA_NAME else "cpu", WRAPPERS).name == name
     r = subprocess.run([str(WRAPPERS / name), "-i", "a b"], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == f"{exe}|-i a b|/libs:/old"
+    assert r.stdout.strip() == f"{exe}|-i a b|/libs:/old|2"  # 1.10.7 headers, 1.10.6 lib
 
 
 # --- binary runs (skip without it)
