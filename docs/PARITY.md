@@ -550,3 +550,9 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | bubble ODE batches | shared steps per batch | `step_control="independent"` default (D-22), `"shared"` option | batch-independent results |
 | `main_pressure_field` | `pressure_maps.mat` | `PressureMaps` + `pressure_maps.h5` (B-183) | formats |
 | `pulse_sequence` | `switch` in `main_RF.m` | `acoustic.pulse_sequence` (one implementation; `pulsing_sequence` removed) | one place |
+| `load_vessel_data` | `flow.load_vessel_data`, `flow.build_vessel` | float (units, grid), exact (cell map); sorted-index map instead of a sparse vector (B-211), h5py first-vertex read (B-212) | `test_flow.py::test_load_vessel_data` | ✅ |
+| `get_vtu_indices`, `get_velocity` | `flow.get_vtu_indices` (0-based, −1 outside), `flow.get_velocity` | exact (ties at .5, outside, NaN/±Inf) | `test_flow.py::test_get_vtu_indices_and_velocity` | ✅ |
+| `get_step_size` | `flow.get_step_size` | float | `test_flow.py::test_get_step_size` | ✅ |
+| `exitVesselFcn` | `flow.exit_vessel_fcn` (ode23 event: value, isterminal, direction) | exact | `test_flow.py::test_exit_vessel_fcn` | ✅ |
+| `randi_weighted`, `draw_start_position` | `flow.randi_weighted`, `flow.draw_start_position` (`rng`: `Generator` or `MatlabRNG`, B-210) | exact/float with the same `MatlabRNG` stream | `test_flow.py::test_randi_weighted_same_stream`, `test_draw_start_position_same_stream` | ✅ |
+| `draw_random_radii` | `flow.draw_random_radii` (Q-210) | float with the same `MatlabRNG` stream | `test_flow.py::test_draw_random_radii_same_stream` | ✅ |

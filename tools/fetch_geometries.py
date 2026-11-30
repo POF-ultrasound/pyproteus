@@ -1,14 +1,20 @@
-"""Fetch the shipped PROTEUS vessel geometries (STL) from Zenodo record 10573662.
+"""Fetch the shipped PROTEUS vessel geometries from Zenodo record 10573662.
 
-    python -m tools.fetch_geometries [--out data/geometries] [--check]
+    python -m tools.fetch_geometries [--out data/geometries] [--check] [--vtu]
 
-The STLs are members of the record's ``*_no_vtu.zip`` archives (0.57 GB and
-2.3 GB). Only the two members are read, with HTTP range requests (about 20 MB;
-the zip CRC-32 is checked by :mod:`zipfile`), and written to
-``<out>/<folder>/<file>``. Their SHA-256 must match
-``src/pyproteus/io/geometry_registry.txt``. Point ``PYPROTEUS_GEOMETRIES_PATH``
-at ``<out>`` to run ``tests/oracle/test_medium_define.py::test_define_medium_shipped_geometries``.
-``--check`` only verifies files already present.
+The files are members of the record's ``*_no_vtu.zip`` archives (0.57 GB and
+2.3 GB). Only the wanted members are read, with HTTP range requests (the zip
+CRC-32 is checked by :mod:`zipfile`), and written to ``<out>/<folder>/<file>``.
+Their SHA-256 must match ``src/pyproteus/io/geometry_registry.txt``.
+
+Default set (about 20 MB): the STLs (``maa.stl``, ``lpa_mouse_t10.stl``) for
+``tests/oracle/test_medium_define.py``, and the streamline-module inputs that
+are small (``GeometryProperties.mat``, ``inlet.mat``). ``--vtu`` adds
+``vtu.mat`` (the CFD cell data; 0.56 GB compressed for the renal tree, 2.3 GB
+for the mouse brain, 0.7 and 2.8 GB on disk) and is only needed to run the
+streamlines on the real geometries. Point ``PYPROTEUS_GEOMETRIES_PATH`` at
+``<out>``. ``--check`` only verifies files already present (a missing
+``vtu.mat`` is optional).
 """
 
 from __future__ import annotations
@@ -27,14 +33,19 @@ RECORD = "https://zenodo.org/api/records/10573662/files"
 REGISTRY = (
     Path(__file__).resolve().parents[1] / "src" / "pyproteus" / "io" / "geometry_registry.txt"
 )
+
+
+def _members(folder: str, *names: str) -> dict[str, tuple[str, str]]:
+    return {f"{folder}/{n}": (f"{folder}_no_vtu.zip", f"{folder}_no_vtu/{n}") for n in names}
+
+
 #: registry path → (zip on the record, member inside the zip)
 SOURCES = {
-    "renal_tree/maa.stl": ("renal_tree_no_vtu.zip", "renal_tree_no_vtu/maa.stl"),
-    "mouse_brain/lpa_mouse_t10.stl": (
-        "mouse_brain_no_vtu.zip",
-        "mouse_brain_no_vtu/lpa_mouse_t10.stl",
-    ),
+    **_members("renal_tree", "maa.stl", "GeometryProperties.mat", "inlet.mat"),
+    **_members("mouse_brain", "lpa_mouse_t10.stl", "GeometryProperties.mat", "inlet.mat"),
 }
+#: large members, fetched only with ``--vtu``
+OPTIONAL_SOURCES = {**_members("renal_tree", "vtu.mat"), **_members("mouse_brain", "vtu.mat")}
 
 
 def read_registry(path: Path = REGISTRY) -> dict[str, str]:
@@ -48,10 +59,6 @@ def read_registry(path: Path = REGISTRY) -> dict[str, str]:
             raise ValueError(f"{path.name} line {lineno}: expected '<file> sha256:<hex>'")
         entries[parts[0]] = parts[1]
     return entries
-
-
-def sha256(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 class _HttpRangeFile(io.RawIOBase):
@@ -99,28 +106,52 @@ class _HttpRangeFile(io.RawIOBase):
         return len(data)
 
 
-def fetch(out: Path) -> None:
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 22):
+            h.update(chunk)
+    return "sha256:" + h.hexdigest()
+
+
+def fetch(out: Path, vtu: bool = False) -> None:
     registry = read_registry()
-    for name, (zip_name, member) in SOURCES.items():
+    sources = {**SOURCES, **(OPTIONAL_SOURCES if vtu else {})}
+    for name, (zip_name, member) in sources.items():
         target = out / name
-        if target.is_file() and sha256(target) == registry[name]:
+        if target.is_file() and name in registry and sha256(target) == registry[name]:
             print(f"{name}: present, hash ok")
             continue
         remote = _HttpRangeFile(f"{RECORD}/{zip_name}/content")
-        with zipfile.ZipFile(io.BufferedReader(remote, buffer_size=1 << 20)) as z:
-            data = z.read(member)  # CRC-32 checked
-        digest = "sha256:" + hashlib.sha256(data).hexdigest()
-        if digest != registry[name]:
-            raise RuntimeError(f"{name}: {digest} does not match the registry {registry[name]}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        print(f"{name}: {len(data)} bytes ({remote.fetched} read from {zip_name})")
+        tmp = target.with_name(target.name + ".part")
+        h = hashlib.sha256()
+        with (
+            zipfile.ZipFile(io.BufferedReader(remote, buffer_size=1 << 22)) as z,
+            z.open(member) as src,  # CRC-32 checked at EOF
+            tmp.open("wb") as dst,
+        ):
+            while chunk := src.read(1 << 22):
+                h.update(chunk)
+                dst.write(chunk)
+        digest = "sha256:" + h.hexdigest()
+        if name not in registry:
+            tmp.unlink()
+            raise RuntimeError(f"{name}: not in the registry (sha256 would be {digest})")
+        if digest != registry[name]:
+            tmp.unlink()
+            raise RuntimeError(f"{name}: {digest} does not match the registry {registry[name]}")
+        tmp.replace(target)
+        print(f"{name}: {target.stat().st_size} bytes ({remote.fetched} read from {zip_name})")
 
 
 def check(out: Path) -> int:
     bad = 0
     for name, digest in read_registry().items():
         path = out / name
+        if name in OPTIONAL_SOURCES and not path.is_file():
+            print(f"{name}: not fetched (optional, --vtu)")
+            continue
         ok = path.is_file() and sha256(path) == digest
         print(f"{name}: {'ok' if ok else 'missing or different'}")
         bad += not ok
@@ -131,10 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("data/geometries"))
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--vtu", action="store_true", help="also fetch vtu.mat (0.56 / 2.3 GB)")
     args = parser.parse_args(argv)
     if args.check:
         return check(args.out)
-    fetch(args.out)
+    fetch(args.out, vtu=args.vtu)
     return check(args.out)
 
 

@@ -1,8 +1,16 @@
 # Shipped PROTEUS vessel geometries (pooch format: "<file> sha256:<hex>").
 # Source: Zenodo record 10573662 ("CFD models for the PROTEUS simulator"), members of
-# renal_tree_no_vtu.zip (renal_tree_no_vtu/maa.stl) and mouse_brain_no_vtu.zip
-# (mouse_brain_no_vtu/lpa_mouse_t10.stl), extracted unchanged (zip CRC-32 checked).
+# renal_tree_no_vtu.zip and mouse_brain_no_vtu.zip (renal_tree_no_vtu/maa.stl, GeometryProperties.mat,
+# inlet.mat, vtu.mat; mouse_brain_no_vtu/lpa_mouse_t10.stl, ...), extracted unchanged (zip CRC-32 checked).
+# GeometryProperties.mat and inlet.mat are MATLAB v5, vtu.mat is v7.3 (HDF5). vtu.mat is large
+# (0.71 and 2.8 GB) and fetched only with `tools/fetch_geometries.py --vtu`.
 # Paths are relative to a geometries folder (GeometriesPath), e.g. PYPROTEUS_GEOMETRIES_PATH.
 # No base_url: the files are zip members, not separate downloads.
 renal_tree/maa.stl sha256:b8187c8dcce8254a08ea7ce83704218b40b169319159181c16b730f11986a058
 mouse_brain/lpa_mouse_t10.stl sha256:1ba5da367587a89f229d38a1bbde318f18fd5355543a0a4732d039feb62aaedf
+renal_tree/GeometryProperties.mat sha256:9dbf6bf3b6e701e00cdac0adf41295abf68354982e6996d2815b7f491c8d96a1
+renal_tree/inlet.mat sha256:ccb7b07735637c28dbee6422d5be26d52d917ecc6e335a9f1253305ccd8d9139
+mouse_brain/GeometryProperties.mat sha256:96016b1dcd013b0c6c9cb82fed9313bcf61e18bf76f3268eaef325a8daa039e8
+mouse_brain/inlet.mat sha256:0bd0f6ea69d55e140ecb92321d9cd0f2e40f5ca635c8c92f99f00f3313406d39
+renal_tree/vtu.mat sha256:978f4dcac1fce129516dd7f6fe9ef9560a95f5f0c0074839d636ac655699bb57
+mouse_brain/vtu.mat sha256:705be22910ccc39998dceaed90dac3bca83dc74390e71100e9c2fe8d89a5276e
