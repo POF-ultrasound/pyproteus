@@ -126,3 +126,7 @@ Extends D-18, after the M3 far-field study (B-185: off-by-one at PPW 4/6/8). In 
 
 ## D-31 — Exact receive propagation on the GPU (2026-11-27)
 From B-187 (M2 cluster run: exact ×64 vs gridded ×8.7). When `DATA_CAST` is `gpuArray-*`, the hybrid receive stage uses exact distances by default (`gridded=False`); the CPU stays gridded (PROTEUS). Changes results by the distance rounding only. Measured with `tools/m3/gpu_medium_case.py` on the cluster by the developer before release. Who: developer.
+
+## D-32 — Flow module: better Python design over strict parity; tracer integrators (2026-11-30)
+For the flow/streamline part the developer is not strict on PROTEUS parity: pyproteus may implement it better in Python. `ode23` on the nearest-voxel field stays the parity reference and default until the flow module is rebuilt. Opt-in integrators in `numerics.tracers`: `cell_crossing` (exact face-to-face integration of the steady nearest-voxel field, Filippov sliding on converging faces) and `rk4_cfl` (RK4, per-bubble step `cfl·cell/|v|`, for time-varying/interpolated/unstructured fields). Both, like `ode23_batch`, integrate many bubbles with independent steps and terminal events. Who: developer (PR #43 review).
+

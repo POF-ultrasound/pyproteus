@@ -306,6 +306,31 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - M2 cluster run (Quadro RTX 6000, single): speedup over the CPU ×8.7 gridded and ×64 exact on the 1000-bubble / 864-point benchmark; on the GPU the exact path is faster in absolute terms (the gridded kernel loops over sources in small blocks). `gridded` is a CPU speed device of PROTEUS that also rounds each distance to the time grid (±dt/2 per element, B-185 stage B).
 - Decided (D-31, applied in this PR): with `DATA_CAST = 'gpuArray-*'` the receive stage uses exact distances by default (`gridded=False`), keeping `gridded=True` on the CPU and as an option; changes results by the rounding only (≤ 1 ns mean timing, per-element ±dt/2). Developer measures it with `tools/m3/gpu_medium_case.py` on the cluster before release.
 
+## B-200 — `ode23` event semantics: sign changes incl. to/from zero (behaviour as MATLAB, documented)
+- Where: `pyproteus.numerics.ode23` (`Events`), used by M4 streamlines (`exitVesselFcn`: voxel index > 0 inside, 0 outside, a piecewise-constant event function).
+- Found by the oracle: MATLAB reports a 0 → nonzero transition as an event (`step-event-backward-tspan`: g goes 0 → 1, MATLAB stops at the jump), so an event is a change of sign (−1, 0, +1) between step ends, direction = sign of that change along the integration; an event function exactly zero at `t0` fires when it leaves zero but does not stop the integration (`zero-at-t0`), while a terminal event later in the first step does stop (`terminal-in-first-step`). Implemented that way.
+- Own choices: location by Illinois regula falsi with a bisection safeguard (piecewise-constant g converges to the jump, `te` = bracket end with the new sign, `16 eps` bracket); a component that reaches exactly 0 through an event and goes on to the opposite sign is one crossing, going back is a new event (e.g. re-entering a vessel). Not compared with MATLAB (needs an exact zero at a step end).
+- Tests: `tests/oracle/test_ode23.py::test_events_match_matlab` (11 cases incl. voxel exits), unit `tests/unit/test_ode23.py`.
+
+## B-201 — `ode23` safety factor 0.8, not ode45's 0.9 (finding, design choice)
+- Where: `pyproteus.numerics.ode23` step controller.
+- With 0.9 the global error against the DOP853 reference was systematically ~1.4× MATLAB's (≈ 12 % fewer steps) and two oracle cases left the D-13 class vs the reference. 0.8 is one of the standard factors in Hairer, Nørsett & Wanner §II.4; with it the errors vs the reference are ≤ 85 % of the bound. No other controller constant was changed.
+
+## B-202 — eps-sized last step after accumulated round-off (fixed)
+- Where: step landing rule (`1.01·h ≥ remaining` and `remaining ≤ MaxStep`), `numerics.ode45` and `numerics.ode23`.
+- Symptom: with steps of exactly `MaxStep` (e.g. constant RHS, `InitialStep = MaxStep = 0.1` on `[0, 1]`) the sum 0.1 × 10 falls 1e-16 short of `tf`; the remaining distance exceeds `MaxStep` by an ulp, the step is not the landing step, and a 1e-16 last step follows: the output has `tf` twice (to print precision).
+- Fix: also land when the leftover would be below the smallest step (`MaxStep` exceeded by < `hmin`), in `numerics.ode23`, `numerics.ode45` and `microbubble.solver.dopri5_batch` (developer, PR #43). Tests: `test_no_eps_sized_last_step` in `tests/unit/test_ode23.py` and `test_ode45.py`.
+
+## B-203 — `ode23` oracle cases: 10·RelTol class only for well-conditioned problems (test design)
+- Where: `tests/oracle/test_ode23.py` case list.
+- A 3rd-order method accumulates more global error than ode45: on a growing mode (λ = 17 integrated backwards over 3 s) and a 4.8-period rotation at RelTol 1e-6, MATLAB's own ode23 is 5× and 3× outside the D-13 bound against the reference. Those cases were shortened (λ ≤ 5 over 1.5 s; ω = 6 over 1 s); pyproteus vs MATLAB stays ≤ 21 % of the bound on all cases. PROTEUS streamlines run at the default RelTol 1e-3 with `MaxStep` below a voxel transit, where the voxel cases sit well inside the class.
+
+## B-204 — PROTEUS ode23 settings are coarse on nearest-voxel fields (finding)
+- Where: streamline integration at PROTEUS settings (`RelTol` 1e-3 default, `MaxStep` ≈ half a voxel transit from `get_step_size`), `numerics.ode23`/`ode23_batch` and MATLAB `ode23` alike.
+- Measured on the synthetic voxel tube (Poiseuille + swirl, 2000 bubbles): against the exact solution (`numerics.cell_crossing`), 132 bubbles (6.6 %) leave the domain more than 1 ms late, worst 23 ms and 2 voxels in position. The error test only sees steps that straddle a velocity jump, so it does not bound the trajectory error. Tightened ode23 (`RelTol` 1e-9, `MaxStep` 1e-4) converges to `cell_crossing` within 5e-9 s.
+- On converging faces (sliding) ode23 needs ~1/RelTol steps: 6730 steps at 1e-4, against 10 face crossings for `cell_crossing` (`tests/unit/test_tracers.py::test_converging_face_slides_filippov`).
+- Consequence (D-32): parity runs reproduce PROTEUS including this error; `cell_crossing` is the accurate option for the steady nearest-voxel field.
+
 ## B-210 — PROTEUS `randi_weighted` needs the Curve Fitting Toolbox (`subplus`); pyproteus has no such dependency (difference)
 - Where: `streamline-module/private/randi_weighted.m:11` (`find(subplus(Pcml - x),1)`), used by `draw_start_position` for the inlet density.
 - Symptom: without the toolbox licence MATLAB errors with "subplus requires Curve Fitting Toolbox" (here: the oracle MATLAB lacks it).
@@ -323,6 +348,7 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.matfile.read_vtu_mat` vs `load_vessel_data.m` (`load(filename,'vtuStruct')`).
 - PROTEUS loads the whole struct (points, all cell vertices, every cell field; 0.7 GB renal tree, 2.8 GB mouse brain on disk). pyproteus reads `points`, the velocity field and only row 0 of `cells` from the HDF5 file (MATLAB arrays are stored transposed). Small v5 files (the synthetic test file) go through SciPy.
 - D-15 proposal (not built): a direct VTU reader (meshio) would remove the `vtu2matlab` step (alphaShape, vtkToolbox, MATLAB) and the 2.8 GB `.mat`; cell connectivity and `cellData` come straight from the `.vtu`. Needs only `meshio`; the zero-velocity filter and grid construction in `build_vessel` stay as they are.
+
 
 ## B-225 — mesh-backed fields: the flow domain is the mesh, not `v ≠ 0` (design difference; PROTEUS path unchanged)
 - Where: `pyproteus.flow.mesh.MeshFlowField`, `flow.resample.resample_to_grid`, `flow.field.GridFlowField(inside_mask=...)` vs `load_vessel_data.m` (drops zero-velocity cells, so a wall cell is a hole).
@@ -353,3 +379,4 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `pyproteus.flow.timefield.TimeInterpolator`.
 - Linear in time between stored steps, LRU window of 2 lazily loaded steps (`load(k)` returns a velocity array on a fixed `UnstructuredMesh`, located once per call, or any steady `FlowField`). Periodic: `period=None` means the last stored step is the cycle end (same state as step 0, `period = t_last − t0`); `period > t_last − t0` adds the closing interval back to step 0 (cycle stored without its end point). Non-periodic: `ValueError` outside `[t0, t_last]` (no silent clamping). One step = steady. The velocity is only C⁰ at stored steps: cap the integrator step at a fraction of the data step and restart at step boundaries (design note §4) when wiring the tracking.
 - Test: `test_flow_mesh.py::test_time_interpolation_linear_exact_steps_and_laziness`, `test_time_interpolation_periodic_wrap`, `test_time_interpolation_over_flow_fields_and_single_step`.
+
