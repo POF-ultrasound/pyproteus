@@ -313,3 +313,8 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Cluster rerun: libraries load, then HDF5 aborts (`Headers are 1.10.7, library is 1.10.6`, SIGABRT); conda-forge has no 1.10.7, and 1.10.6/1.10.7 share sonames and ABI, so the wrapper sets `HDF5_DISABLE_VERSION_CHECK=2` (an existing value wins).
 - Review: the whole prefix `lib` goes on `LD_LIBRARY_PATH` (conda's newer libstdc++/libgomp shadow the system ones); a symlink-only shim was rejected because `$ORIGIN` would then point at the shim and HDF5's own deps (openssl 1.1, libcurl) would not resolve.
 - Open: confirmed on the cluster only once the developer reruns; a cluster with glibc < 2.35 or an older driver cannot run these binaries at all (would need a container or a k-Wave build from source).
+
+## B-189 — `main_RF` hybrid on GPU: CuPy receive pressure passed to `np.asarray` (cluster TypeError)
+- Where: `acoustic/main.py` `main_RF`, `sensor_data = {"p": data_trans["p"] + np.asarray(sd["p"])}`; with `Solver = '3DG'` (`DATA_CAST = 'gpuArray-single'`) `hybrid_simulator` returns the receive pressure as a CuPy array (MATLAB: a gpuArray), and CuPy refuses implicit conversion. Found on the M3 medium case on the cluster right after B-188.
+- Fix: `to_numpy(sd["p"])` (MATLAB `gather`); `compute_RF` moves it back to the device for `DATA_CAST_RF = 'gpuArray-*'` as before. Results unchanged.
+- Test: `test_main_rf_gpu_path_end_to_end` runs `main_RF` with Solver 3DG on the tiny case, k-Wave on the in-process CPU backend and the CuPy stand-in for propagation and RF; RF equals the CPU run within 1e-5 × max (fails with the TypeError before the fix). The earlier CuPy tests covered `propagate_homogeneous`/`compute_RF` alone, not `main_RF`.
