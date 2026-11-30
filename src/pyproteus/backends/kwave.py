@@ -653,10 +653,14 @@ def read_cpp_output(output_file: str, record: Iterable[str], n_sensor: int, Nt: 
 def _missing_library_hint(stderr: str) -> str:
     """Advice when the binary cannot load its shared libraries (B-188)."""
     if "error while loading shared libraries" in stderr:  # Linux ld.so
+        if "libcuda.so" in stderr:
+            return "\nNo NVIDIA driver library (libcuda): run on a GPU node with a driver >= 580."
+        tools = Path(__file__).resolve().parents[3] / "tools" / "m3"
+        tools_txt = str(tools) if tools.is_dir() else "tools/m3 (repository)"
         return (
             "\nk-wave-python's Linux binaries are built on Ubuntu 22.04 (HDF5 1.10 as "
-            "libhdf5_serial*, CUDA 13 for the CUDA binary). Run tools/m3/setup_linux_libs.sh "
-            "and pass binary_path='tools/m3/bin' (or set PYPROTEUS_KWAVE_BINARY)."
+            f"libhdf5_serial*, CUDA 13 for the CUDA binary). Run {tools_txt}/setup_linux_libs.sh "
+            f"and pass binary_path='{tools_txt}/bin' (or set PYPROTEUS_KWAVE_BINARY to it)."
         )
     if "Library not loaded" in stderr:  # macOS dyld
         return "\nOn macOS use the D-10 wrapper tools/tracer_bullet/bin (setup_libs.sh)."

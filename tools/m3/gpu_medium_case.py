@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import warnings
@@ -93,7 +94,12 @@ def run(
         from tracer_bullet import kwave_tracer as kt  # D-10 wrapper on the Mac
 
         binary, kw = str(kt.WRAPPER), {"binary_env": kt.binary_env()}
-    elif sys.platform.startswith("linux") and binary is None and LINUX_LIBS.is_dir():
+    elif (
+        sys.platform.startswith("linux")
+        and binary is None
+        and not os.environ.get("PYPROTEUS_KWAVE_BINARY")
+        and (LINUX_LIBS / "lib" / "libhdf5_serial_hl.so.100").exists()  # setup completed
+    ):
         import kwave  # B-188: Ubuntu-built binaries, libraries from setup_linux_libs.sh
 
         binary = str(LINUX_WRAPPERS)

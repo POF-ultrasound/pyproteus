@@ -8,6 +8,14 @@
 here=$(cd "$(dirname "$0")" && pwd)
 name=$(basename "$0")
 : "${KWAVE_LIBS:=$here/../.kwave-libs-linux/lib}"
-: "${KWAVE_BINARY_DIR:=$("${KWAVE_PYTHON:-python}" -c 'import kwave; print(kwave.BINARY_PATH)')}"
+if [ -z "${KWAVE_BINARY_DIR:-}" ]; then
+    py=${KWAVE_PYTHON:-$(command -v python3 || command -v python)}
+    KWAVE_BINARY_DIR=$("$py" -c 'import kwave; print(kwave.BINARY_PATH)' 2>/dev/null | tail -n 1)
+fi
+if [ ! -x "$KWAVE_BINARY_DIR/$name" ]; then
+    echo "kwave-wrapper: no executable $name in '$KWAVE_BINARY_DIR'" \
+        "(set KWAVE_BINARY_DIR, or KWAVE_PYTHON to a python with k-wave-python)" >&2
+    exit 127
+fi
 export LD_LIBRARY_PATH="$KWAVE_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$KWAVE_BINARY_DIR/$name" "$@"
