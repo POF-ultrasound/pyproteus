@@ -36,8 +36,9 @@ point data any choice gives the same value. Locate batches are split so that at
 most a few million (point, candidate) pairs are in memory at once.
 
 Supported cell types: ``tetra``, ``hexahedron``, ``wedge`` (linear) and
-``tetra10`` with straight edges (quadratic interpolation, the Taylor–Hood P2
-velocity). ``pyramid`` and curved ``tetra10`` raise ``ValueError``.
+``pyramid`` (VTK's collapsed-hexahedron interpolation) and ``tetra10`` with
+straight edges (quadratic interpolation, the Taylor–Hood P2 velocity). Curved
+``tetra10`` raise ``ValueError``.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ from numpy.typing import ArrayLike
 from pyproteus.numerics import matlab_round
 
 #: nodes per supported cell type (meshio names, VTK node order)
-CELL_NODES = {"tetra": 4, "tetra10": 10, "hexahedron": 8, "wedge": 6}
+CELL_NODES = {"tetra": 4, "tetra10": 10, "hexahedron": 8, "wedge": 6, "pyramid": 5}
 _TET_FAMILY = ("tetra", "tetra10")
 #: tetra10 mid-edge nodes 4..9 (VTK / meshio order)
 _TET10_EDGES = np.array([[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], [2, 3]])
@@ -148,6 +149,28 @@ def _wedge_shape(xi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         dn[:, sl, 1] = lay[:, k, None] * _WEDGE_DL[None, :, 1]
         dn[:, sl, 2] = (1.0 if k else -1.0) * tri
     return n, dn
+
+
+def _pyramid_shape(xi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Pyramid shape functions (P, 5), derivatives (P, 5, 3); ``xi`` = (r, s, t) in [0, 1]^3.
+
+    VTK's ``vtkPyramid``: the base corners carry the bilinear quad functions times
+    ``1 - t``, the apex ``t`` (a hexahedron with its top face collapsed). The map is
+    singular at the apex itself (``t = 1``), where Newton does not converge.
+    """
+    r, s, t = xi[:, 0], xi[:, 1], xi[:, 2]
+    rm, sm, tm = 1.0 - r, 1.0 - s, 1.0 - t
+    n = np.stack([rm * sm * tm, r * sm * tm, r * s * tm, rm * s * tm, t], axis=1)
+    dn = np.zeros((xi.shape[0], 5, 3))
+    dn[:, 0] = np.stack([-sm * tm, -rm * tm, -rm * sm], axis=1)
+    dn[:, 1] = np.stack([sm * tm, -r * tm, -r * sm], axis=1)
+    dn[:, 2] = np.stack([s * tm, r * tm, -r * s], axis=1)
+    dn[:, 3] = np.stack([-s * tm, rm * tm, -rm * s], axis=1)
+    dn[:, 4, 2] = 1.0
+    return n, dn
+
+
+_ISO_SHAPES = {"hexahedron": _hex_shape, "wedge": _wedge_shape, "pyramid": _pyramid_shape}
 
 
 def _tet_weights(ref: np.ndarray, quadratic: bool) -> np.ndarray:
@@ -361,7 +384,7 @@ class UnstructuredMesh:
                 s = np.minimum(r.min(axis=1), 1.0 - r.sum(axis=1))
             else:
                 r = self._newton(kind, self.points[conn[local]], p[sel])
-                if kind == "hexahedron":
+                if kind in ("hexahedron", "pyramid"):
                     s = np.minimum(r, 1.0 - r).min(axis=1)
                 else:  # wedge
                     s = np.minimum.reduce(
@@ -371,15 +394,15 @@ class UnstructuredMesh:
         return ref, score
 
     def _newton(self, kind: str, xyz: np.ndarray, p: np.ndarray) -> np.ndarray:
-        """Invert the isoparametric map of hexahedra / wedges by Newton's method.
+        """Invert the isoparametric map of hexahedra / wedges / pyramids by Newton's method.
 
         Returns NaN rows where it does not converge (points far outside a cell,
         or a degenerate cell); those pairs are not containing pairs.
         """
-        shape = _hex_shape if kind == "hexahedron" else _wedge_shape
+        shape = _ISO_SHAPES[kind]
         p = p - xyz[:, 0]  # local coordinates: no cancellation far from the origin
         xyz = xyz - xyz[:, :1]
-        start = 0.5 if kind == "hexahedron" else (1 / 3, 1 / 3, 0.5)
+        start = {"hexahedron": 0.5, "wedge": (1 / 3, 1 / 3, 0.5), "pyramid": (0.5, 0.5, 0.25)}[kind]
         xi = np.empty((p.shape[0], 3))
         xi[:] = start
         active = np.arange(p.shape[0])
@@ -453,10 +476,8 @@ class UnstructuredMesh:
             nodes[sel, k:] = cn[:, :1]  # padding (weight 0) on the cell's own vertex
             if kind in _TET_FAMILY:
                 weights[sel, :k] = _tet_weights(ref[sel], kind == "tetra10")
-            elif kind == "hexahedron":
-                weights[sel, :k] = _hex_shape(ref[sel])[0]
             else:
-                weights[sel, :k] = _wedge_shape(ref[sel])[0]
+                weights[sel, :k] = _ISO_SHAPES[kind](ref[sel])[0]
         return nodes, weights
 
     def inside(self, points: ArrayLike) -> np.ndarray:
@@ -494,7 +515,8 @@ class MeshFlowField:
     """Velocity on an unstructured mesh: a :class:`~pyproteus.flow.field.FlowField`.
 
     ``velocity`` is (N, 3) point data (``center="point"``: linear interpolation
-    on tetrahedra, trilinear on hexahedra, linear×linear on wedges, quadratic on
+    on tetrahedra, trilinear on hexahedra, linear×linear on wedges, VTK's
+    collapsed-hexahedron functions on pyramids, quadratic on
     ``tetra10``) or (n_cells, 3) cell data (``center="cell"``: piecewise constant;
     also a list of per-block arrays, as meshio's ``cell_data``). The domain is
     the mesh: every cell, including wall cells with zero velocity, is inside;

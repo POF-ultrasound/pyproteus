@@ -579,3 +579,20 @@ No PROTEUS counterpart: PROTEUS only has the cubic-cell grid (`GridFlowField`, u
 | domain | voxel with `v ≠ 0` | mesh cells, walls inside; `GridFlowField(inside_mask=...)` for resampled grids (B-225) | wall cells are not holes |
 | time | steady | `TimeInterpolator`: linear, lazy 2-step window, periodic (B-229) | time series |
 | mesh → grid | — | `resample_to_grid(field, h)` → `GridFlowField` with mask (B-228) | reuse the fast grid path; cross-check |
+
+## General-flow trajectories (`pyproteus.flow.trajectories`, `boundary`, `seeding`, `model`, `placement`; W2-G, D-33..D-38)
+
+Python-first engine with no PROTEUS counterpart; the PROTEUS path stays `generate_streamlines` on `GridFlowField`. Validated analytically (Poiseuille and Womersley on hex and tet meshes, `tests/unit/test_flow_trajectories.py`), with a real svMultiPhysics case for the format (B-246).
+
+| Where | PROTEUS | pyproteus | Why |
+|---|---|---|---|
+| input | `vtu2matlab` → `vtu.mat`, cubic cells | `read_flow_source`: XDMF, VTU, VTU lists, PVD, Gmsh (physical groups), SimVascular folders (faces from `mesh-surfaces/*.vtp`), OpenFOAM ASCII (B-245); field names auto-detected | any ParaView-readable flow (D-33) |
+| placement | STL only (`STLunit`, `BoundingBox.Center`, `Rotation`, `Center`) | `Placement` with the same formula plus velocity/pressure/time scales; `from_geometry` | flow and acoustic vessel coincide |
+| domain, exits | `v ≠ 0` voxels; any exit restarts | mesh cells; walls/inlets/outlets from tags, overrides or flux detection (B-244); wall contact slides; outlet (or backflow through an inlet) re-enters at an inlet (`wall="reenter"` = PROTEUS-like restart on any exit) | D-34 |
+| acoustic vessel | STL voxelised | `Boundary.vessel_mask` from the flow boundary (voxelise or exact locate, B-241) | one geometry source |
+| seeding | `draw_start_position` on voxel centres (± ½ cell) | uniform in volume (tetrahedral split), bolus at the inlets, warm-up; N or concentration | D-35 |
+| re-entry density | static `inlet.mat` (back-propagated, smoothed) | flux-weighted per inlet triangle at the exit time (piecewise constant per triangle) | unsteady inflow (D-35) |
+| time | steady field | `MeshSeriesField`: per-bubble times, linear (cubic Hermite optional), non-periodic by default, periodic with detected period; `t_cfd = t_acq + offset + phase` | D-36 |
+| integrator | serial `ode23` per bubble | `rk4_cfl` (CFL 0.5, local cell size, step ≤ ½ data step) for all bubbles at once; exit event per bubble (B-240) | D-37 |
+| outputs | `Frame_N.mat` | `GroundTruth` + `extra["pressure"]` (ambient pressure at each bubble), `extra["cfd_time"]`, `extra["wall_contacts"]` | D-38 |
+

@@ -1,9 +1,20 @@
-"""Flow-data readers: points, cells and named fields per time step (meshio backends).
+"""Flow-data readers: points, cells and named fields per time step.
 
-Layer 1 of the general flow loader. ``read_flow_source`` opens a single snapshot
-(VTU/VTK/Gmsh/..., via ``meshio.read``) or an XDMF time series (via
-``meshio.xdmf.TimeSeriesReader``). Points and cells are read once; ``fields(k)``
-reads step ``k`` only, so a long series is never loaded as a whole.
+Layer 1 of the general flow loader. ``read_flow_source`` opens
+
+* a single snapshot (VTU/VTK/Gmsh/..., via ``meshio.read``);
+* an XDMF time series (via ``meshio.xdmf.TimeSeriesReader``);
+* a ParaView ``.pvd`` collection or a list of snapshot files (one per step);
+* a SimVascular results folder (``all_results_NNNNN.vtu`` of svSolver/svPost or
+  ``result_NNN.vtu`` of svMultiPhysics, faces from ``mesh-surfaces/*.vtp``);
+* an OpenFOAM case folder (ASCII, :mod:`pyproteus.flow._openfoam`).
+
+Points and cells are read once; ``fields(k)`` reads step ``k`` only, so a long
+series is never loaded as a whole. Only volume cells go to ``cells``; surface
+cells carrying tags (Gmsh physical groups, ``CellEntityIds``, ...), SimVascular
+face files and OpenFOAM patches become named boundary ``patches`` (used by
+:mod:`pyproteus.flow.boundary` for walls, inlets and outlets). Field names are
+mapped with :func:`detect_field_names` (auto-detection of common names).
 
 Replaces PROTEUS's external ``vtu2matlab`` conversion step (D-15). Needs the optional
 extra ``flow`` (meshio). gzip/lzf-compressed HDF5 work out of the box; blosc/zstd
@@ -13,7 +24,12 @@ need ``hdf5plugin``.
 from __future__ import annotations
 
 import os
+import re
+import warnings
+import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -21,6 +37,16 @@ import numpy as np
 Kind = Literal["steady", "mean", "instantaneous", "series"]
 _KINDS = ("steady", "mean", "instantaneous", "series")
 _XDMF_SUFFIXES = (".xdmf", ".xmf")
+#: volume cell types kept in ``FlowSource.cells`` (others are surfaces or lines)
+VOLUME_TYPES = frozenset(
+    {
+        "tetra", "tetra10", "hexahedron", "wedge", "pyramid", "hexahedron20",
+        "hexahedron27", "wedge15", "pyramid13", "tetra4",
+    }
+)  # fmt: skip
+#: cell-data arrays that tag surface cells (boundary patches)
+_TAG_ARRAYS = ("gmsh:physical", "CellEntityIds", "ModelFaceID", "medit:ref", "cell_tags", "tags")
+Patches = dict[str, list[tuple[str, np.ndarray]]]
 
 
 @dataclass(frozen=True)
@@ -60,12 +86,22 @@ def _shape_values(a: np.ndarray) -> np.ndarray:
     return a
 
 
-def _build_fields(point_data: dict, cell_data: dict) -> dict[str, FieldData]:
+def _build_fields(
+    point_data: dict, cell_data: dict, keep: Sequence[int] | None = None
+) -> dict[str, FieldData]:
+    """Named fields; cell data restricted to the (volume) blocks ``keep``."""
     out: dict[str, FieldData] = {}
     for name, a in point_data.items():
+        if name.startswith("gmsh:"):
+            continue
         out[name] = FieldData(_shape_values(a), "point")
     for name, blocks in cell_data.items():
-        arrs = [np.asarray(b) for b in blocks]
+        if name.startswith("gmsh:") or name in _TAG_ARRAYS:
+            continue
+        idx = range(len(blocks)) if keep is None else keep
+        arrs = [np.asarray(blocks[i]) for i in idx]
+        if not arrs:
+            continue
         out[name] = FieldData(_shape_values(np.concatenate(arrs, axis=0)), "cell")
     return out
 
@@ -80,14 +116,63 @@ def _check_cell_counts(fields: dict[str, FieldData], cells: list) -> None:
             )
 
 
-def _clean_mesh(points: Any, cells: Any) -> tuple[np.ndarray, list[tuple[str, np.ndarray]]]:
+def _clean_points(points: Any) -> np.ndarray:
     p = np.asarray(points, dtype=np.float64)
     if p.ndim != 2 or p.shape[1] not in (2, 3):
         raise ValueError(f"points must be (N,2) or (N,3), got {p.shape}")
     if p.shape[1] == 2:
         p = np.concatenate([p, np.zeros((p.shape[0], 1))], axis=1)
+    return p
+
+
+def _clean_mesh(points: Any, cells: Any) -> tuple[np.ndarray, list[tuple[str, np.ndarray]]]:
+    p = _clean_points(points)
     blocks = [(str(c.type), np.asarray(c.data, dtype=np.int64)) for c in cells]
     return p, blocks
+
+
+def _volume_blocks(blocks: list[tuple[str, np.ndarray]]) -> list[int]:
+    """Indices of the volume blocks; all blocks when there is no volume cell."""
+    vol = [i for i, (t, _) in enumerate(blocks) if t in VOLUME_TYPES]
+    return vol if vol else list(range(len(blocks)))
+
+
+def _tag_patches(
+    blocks: list[tuple[str, np.ndarray]], cell_data: dict, field_data: dict, vol: list[int]
+) -> tuple[Patches, dict[str, str | None]]:
+    """Named patches from tagged surface cells (Gmsh physical groups and the like)."""
+    names: dict[int, str] = {}
+    for name, val in (field_data or {}).items():
+        v = np.asarray(val).ravel()
+        if v.size >= 2 and int(v[1]) == 2:  # Gmsh: [tag, dim]
+            names[int(v[0])] = str(name)
+    patches: Patches = {}
+    key = next((k for k in _TAG_ARRAYS if k in cell_data), None)
+    for i, (kind, conn) in enumerate(blocks):
+        if i in vol or kind not in ("triangle", "quad", "triangle6", "quad8", "quad9"):
+            continue
+        conn = conn[:, :3] if kind == "triangle6" else conn[:, :4] if kind != "triangle" else conn
+        base = "triangle" if kind.startswith("triangle") else "quad"
+        if key is None:
+            patches.setdefault("surface", []).append((base, conn))
+            continue
+        tags = np.asarray(cell_data[key][i]).ravel().astype(np.int64)
+        for tag in np.unique(tags):
+            name = names.get(int(tag), f"{key}={int(tag)}")
+            patches.setdefault(name, []).append((base, conn[tags == tag]))
+    return patches, {k: _role_hint(k) for k in patches}
+
+
+def _role_hint(name: str) -> str | None:
+    """``"wall"``, ``"inlet"``, ``"outlet"`` from a patch name or type, else ``None``."""
+    n = name.lower()
+    if "wall" in n:
+        return "wall"
+    if re.search(r"inlet|inflow", n):
+        return "inlet"
+    if re.search(r"outlet|outflow", n):
+        return "outlet"
+    return None
 
 
 class FlowSource:
@@ -101,6 +186,10 @@ class FlowSource:
     cells: list[tuple[str, np.ndarray]]
     times: np.ndarray
     kind: Kind
+    #: boundary faces by name, ``[(triangle|quad, (M, 3|4) vertex indices)]``
+    patches: Patches
+    #: role hint per patch: ``"wall"``, ``"inlet"``, ``"outlet"`` or ``None`` (unknown)
+    patch_roles: dict[str, str | None]
 
     def __init__(
         self,
@@ -109,6 +198,8 @@ class FlowSource:
         times: np.ndarray,
         kind: Kind,
         *,
+        patches: Patches | None = None,
+        patch_roles: dict[str, str | None] | None = None,
         _read_step: Any = None,
         _close: Any = None,
     ) -> None:
@@ -116,6 +207,9 @@ class FlowSource:
         self.cells = cells
         self.times = np.asarray(times, dtype=np.float64)
         self.kind = kind
+        self.patches = dict(patches or {})
+        roles = dict(patch_roles or {})
+        self.patch_roles = {k: roles.get(k, _role_hint(k)) for k in self.patches}
         self._read_step = _read_step
         self._close = _close
 
@@ -170,8 +264,11 @@ def _open_snapshot(path: str, kind: str | None) -> FlowSource:
         if hint is not None:
             raise hint from err
         raise
-    points, cells = _clean_mesh(mesh.points, mesh.cells)
-    fields = _build_fields(mesh.point_data, mesh.cell_data)
+    points, blocks = _clean_mesh(mesh.points, mesh.cells)
+    vol = _volume_blocks(blocks)
+    cells = [blocks[i] for i in vol]
+    patches, roles = _tag_patches(blocks, mesh.cell_data, mesh.field_data, vol)
+    fields = _build_fields(mesh.point_data, mesh.cell_data, vol)
     _check_cell_counts(fields, cells)
     for f in fields.values():
         f.values.flags.writeable = False  # shared between fields() calls
@@ -180,6 +277,8 @@ def _open_snapshot(path: str, kind: str | None) -> FlowSource:
         cells,
         np.zeros(1),
         _resolve_kind(kind, 1),
+        patches=patches,
+        patch_roles=roles,
         _read_step=lambda k: dict(fields),
     )
 
@@ -195,7 +294,9 @@ def _open_xdmf_series(path: str, kind: str | None) -> FlowSource | None:
         return None
     try:
         points, cells = reader.read_points_cells()
-        pts, blocks = _clean_mesh(points, cells)
+        pts, all_blocks = _clean_mesh(points, cells)
+        vol = _volume_blocks(all_blocks)
+        blocks = [all_blocks[i] for i in vol]
         times = []
         for k, grid in enumerate(reader.collection):
             t = grid.find("Time")
@@ -223,7 +324,7 @@ def _open_xdmf_series(path: str, kind: str | None) -> FlowSource | None:
             if hint is not None:
                 raise hint from err
             raise
-        fields = _build_fields(point_data, cell_data)
+        fields = _build_fields(point_data, cell_data, vol)
         _check_cell_counts(fields, blocks)
         return fields
 
@@ -237,19 +338,424 @@ def _open_xdmf_series(path: str, kind: str | None) -> FlowSource | None:
     )
 
 
-def read_flow_source(path: str | os.PathLike[str], kind: str | None = None) -> FlowSource:
-    """Open a flow solution file.
+def _snapshot_times(path: str) -> float | None:
+    """Time stored in a snapshot's field data (``TimeValue``, ``TIME``), if any."""
+    meshio = _import_meshio()
+    fd = meshio.read(path).field_data
+    for key in ("TimeValue", "TIME", "time", "Time"):
+        if key in fd:
+            return float(np.asarray(fd[key]).ravel()[0])
+    return None
 
-    ``.xdmf``/``.xmf`` temporal collections are read lazily, one step per ``fields(k)``;
-    everything else meshio reads (VTU, VTK, Gmsh, ...) is a single snapshot. ``kind``
-    defaults to ``"steady"`` for one step and ``"series"`` for several; pass ``"mean"``
-    or ``"instantaneous"`` to label a single snapshot.
+
+def _open_file_series(
+    files: Sequence[str],
+    times: Any,
+    kind: str | None,
+    *,
+    patches: Patches | None = None,
+    patch_roles: dict[str, str | None] | None = None,
+    label: str = "file list",
+) -> FlowSource:
+    """One snapshot file per step (PVD, list of VTUs, SimVascular); geometry from the first."""
+    meshio = _import_meshio()
+    files = [os.fspath(f) for f in files]
+    if not files:
+        raise ValueError(f"{label}: no files")
+    for f in files:
+        if not os.path.exists(f):
+            raise FileNotFoundError(f)
+    first = meshio.read(files[0])
+    pts, all_blocks = _clean_mesh(first.points, first.cells)
+    vol = _volume_blocks(all_blocks)
+    blocks = [all_blocks[i] for i in vol]
+    if patches is None:
+        patches, patch_roles = _tag_patches(all_blocks, first.cell_data, first.field_data, vol)
+    if times is None:
+        found = [_snapshot_times(f) for f in files] if len(files) > 1 else [0.0]
+        if all(t is not None for t in found):
+            times = found
+        else:
+            warnings.warn(
+                f"{label}: no time values given or stored; using the step index as time "
+                "(pass times= or dt=)",
+                stacklevel=3,
+            )
+            times = np.arange(len(files), dtype=float)
+    times = np.asarray(times, dtype=np.float64).ravel()
+    if times.size != len(files):
+        raise ValueError(f"{label}: {times.size} times for {len(files)} files")
+    if np.any(np.diff(times) <= 0):
+        raise ValueError(f"{label}: times must be strictly increasing")
+    npts = pts.shape[0]
+
+    def read_step(k: int) -> dict[str, FieldData]:
+        m = first if k == 0 else meshio.read(files[k])
+        if m.points.shape[0] != npts:
+            raise ValueError(
+                f"{files[k]} has {m.points.shape[0]} points, the first step {npts}: "
+                "moving or remeshed geometries are not supported"
+            )
+        fields = _build_fields(m.point_data, m.cell_data, vol)
+        _check_cell_counts(fields, blocks)
+        return fields
+
+    return FlowSource(
+        pts,
+        blocks,
+        times,
+        _resolve_kind(kind, len(files)),
+        patches=patches,
+        patch_roles=patch_roles,
+        _read_step=read_step,
+    )
+
+
+def _open_pvd(path: str, kind: str | None, part: int | None) -> FlowSource:
+    root = ET.parse(path).getroot()
+    sets = root.findall(".//DataSet")
+    if not sets:
+        raise ValueError(f"{path} has no DataSet entries")
+    parts = sorted({int(d.get("part", "0")) for d in sets})
+    if part is None:
+        if len(parts) > 1:
+            raise ValueError(f"{path} has several parts {parts}: pass part=")
+        part = parts[0]
+    base = Path(path).parent
+    entries = sorted(
+        (float(d.get("timestep", "0")), str(base / d.get("file", "")))
+        for d in sets
+        if int(d.get("part", "0")) == part
+    )
+    for _, f in entries:
+        if f.lower().endswith((".vtm", ".vtmb", ".pvtu")):
+            raise ValueError(
+                f"{f}: multiblock/parallel VTK files are not supported; merge them into one "
+                "VTU per step (ParaView: Merge Blocks, Save Data)"
+            )
+    return _open_file_series(
+        [f for _, f in entries], [t for t, _ in entries], kind, label=os.path.basename(path)
+    )
+
+
+# ------------------------------------------------------------------ SimVascular
+
+_SV_PREFIXES = ("all_results_", "result_", "results_", "all_results.", "restart_")
+
+
+def _sv_time_step(folder: Path) -> float | None:
+    """Solver time step from ``solver.inp`` (svSolver) or the solver XML (svMultiPhysics)."""
+    for d in (folder, folder.parent, folder.parent.parent):
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.inp")):
+            m = re.search(r"Time Step Size\s*:\s*([0-9.eE+\-]+)", f.read_text(errors="ignore"))
+            if m:
+                return float(m.group(1))
+        for f in sorted(d.glob("*.xml")):
+            m = re.search(
+                r"<Time_step_size>\s*([0-9.eE+\-]+)\s*</Time_step_size>",
+                f.read_text(errors="ignore"),
+            )
+            if m:
+                return float(m.group(1))
+    return None
+
+
+def _sv_surfaces_dir(folder: Path) -> Path | None:
+    for d in (folder, folder.parent, folder.parent.parent):
+        for cand in (d / "mesh-surfaces", d / "mesh-complete" / "mesh-surfaces"):
+            if cand.is_dir():
+                return cand
+        if d.is_dir():
+            hits = sorted(d.glob("*/mesh-complete/mesh-surfaces")) + sorted(
+                d.glob("*/mesh-surfaces")
+            )
+            if hits:
+                return hits[0]
+    return None
+
+
+def _sv_patches(
+    surfaces: Path, global_ids: np.ndarray | None, n_points: int | None = None
+) -> Patches:
+    """Faces of ``mesh-surfaces/*.vtp`` in volume vertex indices (via ``GlobalNodeID``)."""
+    from pyproteus.flow._vtkxml import read_vtp
+
+    if global_ids is not None:
+        gid = np.asarray(global_ids).astype(np.int64).ravel()
+        if gid.min() < 0:
+            raise ValueError("negative GlobalNodeID in the volume mesh")
+        inv = np.full(int(gid.max()) + 1, -1, dtype=np.int64)
+        inv[gid] = np.arange(gid.size)
+    patches: Patches = {}
+    for f in sorted(surfaces.glob("*.vtp")):
+        d = read_vtp(f)
+        if "GlobalNodeID" not in d["point_data"]:
+            raise ValueError(f"{f} has no GlobalNodeID point array")
+        ids = np.asarray(d["point_data"]["GlobalNodeID"]).astype(np.int64).ravel()
+        if global_ids is not None:
+            ok = (ids >= 0) & (ids < inv.size)
+            local = np.where(ok, inv[np.where(ok, ids, 0)], -1)
+        else:
+            local = ids - 1  # 1-based node numbers
+        if np.any(local < 0) or (n_points is not None and np.any(local >= n_points)):
+            raise ValueError(f"{f}: GlobalNodeID values not found in the volume mesh")
+        blocks = [(t, local[c]) for t, c in d["faces"] if t in ("triangle", "quad")]
+        if blocks:
+            patches[f.stem] = blocks
+    return patches
+
+
+def _open_simvascular(
+    folder: Path,
+    kind: str | None,
+    dt: float | None,
+    times: Any,
+    surfaces: str | os.PathLike[str] | None,
+) -> FlowSource:
+    meshio = _import_meshio()
+    groups: dict[str, list[tuple[int, Path]]] = {}
+    for f in folder.glob("*.vtu"):
+        m = re.fullmatch(r"(.*?)(\d+)\.vtu", f.name)
+        if m:
+            groups.setdefault(m.group(1), []).append((int(m.group(2)), f))
+    if not groups:
+        raise ValueError(f"{folder}: no numbered .vtu result files")
+    prefix = next((p for p in _SV_PREFIXES if p in groups), None)
+    if prefix is None:
+        if len(groups) > 1:
+            raise ValueError(f"{folder}: several result series {sorted(groups)}; pass the files")
+        prefix = next(iter(groups))
+    steps = sorted(groups[prefix])
+    if times is None:
+        if dt is None:
+            dt = _sv_time_step(folder)
+        if dt is None:
+            warnings.warn(
+                f"{folder}: solver time step not found (solver.inp / solver XML); "
+                "time = step number (pass dt=)",
+                stacklevel=3,
+            )
+            dt = 1.0
+        times = np.array([n for n, _ in steps], dtype=float) * float(dt)
+    sdir = Path(surfaces) if surfaces is not None else _sv_surfaces_dir(folder)
+    patches: Patches | None = None
+    if sdir is not None:
+        first = meshio.read(steps[0][1])
+        patches = _sv_patches(sdir, first.point_data.get("GlobalNodeID"), len(first.points))
+    return _open_file_series([f for _, f in steps], times, kind, patches=patches, label=str(folder))
+
+
+# ------------------------------------------------------------------ OpenFOAM
+
+
+def _open_openfoam(case: Path, kind: str | None, times: Any) -> FlowSource:
+    from pyproteus.flow import _openfoam as of
+
+    mesh = of.read_openfoam_mesh(case)
+    dirs = of.openfoam_times(case, "U")
+    if not dirs:
+        raise ValueError(f"{case}: no time directory with a U field")
+    if times is None and len(dirs) > 1 and dirs[0][0] == 0.0:
+        dirs = dirs[1:]  # 0/ holds initial/boundary conditions, not a solution
+    if times is not None:
+        want = np.asarray(times, dtype=float).ravel()
+        dirs = [d for d in dirs if np.any(np.isclose(d[0], want, rtol=1e-9, atol=0))]
+        if len(dirs) != want.size:
+            raise ValueError(f"{case}: not all requested times exist")
+    order, n_cells = mesh["cell_order"], mesh["n_cells"]
+    names_cache: dict[int, list[str]] = {}
+
+    def read_step(k: int) -> dict[str, FieldData]:
+        d = dirs[k][1]
+        if k not in names_cache:
+            names_cache[k] = sorted(
+                {f.name.removesuffix(".gz") for f in d.iterdir() if f.is_file()}
+            )
+        out: dict[str, FieldData] = {}
+        for name in names_cache[k]:
+            if k == 0 and name == "p" and of.is_kinematic_pressure(d / name):
+                warnings.warn(
+                    f"{d / name} is kinematic pressure p/rho (m^2/s^2): set "
+                    "Placement(pressure_scale=rho) to get Pa",
+                    stacklevel=2,
+                )
+            try:
+                v = of.read_internal_field(d / name, n_cells)
+            except (ValueError, FileNotFoundError):
+                continue  # not a volume field (uniform/ functionObject output)
+            out[name] = FieldData(_shape_values(v[order]), "cell")
+        return out
+
+    return FlowSource(
+        mesh["points"],
+        mesh["cells"],
+        np.array([t for t, _ in dirs]),
+        _resolve_kind(kind, len(dirs)),
+        patches=mesh["patches"],
+        patch_roles={
+            k: ("wall" if t == "wall" else _role_hint(k)) for k, t in mesh["patch_types"].items()
+        },
+        _read_step=read_step,
+    )
+
+
+def read_flow_source(
+    path: str | os.PathLike[str] | Sequence[str | os.PathLike[str]],
+    kind: str | None = None,
+    *,
+    times: Any = None,
+    dt: float | None = None,
+    surfaces: str | os.PathLike[str] | None = None,
+    part: int | None = None,
+) -> FlowSource:
+    """Open a flow solution.
+
+    ``path`` is
+
+    * a file: ``.xdmf``/``.xmf`` temporal collections are read lazily, one step per
+      ``fields(k)``; ``.pvd`` collections one file per step; everything else meshio
+      reads (VTU, VTK, Gmsh ``.msh``, ...) is a single snapshot;
+    * a list of snapshot files, one per step (``times`` from the argument, from
+      ``dt``, from the files' ``TimeValue`` field data, else the step index with a
+      warning);
+    * a folder: an OpenFOAM case (``constant/polyMesh``) or a SimVascular results
+      folder (numbered ``.vtu``; time step from ``dt``, ``solver.inp`` or the
+      svMultiPhysics XML; faces from ``surfaces`` or a ``mesh-surfaces`` folder
+      found next to it).
+
+    ``kind`` defaults to ``"steady"`` for one step and ``"series"`` for several;
+    pass ``"mean"`` or ``"instantaneous"`` to label a single snapshot. ``part``
+    selects the part of a multi-part ``.pvd``.
     """
+    if dt is not None and times is not None:
+        raise ValueError("give times or dt, not both")
+    if not isinstance(path, (str, os.PathLike)):
+        files = [os.fspath(f) for f in path]
+        if times is None and dt is not None:
+            times = np.arange(len(files)) * float(dt)
+        return _open_file_series(files, times, kind)
     p = os.fspath(path)
     if not os.path.exists(p):
         raise FileNotFoundError(p)
+    if os.path.isdir(p):
+        from pyproteus.flow._openfoam import is_openfoam_case
+
+        if is_openfoam_case(p):
+            if dt is not None:
+                raise ValueError("OpenFOAM times come from the time directories; dt is not used")
+            return _open_openfoam(Path(p), kind, times)
+        return _open_simvascular(Path(p), kind, dt, times, surfaces)
+    if p.lower().endswith(".pvd"):
+        return _open_pvd(p, kind, part)
     if p.lower().endswith(_XDMF_SUFFIXES):
         src = _open_xdmf_series(p, kind)
         if src is not None:
             return src
     return _open_snapshot(p, kind)
+
+
+# ------------------------------------------------------------------ field names
+
+#: auto-detected names, in order of preference (matched case-insensitively)
+VELOCITY_NAMES = ("velocity", "u", "vel", "velocities", "v", "flow_velocity", "velocity_field")
+PRESSURE_NAMES = ("pressure", "p", "pres", "press", "static_pressure")
+_COMPONENT_SUFFIXES = (
+    ("u", "v", "w"),
+    ("ux", "uy", "uz"),
+    ("vx", "vy", "vz"),
+    ("velocity_x", "velocity_y", "velocity_z"),
+    ("velocity_0", "velocity_1", "velocity_2"),
+    ("velocity:0", "velocity:1", "velocity:2"),
+    ("u_x", "u_y", "u_z"),
+)
+
+
+@dataclass(frozen=True)
+class FieldMap:
+    """Which file fields hold the velocity and the (optional) pressure.
+
+    ``velocity`` is a vector field name or three scalar names; ``pressure`` a
+    scalar name or ``None`` (no pressure).
+    """
+
+    velocity: str | tuple[str, str, str]
+    pressure: str | None = None
+
+    def velocity_data(self, fields: dict[str, FieldData]) -> FieldData:
+        if isinstance(self.velocity, str):
+            f = fields[self.velocity]
+            if f.values.ndim != 2 or f.values.shape[1] != 3:
+                raise ValueError(f"velocity {self.velocity!r} is not a 3-vector field")
+            return f
+        comps = [fields[n] for n in self.velocity]
+        if len({c.center for c in comps}) != 1:
+            raise ValueError("velocity components have different centres")
+        return FieldData(np.stack([c.values for c in comps], axis=1), comps[0].center)
+
+    def pressure_data(self, fields: dict[str, FieldData]) -> FieldData | None:
+        if self.pressure is None:
+            return None
+        f = fields[self.pressure]
+        if f.values.ndim != 1:
+            raise ValueError(f"pressure {self.pressure!r} is not a scalar field")
+        return f
+
+
+def detect_field_names(
+    fields: dict[str, FieldData],
+    velocity: str | Sequence[str] | None = None,
+    pressure: str | bool | None = None,
+) -> FieldMap:
+    """Field mapping: given names are checked, missing ones auto-detected.
+
+    ``pressure=False`` ignores any pressure field; ``None`` auto-detects it
+    (optional: no error if none is found).
+    """
+    lower = {k.lower(): k for k in fields}
+
+    def pick(cands: Sequence[str], want_vec: bool) -> str | None:
+        for c in cands:
+            k = lower.get(c)
+            if k is None:
+                continue
+            nd = fields[k].values.ndim
+            if (want_vec and nd == 2 and fields[k].values.shape[1] == 3) or (
+                not want_vec and nd == 1
+            ):
+                return k
+        return None
+
+    if velocity is None:
+        vel: str | tuple[str, str, str] | None = pick(VELOCITY_NAMES, True)
+        if vel is None:
+            for trip in _COMPONENT_SUFFIXES:
+                if all(c in lower and fields[lower[c]].values.ndim == 1 for c in trip):
+                    vel = tuple(lower[c] for c in trip)  # type: ignore[assignment]
+                    break
+        if vel is None:
+            raise KeyError(f"no velocity field found; available: {sorted(fields)} (pass velocity=)")
+    elif isinstance(velocity, str):
+        if velocity not in fields:
+            raise KeyError(f"field {velocity!r} not found; available: {sorted(fields)}")
+        vel = velocity
+    else:
+        names = tuple(velocity)
+        if len(names) != 3 or any(n not in fields for n in names):
+            raise KeyError(f"velocity components {names} not all found in {sorted(fields)}")
+        vel = names  # type: ignore[assignment]
+    if pressure is False:
+        pres = None
+    elif pressure is None or pressure is True:
+        pres = pick(PRESSURE_NAMES, False)
+        if pressure is True and pres is None:
+            raise KeyError(f"no pressure field found; available: {sorted(fields)}")
+    else:
+        if pressure not in fields:
+            raise KeyError(f"field {pressure!r} not found; available: {sorted(fields)}")
+        pres = str(pressure)
+    fm = FieldMap(vel, pres)
+    fm.velocity_data(fields)  # validate shapes
+    fm.pressure_data(fields)
+    return fm
