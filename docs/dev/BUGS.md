@@ -377,3 +377,12 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-222 — meshio reads whole datasets per step, no spatial slicing (design limit)
 - `read_data(k)` reads each attribute dataset completely (`f[()]`) and re-reads nothing else, so memory per call is one step (as intended). A step stored as many small spatial chunks decompresses slowly; whole-step chunking is the recommended layout. Points/cells are read once and kept in `FlowSource`. Revisit with an h5py slice reader only if profiling on a real series shows a cost.
 
+## B-230 — `backpropagation`: the batch integrators have no last step, so `end_velocity` is estimated differently (design difference)
+- PROTEUS takes `end_velocity` from the last two `ode23` outputs (finite difference over the final step, which depends on the step sequence and ends on the event interpolation). `ode23_batch`, `cell_crossing` and `rk4_cfl` return only the output grid and the exit point, so `backpropagation(integrator=...)` uses the mean in-vessel velocity at the six axis neighbours (± one cell) of the exit point. Only the direction of the mean is used (inlet normal), and the oracle test checks axis, sign and 20 % magnitude of the mean for the serial path. Serial `ode23` keeps the finite difference.
+
+## B-231 — acquisition times of PROTEUS must be increasing in (frame, pulse) order (limitation, as PROTEUS)
+- `generate_streamlines.m` passes the `NPulses×NFrames` times in column-major order (pulses of a frame first) to `ode23`, which needs a monotone `tspan`. With `NumberOfPulses · TimeBetweenPulses ≥ 1/FrameRate` MATLAB errors inside `ode23`; `generate_streamlines` raises a `ValueError` naming the condition before integrating.
+
+## B-232 — `generate_streamlines`: one extra start-position draw per bubble (quirk, kept for the random stream)
+- After the last streamline segment MATLAB still draws a new inlet position (`track_bubble`, line 279) that is never used. The serial path (`integrator="ode23"`) draws it too, so `MatlabRNG(seed)` stays in step with `rng(seed)` for the following bubbles; the batch integrators don't (their stream is not PROTEUS' anyway).
+

@@ -372,6 +372,8 @@ def check_ground_truth_data(
     needed and ``FlowSimulationParameters.mat`` is copied there (MATLAB
     always does this).
     """
+    from pyproteus.io.groundtruth import resolve_ground_truth_h5
+
     fsp = read_flow_simulation_parameters(folder)
     s = _struct.scalar
     mismatches = []
@@ -412,9 +414,10 @@ def check_ground_truth_data(
     if savedir is not None:
         out = Path(savedir)
         out.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(
-            Path(folder) / "FlowSimulationParameters.mat", out / "FlowSimulationParameters.mat"
-        )
+        if resolve_ground_truth_h5(folder) is None:
+            shutil.copyfile(
+                Path(folder) / "FlowSimulationParameters.mat", out / "FlowSimulationParameters.mat"
+            )
     return fsp
 
 
@@ -606,5 +609,10 @@ def setup_run(
 
 
 def read_frame_tree(folder: str | PathLike[str], frame: int, num_frames: int) -> dict[str, Any]:
-    """``Frame`` struct of a ground-truth file (pass to :func:`load_microbubbles`)."""
+    """``Frame`` struct of a ground-truth file (pass to :func:`load_microbubbles`); ``folder``
+    may be a MATLAB ground-truth folder or a pyproteus ground-truth HDF5 (file or folder)."""
+    from pyproteus.io.groundtruth import GroundTruthFile, resolve_ground_truth_h5
+
+    if resolve_ground_truth_h5(folder) is not None:
+        return GroundTruthFile(folder).frame_tree(frame)
     return load_frame(folder, frame, num_frames)
