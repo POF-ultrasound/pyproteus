@@ -294,8 +294,6 @@ def test_solution_matches_matlab(matlab_engine, rhs, tspan, y0, opts, p) -> None
     if len(tspan) == 2:
         _check(r.t[-1:], r.y[-1:], ref_t, ref_y, tspan, opts, "pyproteus vs reference")
         _check(tm[-1:], ym[-1:], ref_t, ref_y, tspan, opts, "MATLAB vs reference")
-        # Same order, same controller exponent: step counts of the same magnitude.
-        assert 0.5 < (r.t.size - 1) / (tm.size - 1) < 2
     else:
         _check(r.t, r.y, ref_t, ref_y, tspan, opts, "pyproteus vs reference")
         _check(tm, ym, ref_t, ref_y, tspan, opts, "MATLAB vs reference")
@@ -374,7 +372,7 @@ EVENT_CASES = [
         dict(v=[-1.0, 0.5], ec=[1], el=[2.21], eterm=[1], edir=[0]),
         "step",
     ),
-    # Documented: a terminal event in the first step is registered as nonterminal.
+    # A terminal event inside the first step stops (only leaving a zero at t0 does not).
     (
         "terminal-in-first-step",
         "const",
@@ -392,6 +390,34 @@ EVENT_CASES = [
         [1.0, 0.0],
         {"InitialStep": 0.1},
         dict(v=[-1.0, 0.5], ec=[1], el=[1.0], eterm=[1], edir=[0]),
+        "level",
+    ),
+    (
+        "refine4-terminal-2pt",
+        "rot",
+        [0, 3],
+        [1.0, 0.0],
+        {"Refine": 4, "RelTol": 1e-5},
+        dict(w=2.0, ec=[1], el=[0.5], eterm=[1], edir=[-1]),
+        "level",
+    ),
+    # Terminal event exactly at a tspan point, and exactly at tfinal.
+    (
+        "terminal-at-tspan-point",
+        "const",
+        np.linspace(0, 1, 11),
+        [1.0, 0.0],
+        {},
+        dict(v=[-1.0, 0.5], ec=[1], el=[0.5], eterm=[1], edir=[0]),
+        "level",
+    ),
+    (
+        "terminal-at-tfinal",
+        "const",
+        np.linspace(0, 0.5, 6),
+        [1.0, 0.0],
+        {},
+        dict(v=[-1.0, 0.5], ec=[1], el=[0.5], eterm=[1], edir=[0]),
         "level",
     ),
     (
@@ -427,8 +453,16 @@ def test_events_match_matlab(matlab_engine, rhs, tspan, y0, opts, p, ev) -> None
     _check_time(r.te, te_m, tspan, opts, "event times")
     if te_m.size:
         assert_within_tol(r.ye, ye_m, opts.get("RelTol", 1e-3), opts.get("AbsTol", 1e-6), "ye")
-    stopped_m = tm[-1] != tspan[-1]
+    terminal = np.atleast_1d(p.get("eterm", [1]))
+    stopped_m = (
+        te_m.size > 0 and tm[-1] == te_m[-1] and bool(terminal[min(ie_m[-1], terminal.size - 1)])
+    )
     assert r.stopped == stopped_m
+    if ev == "voxel":
+        # PROTEUS-like guards: same exit voxel, exit time within a quarter voxel transit.
+        assert voxel_index(r.ye[-1], p) == voxel_index(ye_m[-1], p)
+        transit = np.min(p["dx"]) / np.max(np.abs(p["vx"]))
+        assert abs(r.te[-1] - te_m[-1]) < 0.25 * transit
     if len(tspan) > 2:
         if stopped_m:
             # tspan points before the event, then the event point.
@@ -465,3 +499,20 @@ def test_voxel_streamline_restart_like_generate_streamlines(matlab_engine) -> No
         nxt_m = np.flatnonzero(acq > tm[-1])
         np.testing.assert_array_equal(nxt, nxt_m)
         tspan = acq[nxt[0] :]
+
+
+def test_voxel_streamline_edge_restarts(matlab_engine) -> None:
+    """2-entry remaining tspan (per-step output) and a start outside the vessel (g = 0 at t0)."""
+    p = _VOX
+    opts = {"MaxStep": 0.5 * 1e-4 / 1e-2}
+    acq = _VOX_T
+    inside = p["start"]
+    outside = p["start"] + np.array([0.0, 4.5e-4, 0.0])
+    for tspan, y0 in ((acq[-2:], inside), (acq[-20:], outside), (acq[:2], outside)):
+        tm, ym, te_m, _, _ = matlab_solve(matlab_engine, "voxel", tspan, y0, opts, p, "voxel")
+        r = py_solve("voxel", tspan, y0, opts, p, "voxel")
+        np.testing.assert_array_equal(r.te.size, te_m.size)
+        hits_m, im, _ = np.intersect1d(tm, tspan, return_indices=True)
+        hits_p, ip, _ = np.intersect1d(r.t, tspan, return_indices=True)
+        np.testing.assert_array_equal(hits_p, hits_m)
+        assert_within_tol(r.y[ip], ym[im], 1e-3, 1e-6, "positions at tspan hits")

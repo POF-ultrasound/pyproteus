@@ -55,7 +55,10 @@ order of this pair:
   sign it came from is a new event (e.g. re-entering a vessel). Several components changing in
   one step are reported in time order; integration stops at the first
   terminal one. A sign change and back within one step is not seen (as in any
-  step-wise detection).
+  step-wise detection), so ``MaxStep`` must be below the shortest excursion
+  that matters (for streamlines: below a voxel transit, as PROTEUS'
+  ``get_step_size`` sets it). ``isterminal`` and ``direction`` are read once,
+  at ``t0`` (MATLAB's docs do not say they may change).
 """
 
 from __future__ import annotations
@@ -434,13 +437,14 @@ def _locate(eval_events, interp, a, g_a, b, g_b, hit, direction):
     fb = g_b.copy()
     side = 0  # which end was kept last (-1 left, +1 right)
     width_hist = [abs(b - a)]
+    flat = False  # last probe returned an end value: piecewise constant, bisect
     while abs(b - a) > tol:
         # Secant estimate per hit component; take the earliest.
         idx = np.nonzero(hit)[0]
         with np.errstate(divide="ignore", invalid="ignore"):
             s = a - fa[idx] * (b - a) / (fb[idx] - fa[idx])
         s = s[np.isfinite(s)]
-        bisect = len(width_hist) >= 3 and abs(b - a) > 0.5 * width_hist[-3]
+        bisect = flat or (len(width_hist) >= 3 and abs(b - a) > 0.5 * width_hist[-3])
         if bisect or s.size == 0:
             tm = a + 0.5 * (b - a)
         else:
@@ -454,19 +458,20 @@ def _locate(eval_events, interp, a, g_a, b, g_b, hit, direction):
                 tm = b - np.copysign(margin, b - a)
         y_m = interp(tm)
         g_m = eval_events(tm, y_m)[0]
+        flat = bool(np.all(g_m[idx] == g_a[idx]) or np.all(g_m[idx] == g_b[idx]))
         hit_m = _crossed(g_a, g_m, direction)
         if hit_m.any():
             b, g_b, y_b, hit = tm, g_m, y_m, hit_m
             fb = g_m.copy()
             if side == 1:
-                fa = 0.5 * fa
+                fa[idx] *= 0.5
             side = 1
         else:
             a, g_a = tm, g_m
             fa = g_m.copy()
             hit = _crossed(g_a, g_b, direction)
             if side == -1:
-                fb = 0.5 * fb
+                fb[idx] *= 0.5
             side = -1
         width_hist.append(abs(b - a))
     return float(b), y_b, np.nonzero(hit)[0]

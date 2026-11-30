@@ -16,6 +16,7 @@ from .convolution import conv, convn
 from .indexing import find, ind2sub, sub2ind
 from .interpolation import GriddedInterpolant, gridded_interpolant, interp1, pchip
 from .ode23 import ode23
+from .ode23_batch import BatchEventResult, ode23_batch
 from .ode45 import ODEResult, ODEStats, ode45, odeset
 from .random import MatlabRNG, rng
 from .rounding import matlab_round
@@ -24,6 +25,7 @@ from .spectral import hilbert, ifft_symmetric
 from .trig import cosd, sind
 
 __all__ = [
+    "BatchEventResult",
     "GriddedInterpolant",
     "MatlabRNG",
     "ODEResult",
@@ -42,6 +44,7 @@ __all__ = [
     "interp1",
     "matlab_round",
     "ode23",
+    "ode23_batch",
     "ode45",
     "odeset",
     "pchip",
