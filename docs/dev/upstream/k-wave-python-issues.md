@@ -1,6 +1,6 @@
 # Draft upstream issues for k-wave-python (D-11)
 
-**Status: posted 2026-11-27 with the developer's approval** (D-11). Each issue was re-checked against current `master` (after 0.6.3rc1) and reproduced on 0.6.2 with the scripts in `repro/`.
+**Status: posted 2026-11-27 with the developer's approval** (D-11). **2026-11-30: all five issues and the three fix PRs are merged for k-wave-python 0.6.3** (not on PyPI yet; latest is 0.6.3rc1). The issues close when upstream `main` moves to 0.6.3. Each issue was re-checked against current `master` (after 0.6.3rc1) and reproduced on 0.6.2 with the scripts in `repro/`.
 
 | Draft | Upstream | Note |
 |---|---|---|
@@ -11,7 +11,7 @@
 | 4 (B-62) | [#809](https://github.com/waltsims/k-wave-python/issues/809) | |
 | 5 (B-60) | [#810](https://github.com/waltsims/k-wave-python/issues/810) | fix PR [#811](https://github.com/waltsims/k-wave-python/pull/811) |
 
-Fix PRs opened 2026-11-27 for the three small issues (#811, #812, #813; fork `theodore-michel/k-wave-python`, local clone `Repos/TWENTE/Ultrasound/k-wave-python`, test env `kwp-dev`). #785/#806 and #809 wait for the maintainer. When a fix is released, drop the matching pyproteus workaround (B-12, B-13, B-60) and re-pin k-wave-python. The texts below are the original drafts. Found by the M0 tracer bullet (`tools/tracer_bullet/`, `tests/oracle/test_kwave_tracer.py`) against MATLAB k-Wave 1.4.1 `kspaceFirstOrder3DC`, using the same `kspaceFirstOrder-OMP` v1.4.1 binary on both sides. Line numbers refer to k-wave-python 0.6.2 from PyPI.
+Fix PRs opened 2026-11-27 for the three small issues (#811, #812, #813; fork `theodore-michel/k-wave-python`, local clone `Repos/TWENTE/Ultrasound/k-wave-python`, test env `kwp-dev`). #785/#806 and #809 wait for the maintainer. When 0.6.3 is on PyPI: re-pin k-wave-python, drop the pyproteus workarounds (B-10, B-12, B-13, B-60, B-62) and re-run the k-Wave oracle tests. The texts below are the original drafts. Found by the M0 tracer bullet (`tools/tracer_bullet/`, `tests/oracle/test_kwave_tracer.py`) against MATLAB k-Wave 1.4.1 `kspaceFirstOrder3DC`, using the same `kspaceFirstOrder-OMP` v1.4.1 binary on both sides. Line numbers refer to k-wave-python 0.6.2 from PyPI.
 
 Before posting: re-check each issue against the latest k-wave-python release and its open issues, and attach a minimal script (a ~30-line reduction of `tools/tracer_bullet/cases.py`).
 
