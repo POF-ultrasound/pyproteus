@@ -245,7 +245,10 @@ def test_gridded_distance() -> None:
 
 
 def test_run_simulation_homogeneous_struct_api() -> None:
-    ms, src, sen, nt = problem(2)
+    # nt = 400: the arrivals are in the window, so max|p| is the field's peak (float32
+    # rounding is relative to the whole field; a window holding only the onset of a
+    # 1e8 × larger arrival compares the rounding floor with a tail)
+    ms, src, sen, nt = problem(2, nt=400)
     medium = {
         "density": 1000 * np.ones((2, 2, 2)),
         "sound_speed": np.full((2, 2, 2), 1540.0),

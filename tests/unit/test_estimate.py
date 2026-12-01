@@ -204,5 +204,8 @@ def test_calibrate_time_tiny() -> None:
     no_time = estimate(s, calibrate=False)
     assert no_time.time is None
     again = calibrate_time(s, est, steps=(4, 8), bubble_counts=(2, 4))
-    # a second calibration agrees within a factor of 3 (noise on a tiny grid)
-    assert 1 / 3 < again.total_seconds / t.total_seconds < 3
+    assert np.isfinite(again.total_seconds) and again.total_seconds > 0
+    # a second calibration agrees within a loose factor: shared CI runners gave 5x on the
+    # tiny grid (B-292); the tight factor-3 check runs locally only
+    factor = 10 if os.environ.get("CI") else 3
+    assert 1 / factor < again.total_seconds / t.total_seconds < factor

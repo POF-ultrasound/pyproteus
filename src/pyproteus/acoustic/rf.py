@@ -14,14 +14,20 @@ times ``dt``.
 Design (D-15, ``docs/PARITY.md``): the delay, apodization and weighted sum
 are done in the frequency domain on half spectra, element by element in
 blocks, so there is one inverse FFT per element instead of one per
-integration point and no ``N_el*N_int × N`` complex array; the work is done
-in float64 for both ``DATA_CAST_RF`` precisions (the output takes the
-requested dtype).
+integration point and no ``N_el*N_int × N`` complex array.
+
+Precision (as PROTEUS): ``DATA_CAST_RF`` single classes work in
+float32/complex64 (FFTs, delays, apodization, weighted sum), double classes in
+float64; one code path. As in PROTEUS, the sensor-to-integration-point product
+is done in double and rounded, and the impulse-response convolution is done on
+the host (in float64 on the ``N_el × N`` element pressure, rounded to the
+output dtype: a small array, more accurate than MATLAB's single ``convn``).
+The delay phase ``2 pi tau f`` is reduced modulo one cycle exactly
+(``homogeneous._spectral_factor``, D-15).
 """
 
 from __future__ import annotations
 
-import math
 import warnings
 from typing import Any
 
@@ -32,7 +38,7 @@ from pyproteus.numerics import convn, matlab_round
 from ._struct import get as _get
 from ._struct import scalar as _scalar
 from .grid import optimize_grid_size
-from .homogeneous import _irfft, array_module, to_numpy
+from .homogeneous import _irfft, _spectral_factor, array_module, to_numpy
 from .signals import resample_signal
 
 __all__ = ["compute_RF", "compute_RF_data", "rf_signal_length"]
@@ -120,33 +126,30 @@ def compute_RF(
     # errstate: Apple Accelerate's matmul raises spurious FP flags on finite data.
     with np.errstate(all="ignore"):
         p_int = np.asarray(sensor_weights @ p_sensor)
-    if dtype == np.float32:  # MATLAB: p = cast(p, dataType) before the FFT
-        p_int = p_int.astype(np.float32).astype(float)
     p_int = p_int.reshape(n_int, n_el, m).transpose(1, 0, 2)  # el × point × M
+    p_int = p_int.astype(dtype)  # MATLAB: p = cast(p, dataType) before the FFT
 
-    f = np.arange(n // 2 + 1, dtype=float) / (n * dt)
-    coef = (weights * apod)[:, :, None]
-    p = np.empty((n_el, n))
+    n_freq = n // 2 + 1
+    coef = weights * apod
+    u = delays / (n * dt)  # delay in cycles per frequency bin: phase 2 pi k u
+    p = np.empty((n_el, n), dtype=dtype)
     max_el = int(_get(run_param, "MaxArrayElements", _MAX_ARRAY_ELEMENTS))
-    per_el = max(1, max_el // (4 * max(1, n_int * f.size)))
+    per_el = max(1, max_el // (4 * max(1, n_int * n_freq)))
     for i in range(0, n_el, per_el):
         blk = slice(i, min(i + per_el, n_el))
         P = xp.fft.rfft(xp.asarray(p_int[blk]), n=n, axis=-1)
-        shift = xp.asarray(coef[blk]) * xp.exp(
-            -2j * math.pi * xp.asarray(delays[blk])[:, :, None] * xp.asarray(f)
-        )
-        P *= shift
+        P *= _spectral_factor(u[blk], n_freq, xp, dtype, scale=coef[blk])
         p[blk] = to_numpy(_irfft(xp.sum(P, axis=1), n, xp, overwrite=True))
 
     if _get(run_param, "RF_type") == "pressure":
-        return p.astype(dtype)
+        return p
 
     ir = resample_signal(
         _get(Transducer, "ReceiveImpulseResponse"),
         _scalar(_get(Transducer, "SamplingRate")),
         1 / dt,
     )
-    rf = convn(p.astype(dtype).astype(float), ir.reshape(1, -1)) * dt
+    rf = convn(p, ir.reshape(1, -1)) * dt
     return rf.astype(dtype)
 
 

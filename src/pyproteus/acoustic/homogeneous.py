@@ -30,10 +30,19 @@ Divergences decided by the developer (D-23, ``docs/PARITY.md``):
 Design (D-15, ``docs/PARITY.md``): both stages use half spectra
 (``rfft``/``irfft``, ``Nt + 1`` bins instead of ``2*Nt``); the sources are
 summed in the frequency domain, so there is one inverse FFT per sensor instead
-of one per sensor-source pair; the work is done in float64 whatever the input
-dtype (the output takes the dtype of the mass source); memory is bounded by
-blocks of sensors × sources. Array functions take an array module ``xp``
-(NumPy, or CuPy for ``DATA_CAST = 'gpuArray-*'``).
+of one per sensor-source pair; memory is bounded by blocks of sensors × sources.
+Array functions take an array module ``xp`` (NumPy, or CuPy for
+``DATA_CAST = 'gpuArray-*'``).
+
+Precision (as PROTEUS): the work is done in the precision of the mass source,
+float32/complex64 for single sources (``DATA_CAST = 'single'`` or
+``'gpuArray-single'``), float64/complex128 otherwise; one code path for both.
+Only small per-pair or per-frequency arrays are prepared in float64 and
+rounded. One divergence (D-15, ``docs/PARITY.md``): the linear phase
+``2 pi r f/c0`` is reduced modulo one cycle exactly (:func:`_spectral_factor`)
+instead of being rounded as a product of thousands of radians, so single
+precision stays ~1e-7 of the double result where MATLAB single loses ~1e-7 ×
+the phase.
 """
 
 from __future__ import annotations
@@ -178,28 +187,30 @@ class _Medium:
             )
         return 2 * math.pi * self.f_ref
 
-    def wavenumber(self, f: Any, xp: Any) -> Any:
-        """Complex ``K(f) = alpha(f) + 2 pi i f / c(f)``, so that ``W = exp(-r K)``.
+    def spectral_terms(self, f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Attenuation ``alpha(f)`` [Np/m] and dispersive phase ``f/c(f) - f/c0`` [cycles/m].
 
-        ``f/c(f)`` is taken as 0 at ``f = 0`` (its limit; with a finite reference
-        frequency and ``b <= 1`` the speed itself tends to 0 there).
+        The transfer function is ``W = exp(-r alpha - 2 pi i r (f/c0 + disp))``; the
+        linear part ``f/c0`` (a pure delay, most of the phase) is kept apart so that
+        :func:`_spectral_factor` can reduce it exactly modulo one cycle. ``f/c(f)``
+        is taken as 0 at ``f = 0`` (its limit; with a finite reference frequency and
+        ``b <= 1`` the speed itself tends to 0 there). Float64 NumPy, frequencies in Hz.
         """
+        f = np.asarray(f, dtype=np.float64)
         a_np = self.a * math.log(10) * 100 / 20  # dB/(MHz^b cm) -> Np/(MHz^b m)
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-            alpha = a_np * xp.abs(f / 1e6) ** self.b
+            alpha = a_np * np.abs(f / 1e6) ** self.b
             if self.no_dispersion:
-                phase = f / self.c0
-            else:
-                c = power_law_kramers_kronig(
-                    2 * math.pi * f,
-                    self.reference_omega(),
-                    self.c0,
-                    float(db2neper(self.a, self.b)),
-                    self.b,
-                    xp,
-                )
-                phase = xp.where(f == 0, 0.0, f / c)
-            return alpha + 2j * math.pi * phase
+                return alpha, np.zeros_like(f)
+            c = power_law_kramers_kronig(
+                2 * math.pi * f,
+                self.reference_omega(),
+                self.c0,
+                float(db2neper(self.a, self.b)),
+                self.b,
+            )
+            disp = np.where(f == 0, 0.0, f / c - f / self.c0)
+        return alpha, disp
 
 
 def _fft_length(nt: int, r_max: float, c0: float, dt: float) -> int:
@@ -225,41 +236,183 @@ def _fft_length(nt: int, r_max: float, c0: float, dt: float) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _source_spectra(mass_source: Any, fs: float, nt: int, L: int, xp: Any) -> Any:
+def real_dtype(dtype: Any) -> np.dtype:
+    """Compute precision of a data dtype: float32 for single data, float64 otherwise."""
+    return np.dtype(np.float32) if np.dtype(dtype) == np.float32 else np.dtype(np.float64)
+
+
+def complex_dtype(dtype: Any) -> np.dtype:
+    """complex64 for float32, complex128 for float64."""
+    return np.result_type(real_dtype(dtype), np.complex64)
+
+
+def _split_cycles(u: np.ndarray, n_freq: int, dtype: Any) -> tuple[list[np.ndarray], np.ndarray]:
+    """Split phase slopes ``u`` [cycles per bin] into exact terms and a residual, in ``dtype``.
+
+    For integer bins ``0 <= k < n_freq``: ``k u ≡ sum_j k u_j + k u_res (mod 1)``.
+    Each ``u_j`` is a multiple of ``2^-(j s)`` with at most ``s`` significant bits,
+    so ``k u_j`` is exact in ``dtype`` and can be reduced modulo one cycle
+    without rounding error; terms are added until ``k |u_res| <= 1/2`` cycle,
+    so the rounded part of the phase is at most one cycle whatever ``n_freq``.
+    In float32 the error of the reduced phase is a few ulps of one cycle where
+    a direct product ``k u`` loses ``~eps32 * k |u|`` cycles. ``u`` is float64
+    (small arrays: one value per sensor-source pair or integration point).
+    One term suffices for ``n_freq <= 2^12`` in float32, two up to ``2^16``;
+    float64 always takes one.
+    """
+    u = np.asarray(u, dtype=np.float64)
+    # any integer works below (not a MATLAB round): halves to even is fine
+    u = u - np.rint(u)  # bans: allow (whole cycles per bin do not change the phase)
+    bits = max(1, int(n_freq - 1).bit_length())  # k < 2^bits
+    # |k m| < 2^(bits + s - 1) <= 2^nmant: exact integers in dtype
+    s = np.finfo(dtype).nmant + 1 - bits
+    if s < 1:
+        raise ValueError(f"{n_freq} frequency bins exceed the {np.dtype(dtype)} phase reduction")
+    terms = []
+    level = 0
+    while True:  # after `level` terms, |u| <= 2^-(level*s + 1): k|u| < 2^(bits - level*s - 1)
+        if bits - level * s - 1 <= -1:
+            return terms, u.astype(dtype)
+        level += 1
+        scale = 2.0 ** (level * s)
+        u_j = np.rint(u * scale) / scale  # bans: allow (any integer works)
+        terms.append(u_j.astype(dtype))
+        u = u - u_j
+
+
+def _spectral_factor(
+    u: np.ndarray,
+    n_freq: int,
+    xp: Any,
+    dtype: Any,
+    *,
+    scale: np.ndarray | None = None,
+    x: np.ndarray | None = None,
+    rate: Any = None,
+    cycles: Any = None,
+) -> Any:
+    """``scale exp(-x rate) exp(-2 pi i (k u + x cycles))`` on bins ``k = 0..n_freq-1``.
+
+    The kernel of the propagation (``u = r df/c0``, ``x = r``, ``rate = alpha(f)``,
+    ``cycles = disp(f)``, ``scale = 1/(4 pi r)``) and of the lens delays of
+    ``compute_RF`` (``u = tau/(N dt)``, ``scale`` = weights × apodization).
+
+    ``u``, ``x``, ``scale``: float64 NumPy arrays of one shape ``S`` (moved to the
+    device and rounded to ``dtype`` here); ``rate``, ``cycles``: ``xp`` arrays of
+    length ``n_freq`` in ``dtype`` (or ``None``). Returns an ``xp`` array of shape
+    ``S + (n_freq,)`` in the complex dtype of ``dtype``, computed in ``dtype``
+    throughout. The large linear phase ``k u`` is reduced modulo one cycle
+    without rounding error (:func:`_split_cycles`), the dispersive remainder is
+    reduced again after it is added, so float32 keeps a phase error of a few
+    float32 ulps of one cycle for any ``n_freq`` where a direct float32 product
+    ``r f/c`` (MATLAB single) loses ``~1e-7`` × the phase (thousands of
+    radians at the far sensors). ``exp(i phi)`` is ``cos + i sin`` (vectorised
+    in NumPy, unlike its complex64 ``exp``).
+    """
+    rdt = real_dtype(dtype)
+    terms, u_res = _split_cycles(u, n_freq, rdt)  # at least one term
+    k = xp.arange(n_freq, dtype=rdt)
+    ph = xp.asarray(terms[0])[..., None] * k  # exact
+    t = xp.rint(ph)  # bans: allow (any integer: phase modulo one cycle)
+    ph -= t  # exact fractional part
+    if len(terms) > 1:  # n_freq > 2^12 in float32
+        w = xp.empty_like(ph)
+        for u_j in terms[1:]:
+            xp.multiply(xp.asarray(u_j)[..., None], k, out=w)  # exact
+            xp.rint(w, out=t)  # bans: allow (any integer)
+            w -= t
+            ph += w
+        del w
+    xp.multiply(xp.asarray(u_res)[..., None], k, out=t)  # |t| <= 1/2: the rounded part
+    ph += t
+    X = None
+    if x is not None:
+        X = xp.asarray(np.asarray(x, dtype=np.float64), dtype=rdt)[..., None]
+    if cycles is not None:  # dispersive remainder (up to tens of cycles)
+        xp.multiply(X, cycles, out=t)
+        ph += t
+    xp.rint(ph, out=t)  # bans: allow (any integer: phase modulo one cycle)
+    ph -= t
+    ph *= rdt.type(-2 * math.pi)
+    # amplitude in t
+    if rate is not None:
+        xp.multiply(X, rate, out=t)
+        t *= rdt.type(-1)
+        xp.exp(t, out=t)
+        if scale is not None:
+            t *= xp.asarray(np.asarray(scale, dtype=np.float64), dtype=rdt)[..., None]
+        amp = t
+    elif scale is not None:
+        amp = xp.asarray(np.asarray(scale, dtype=np.float64), dtype=rdt)[..., None]
+    else:
+        amp = None
+    # live: ph, t, c (real) and G (complex) = 2.5 complex arrays of the block; cos/sin
+    # into contiguous arrays (NumPy's SIMD loops skip strided outputs such as G.real)
+    G = xp.empty(ph.shape, dtype=complex_dtype(rdt))
+    c = xp.cos(ph)
+    if amp is not None:
+        c *= amp
+    G.real[...] = c
+    del c
+    xp.sin(ph, out=ph)
+    if amp is not None:
+        ph *= amp
+    G.imag[...] = ph
+    return G
+
+
+def _source_spectra(mass_source: Any, fs: float, nt: int, L: int, xp: Any, dtype: Any) -> Any:
     """Half spectrum (FFT length ``L``, normally ``2*Nt``) of the derivative of each source row.
 
     MATLAB: ``MS_dot = real(ifft(2i*pi*f.*fft(m,[],2),[],2))`` on the source's
     own length ``N`` (Nyquist bin of an even ``N`` contributes nothing), then
-    zero-padded or cropped to ``Nt``, then ``fft(MS_dot, 2*Nt, 2)``.
+    zero-padded or cropped to ``Nt``, then ``fft(MS_dot, 2*Nt, 2)``. Computed
+    in ``dtype`` (float32: complex64 spectra, as MATLAB's single sources).
     """
-    m = xp.asarray(mass_source, dtype=xp.float64)
+    rdt = real_dtype(dtype)
+    m = xp.asarray(mass_source, dtype=rdt)
     n = m.shape[1]
-    f = xp.arange(n // 2 + 1, dtype=xp.float64) / n * fs
-    ms_dot = _irfft(2j * math.pi * f * xp.fft.rfft(m, axis=1), n, xp)
+    w = xp.asarray(2 * math.pi * np.arange(n // 2 + 1) / n * fs, dtype=rdt)
+    spec = xp.fft.rfft(m, axis=1)
+    spec *= 1j * w
+    ms_dot = _irfft(spec, n, xp, overwrite=True)
     if n >= nt:
         ms_dot = ms_dot[:, :nt]
     else:
-        ms_dot = xp.concatenate([ms_dot, xp.zeros((m.shape[0], nt - n))], axis=1)
+        ms_dot = xp.concatenate([ms_dot, xp.zeros((m.shape[0], nt - n), dtype=rdt)], axis=1)
     return xp.fft.rfft(ms_dot, n=L, axis=1)
 
 
-def _frequencies(fs: float, L: int, xp: Any) -> Any:
-    """Non-negative frequencies of the length-``L`` propagation FFT."""
-    return xp.arange(L // 2 + 1, dtype=xp.float64) / L * fs
+class _Kernel:
+    """Per-frequency terms of the length-``L`` propagation FFT, in one precision."""
 
+    def __init__(self, med: _Medium, fs: float, L: int, xp: Any, dtype: Any) -> None:
+        self.xp, self.dtype = xp, real_dtype(dtype)
+        self.n_freq = L // 2 + 1
+        f = np.arange(self.n_freq, dtype=np.float64) / L * fs
+        alpha, disp = med.spectral_terms(f)
+        self.alpha = xp.asarray(alpha, dtype=self.dtype)
+        self.disp = None if med.no_dispersion else xp.asarray(disp, dtype=self.dtype)
+        self.bin_per_metre = fs / (L * med.c0)  # cycles per bin per metre of f/c0
 
-def _green(r: Any, K: Any, xp: Any) -> Any:
-    """``exp(-r K) / (4 pi r)`` for distances ``r`` (any shape) → shape ``r.shape + (F,)``.
+    def green(self, r: ArrayLike) -> Any:
+        """``exp(-r K) / (4 pi r)`` for host distances ``r`` (any shape) → ``r.shape + (F,)``.
 
-    ``r == 0`` gives 0: a source cannot sense itself.
-    """
-    r = xp.asarray(r, dtype=xp.float64)
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):  # NaN K stays NaN
-        G = (-r)[..., None] * K
-        xp.exp(G, out=G)
-        g = xp.where(r == 0, 0.0, 1.0 / (4 * math.pi * r))
-        G *= g[..., None]
-    return G
+        ``r == 0`` gives 0: a source cannot sense itself.
+        """
+        r = np.asarray(r, dtype=np.float64)
+        with np.errstate(divide="ignore"):
+            g = np.where(r == 0, 0.0, 1.0 / (4 * math.pi * r))
+        return _spectral_factor(
+            r * self.bin_per_metre,
+            self.n_freq,
+            self.xp,
+            self.dtype,
+            scale=g,
+            x=r,
+            rate=self.alpha,
+            cycles=self.disp,
+        )
 
 
 def calc_scatter_attenuated(
@@ -275,15 +428,15 @@ def calc_scatter_attenuated(
     - ``kgrid``: ``dt`` [s] and ``Nt`` (output length).
     - ``r``: ``Nsensor × Nsrc`` distances [m] (a 1-D array: ``Nsensor × 1``).
 
-    Returns ``Nsensor × Nt × Nsrc`` (MATLAB's shape), dtype of ``mass_source``
-    (float32 or float64). Zero distance gives zero pressure. Arrivals later
+    Returns ``Nsensor × Nt × Nsrc`` (MATLAB's shape), computed in the dtype of
+    ``mass_source`` (float32, else float64). Zero distance gives zero pressure. Arrivals later
     than ``Nt*dt`` are cropped and never wrap around (D-23; PROTEUS wraps
     arrivals later than ``2*Nt*dt``).
     """
     ms = np.asarray(mass_source)
     if ms.ndim == 1:
         ms = ms.reshape(1, -1)
-    out_dtype = np.float32 if ms.dtype == np.float32 else np.float64
+    out_dtype = real_dtype(ms.dtype)
     rr = np.asarray(r, dtype=float)
     if rr.ndim == 1:
         rr = rr.reshape(-1, 1)
@@ -293,12 +446,11 @@ def calc_scatter_attenuated(
     nt = int(_scalar(_get(kgrid, "Nt")))
     med = _Medium(medium)
     L = _fft_length(nt, float(np.max(rr, initial=0.0)), med.c0, 1.0 / fs)
-    S = _source_spectra(ms, fs, nt, L, np)  # Nsrc × F
-    K = med.wavenumber(_frequencies(fs, L, np), np)
-    G = _green(rr, K, np)  # Nsensor × Nsrc × F
+    S = _source_spectra(ms, fs, nt, L, np, out_dtype)  # Nsrc × F
+    G = _Kernel(med, fs, L, np, out_dtype).green(rr)  # Nsensor × Nsrc × F
     G *= S[None, :, :]
     p = _irfft(G, L, np, overwrite=True)[:, :, :nt]  # Nsensor × Nsrc × Nt
-    return np.ascontiguousarray(p.transpose(0, 2, 1)).astype(out_dtype, copy=False)
+    return np.ascontiguousarray(p.transpose(0, 2, 1))
 
 
 # ---------------------------------------------------------------------------
@@ -375,9 +527,10 @@ def propagate_homogeneous(
       not depend on it beyond rounding.
     - ``out``: optional ``Nsensor × Nt`` array to accumulate into (e.g. a NumPy
       array while computing with CuPy); otherwise a new ``xp`` array of ``dtype``.
-    - ``dtype``: output dtype (float32 for PROTEUS's single precision). The
-      kernel works in float64; results are rounded to ``dtype`` when written
-      (the gridded path accumulates the sources in ``dtype``, as MATLAB).
+    - ``dtype``: output and compute dtype (float32 for PROTEUS's single
+      precision: complex64 spectra, as MATLAB; float64 otherwise). Distances and
+      per-frequency terms are prepared in float64 on the host and rounded.
+      ``mass_source`` is cast to ``dtype``.
 
     Sources are summed in the frequency domain (one inverse FFT per sensor);
     their spectra are computed per batch, so memory beyond ``out`` and the
@@ -398,7 +551,8 @@ def propagate_homogeneous(
     # identical to MATLAB at 2*Nt)
     L = _fft_length(nt, r_max, c0, float(dt))
     F = L // 2 + 1
-    K = med.wavenumber(_frequencies(fs, L, xp), xp)
+    rdt = real_dtype(dtype)
+    kernel = _Kernel(med, fs, L, xp, rdt)
     ms = xp.asarray(mass_source).reshape(n_src, -1)
     if out is None:
         out = xp.zeros((n_sen, nt), dtype=dtype)
@@ -410,12 +564,12 @@ def propagate_homogeneous(
     if gridded:
         rows_per_chunk = max(1, max_array_elements // (2 * nt))
         for m in range(n_src):
-            S = _source_spectra(ms[m : m + 1], fs, nt, L, xp)[0]
+            S = _source_spectra(ms[m : m + 1], fs, nt, L, xp, rdt)[0]
             d0 = np.linalg.norm(sen - src[m], axis=1)
             d_grid, i_grid = gridded_distance(d0, dt * c0)
-            p = xp.empty((d_grid.size, nt), dtype=out.dtype)
+            p = xp.empty((d_grid.size, nt), dtype=rdt)
             for gblk in _blocks(d_grid.size, max(1, max_array_elements // (4 * F))):
-                G = _green(xp.asarray(d_grid[gblk]), K, xp)
+                G = kernel.green(d_grid[gblk])
                 G *= S
                 p[gblk] = _irfft(G, L, xp, overwrite=True)[:, :nt]
             silent = d0 == 0
@@ -431,13 +585,13 @@ def propagate_homogeneous(
     n_batch = max(1, min(n_src, budget // (F * n_chunk)))
     sblocks, mblocks = _blocks(n_sen, n_chunk), _blocks(n_src, n_batch)
     # spectra of all sources once if they fit the budget, else per batch
-    S_all = _source_spectra(ms, fs, nt, L, xp) if n_src * F <= budget else None
+    S_all = _source_spectra(ms, fs, nt, L, xp, rdt) if n_src * F <= budget else None
     for sblk in sblocks:
-        P = xp.zeros((sblk.stop - sblk.start, F), dtype=xp.complex128)
+        P = xp.zeros((sblk.stop - sblk.start, F), dtype=complex_dtype(rdt))
         for mblk in mblocks:
-            S = S_all[mblk] if S_all is not None else _source_spectra(ms[mblk], fs, nt, L, xp)
+            S = S_all[mblk] if S_all is not None else _source_spectra(ms[mblk], fs, nt, L, xp, rdt)
             r = np.linalg.norm(sen[sblk, None, :] - src[None, mblk, :], axis=2)
-            G = _green(xp.asarray(r), K, xp)  # chunk × batch × F
+            G = kernel.green(r)  # chunk × batch × F
             P += xp.einsum("smf,mf->sf", G, S)
         add(sblk, _irfft(P, L, xp, overwrite=True)[:, :nt])
     return out
@@ -471,13 +625,14 @@ def run_simulation_homogeneous(
       D-23); required there, unused otherwise (PROTEUS: NaN field).
 
     Returns ``{'p': Nsensor × Nt}`` in the dtype of ``source.mass_source``
-    (NumPy, or CuPy when on the GPU and small enough).
+    (float32 for single sources, then computed in complex64; NumPy, or CuPy
+    when on the GPU and small enough).
     """
     avg = average_medium(medium)
     if reference_frequency is not None:
         avg["reference_frequency"] = float(reference_frequency)
     ms = _get(source, "mass_source")
-    dtype = np.float32 if getattr(ms, "dtype", None) == np.float32 else np.float64
+    dtype = real_dtype(getattr(ms, "dtype", np.float64))
     nt = int(_scalar(_get(kgrid, "Nt")))
     dt = _scalar(_get(kgrid, "dt"))
     sensor_points = np.asarray(_get(sensor, "points"), dtype=float).reshape(-1, 3)

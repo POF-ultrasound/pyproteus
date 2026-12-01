@@ -194,7 +194,7 @@ Plan: pyproteus Roadmap §9. Hardware and execution
 - [ ] Windows (CPU, CUDA) — script + commands ready, developer runs
 - [ ] Linux (CPU, CUDA) — script + commands ready, developer runs
 - [ ] GPU hardware test on the university GPU cluster (single node, interactive or one job; no Slurm tooling)
-- [ ] complex64 kernel for `DATA_CAST(_RF) = 'gpuArray-single'` in the homogeneous propagation and `compute_RF` (FP64 runs at 1/32 rate on the D-16 Turing GPU), checked against the float64 kernel at the single class, before the CuPy-vs-NumPy GPU run (M2)
+- [x] complex64 kernel for `DATA_CAST(_RF) = 'gpuArray-single'` in the homogeneous propagation and `compute_RF` (FP64 runs at 1/32 rate on the D-16 Turing GPU), checked against the float64 kernel at the single class (2026-12-01, M5 piece C, B-290: float32/complex64 for the single classes on CPU and GPU, phase reduced exactly; float32 vs float64 ≤ 8.1e-7; GPU numbers: developer's cluster run of `tests/gpu` and `benchmarks/single_precision.py --device gpu`)
 
 Cluster tooling (Slurm templates, containers) and `pyproteus sweep` moved out of scope: see code-pyproteus enhancement DL datasets.
 
