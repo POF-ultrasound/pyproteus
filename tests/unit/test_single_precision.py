@@ -62,25 +62,44 @@ def bubbles(n_src: int = 60, n_sen: int = 48, nt: int = 1500, seed: int = 0):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("n_freq", [2, 151, 1501, 4097, 30001])
+@pytest.mark.parametrize("n_freq", [2, 151, 1501, 4097, 5001, 30001, 65537, 300001])
 def test_split_cycles_is_exact(n_freq: int) -> None:
     rng = np.random.default_rng(n_freq)
-    u = np.concatenate([rng.uniform(-3, 3, 500), [0.0, 0.5, -0.5, 1.0, 1e-9, 0.49999999]])
-    u_hi, u_lo = hom._split_cycles(u, n_freq, np.float32)
-    assert u_hi.dtype == u_lo.dtype == np.float32
-    k = np.arange(n_freq, dtype=np.float32)
-    prod = u_hi[:, None] * k  # float32 product
-    np.testing.assert_array_equal(prod, u_hi.astype(float)[:, None] * k.astype(float))  # exact
-    frac = prod - np.rint(prod) + u_lo[:, None] * k  # bans: allow (modulo one cycle)
-    exact = np.outer(u, np.arange(n_freq))
-    err = np.abs((frac - exact + 0.5) % 1.0 - 0.5)  # distance modulo one cycle
-    # a few float32 ulps of the reduced phase (|frac| ~ 1 + k |u_lo|)
-    bound = 4 * np.finfo(np.float32).eps * (1 + n_freq * np.abs(u_lo).max())
-    assert err.max() <= bound
-    # MATLAB single (k*u rounded as a product) is far off for the larger grids
-    naive = u.astype(np.float32)[:, None] * k
-    naive_err = np.abs((naive - exact + 0.5) % 1.0 - 0.5).max()
-    assert n_freq < 1000 or naive_err > 100 * err.max()
+    u = np.concatenate([rng.uniform(-3, 3, 60), [0.0, 0.5, -0.5, 1.0, 1e-9, 0.49999999]])
+    terms, u_res = hom._split_cycles(u, n_freq, np.float32)
+    assert len(terms) <= 4 and u_res.dtype == np.float32
+    k = np.arange(n_freq)
+    for u_j in terms:  # every term's product is exact in float32
+        assert u_j.dtype == np.float32
+        np.testing.assert_array_equal(
+            u_j[:, None] * k.astype(np.float32), u_j.astype(float)[:, None] * k
+        )
+    assert np.max(np.abs(u_res)) * (n_freq - 1) <= 0.5  # rounded part ≤ half a cycle
+    total = sum(t.astype(float) for t in terms) + u_res.astype(float)
+    np.testing.assert_allclose(total, u - np.rint(u), rtol=0, atol=1e-7 / n_freq)  # bans: allow
+
+
+@pytest.mark.parametrize("n_freq", [1501, 5001, 20001, 65537, 300001])
+def test_spectral_factor_phase_is_exact_for_any_length(n_freq: int) -> None:
+    """``exp(-2 pi i k u)`` in complex64 within ~2 float32 ulps of pi of the exact value."""
+    u = np.random.default_rng(n_freq).uniform(-0.5, 0.5, 30)
+    G = hom._spectral_factor(u, n_freq, np, np.float32)
+    assert G.dtype == np.complex64
+    exact = np.exp(-2j * np.pi * (np.outer(u, np.arange(n_freq)) % 1.0))
+    assert np.max(np.abs(G - exact)) < 1e-6
+    # a direct float32 product (MATLAB single) is far off on the same bins
+    naive = np.exp(
+        -2j * np.pi * (u.astype(np.float32)[:, None] * np.arange(n_freq, dtype=np.float32))
+    )
+    assert np.max(np.abs(naive - exact)) > 1e-4
+
+
+def test_cpu_single_path_dtypes() -> None:
+    ms, _, _, nt = bubbles(n_src=3, n_sen=4, nt=200)
+    S = hom._source_spectra(ms, FS, nt, 2 * nt, np, np.float32)
+    G = hom._Kernel(hom._Medium(MED), FS, 2 * nt, np, np.float32).green(np.ones((4, 3)) * 1e-2)
+    assert S.dtype == G.dtype == np.complex64
+    assert hom._irfft(G, 2 * nt, np).dtype == np.float32
 
 
 def test_spectral_factor_single_vs_double() -> None:

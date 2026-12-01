@@ -9,7 +9,8 @@ PROTEUS-like problem (bubbles in a 4 × 2 × 1 cm box in front of a linear array
     python benchmarks/single_precision.py --device gpu    # CuPy, device 0
     python benchmarks/single_precision.py --bubbles 1000 --elements 128 --repeat 3
 
-Timings are the best of ``--repeat`` runs after one warm-up run.
+Timings are the best of ``--repeat`` runs after one warm-up run. On the GPU, ``compute_RF`` includes
+the host round trip of its impulse-response step (done on the host, as MATLAB).
 """
 
 from __future__ import annotations

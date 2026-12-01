@@ -246,24 +246,38 @@ def complex_dtype(dtype: Any) -> np.dtype:
     return np.result_type(real_dtype(dtype), np.complex64)
 
 
-def _split_cycles(u: np.ndarray, n_freq: int, dtype: Any) -> tuple[np.ndarray, np.ndarray]:
-    """Split phase slopes ``u`` [cycles per bin] into ``(u_hi, u_lo)`` in ``dtype``.
+def _split_cycles(u: np.ndarray, n_freq: int, dtype: Any) -> tuple[list[np.ndarray], np.ndarray]:
+    """Split phase slopes ``u`` [cycles per bin] into exact terms and a residual, in ``dtype``.
 
-    For integer bins ``0 <= k < n_freq``: ``k u ≡ k u_hi + k u_lo (mod 1)``, with
-    ``k u_hi`` exact in ``dtype`` (``u_hi`` has few significant bits) and
-    ``|u_lo| <= 2^-(s+1)``. So the phase ``k u`` can be reduced modulo one cycle
-    without rounding error in its large part: the error of ``k u`` in float32 is
-    ``~eps32 * k |u_lo|`` cycles instead of ``~eps32 * k |u|``. ``u`` is float64
+    For integer bins ``0 <= k < n_freq``: ``k u ≡ sum_j k u_j + k u_res (mod 1)``.
+    Each ``u_j`` is a multiple of ``2^-(j s)`` with at most ``s`` significant bits,
+    so ``k u_j`` is exact in ``dtype`` and can be reduced modulo one cycle
+    without rounding error; terms are added until ``k |u_res| <= 1/2`` cycle,
+    so the rounded part of the phase is at most one cycle whatever ``n_freq``.
+    In float32 the error of the reduced phase is a few ulps of one cycle where
+    a direct product ``k u`` loses ``~eps32 * k |u|`` cycles. ``u`` is float64
     (small arrays: one value per sensor-source pair or integration point).
+    One term suffices for ``n_freq <= 2^12`` in float32, two up to ``2^16``;
+    float64 always takes one.
     """
     u = np.asarray(u, dtype=np.float64)
     # any integer works below (not a MATLAB round): halves to even is fine
     u = u - np.rint(u)  # bans: allow (whole cycles per bin do not change the phase)
-    # |k m| < 2^(bits(k_max) + s - 1) <= 2^nmant: exact integers in dtype
-    s = np.finfo(dtype).nmant + 1 - max(1, int(n_freq - 1).bit_length())
-    scale = 2.0**s
-    u_hi = np.rint(u * scale) / scale  # bans: allow (any integer m works)
-    return u_hi.astype(dtype), (u - u_hi).astype(dtype)
+    bits = max(1, int(n_freq - 1).bit_length())  # k < 2^bits
+    # |k m| < 2^(bits + s - 1) <= 2^nmant: exact integers in dtype
+    s = np.finfo(dtype).nmant + 1 - bits
+    if s < 1:
+        raise ValueError(f"{n_freq} frequency bins exceed the {np.dtype(dtype)} phase reduction")
+    terms = []
+    level = 0
+    while True:  # after `level` terms, |u| <= 2^-(level*s + 1): k|u| < 2^(bits - level*s - 1)
+        if bits - level * s - 1 <= -1:
+            return terms, u.astype(dtype)
+        level += 1
+        scale = 2.0 ** (level * s)
+        u_j = np.rint(u * scale) / scale  # bans: allow (any integer works)
+        terms.append(u_j.astype(dtype))
+        u = u - u_j
 
 
 def _spectral_factor(
@@ -288,26 +302,37 @@ def _spectral_factor(
     length ``n_freq`` in ``dtype`` (or ``None``). Returns an ``xp`` array of shape
     ``S + (n_freq,)`` in the complex dtype of ``dtype``, computed in ``dtype``
     throughout. The large linear phase ``k u`` is reduced modulo one cycle
-    without rounding error (:func:`_split_cycles`), so float32 keeps a phase
-    error of a few float32 ulps of one cycle where a direct float32 product
+    without rounding error (:func:`_split_cycles`), the dispersive remainder is
+    reduced again after it is added, so float32 keeps a phase error of a few
+    float32 ulps of one cycle for any ``n_freq`` where a direct float32 product
     ``r f/c`` (MATLAB single) loses ``~1e-7`` × the phase (thousands of
     radians at the far sensors). ``exp(i phi)`` is ``cos + i sin`` (vectorised
     in NumPy, unlike its complex64 ``exp``).
     """
     rdt = real_dtype(dtype)
-    u_hi, u_lo = _split_cycles(u, n_freq, rdt)
+    terms, u_res = _split_cycles(u, n_freq, rdt)  # at least one term
     k = xp.arange(n_freq, dtype=rdt)
-    ph = xp.asarray(u_hi)[..., None] * k
+    ph = xp.asarray(terms[0])[..., None] * k  # exact
     t = xp.rint(ph)  # bans: allow (any integer: phase modulo one cycle)
-    ph -= t  # exact: fractional part of an exact product
-    xp.multiply(xp.asarray(u_lo)[..., None], k, out=t)
+    ph -= t  # exact fractional part
+    if len(terms) > 1:  # n_freq > 2^12 in float32
+        w = xp.empty_like(ph)
+        for u_j in terms[1:]:
+            xp.multiply(xp.asarray(u_j)[..., None], k, out=w)  # exact
+            xp.rint(w, out=t)  # bans: allow (any integer)
+            w -= t
+            ph += w
+        del w
+    xp.multiply(xp.asarray(u_res)[..., None], k, out=t)  # |t| <= 1/2: the rounded part
     ph += t
     X = None
     if x is not None:
         X = xp.asarray(np.asarray(x, dtype=np.float64), dtype=rdt)[..., None]
-    if cycles is not None:
+    if cycles is not None:  # dispersive remainder (up to tens of cycles)
         xp.multiply(X, cycles, out=t)
         ph += t
+    xp.rint(ph, out=t)  # bans: allow (any integer: phase modulo one cycle)
+    ph -= t
     ph *= rdt.type(-2 * math.pi)
     # amplitude in t
     if rate is not None:
@@ -321,15 +346,18 @@ def _spectral_factor(
         amp = xp.asarray(np.asarray(scale, dtype=np.float64), dtype=rdt)[..., None]
     else:
         amp = None
+    # live: ph, t, c (real) and G (complex) = 2.5 complex arrays of the block; cos/sin
+    # into contiguous arrays (NumPy's SIMD loops skip strided outputs such as G.real)
     G = xp.empty(ph.shape, dtype=complex_dtype(rdt))
     c = xp.cos(ph)
     if amp is not None:
         c *= amp
     G.real[...] = c
-    xp.sin(ph, out=c)
+    del c
+    xp.sin(ph, out=ph)
     if amp is not None:
-        c *= amp
-    G.imag[...] = c
+        ph *= amp
+    G.imag[...] = ph
     return G
 
 
