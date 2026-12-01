@@ -207,7 +207,7 @@ def test_run_equals_main_rf(case) -> None:
     assert res.done and len(res.completed) == 3 and not res.skipped and not res.parts
     assert res.output == rd / "rf.h5"
     _assert_equal_to_ref(res.output, ref)
-    for name in ("settings.json", "run.json", "run.log", "timing.json", "cache/context.pkl"):
+    for name in ("settings.toml", "run.json", "run.log", "timing.json", "cache/context.pkl"):
         assert (rd / name).is_file(), name
     manifest = json.loads((rd / "run.json").read_text())
     assert manifest["seed"] == 0 and "pyproteus" in manifest["versions"]

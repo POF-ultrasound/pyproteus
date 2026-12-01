@@ -473,6 +473,24 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Symptom: a fresh process running `from pyproteus.config import default_settings; default_settings()` raised `ImportError: cannot import name 'define_medium' from partially initialized module` (`reset_medium` → `pyproteus.medium` → `define_medium` → `pyproteus.acoustic` → `acoustic.main` → `pyproteus.medium`). Only worked after `import pyproteus.acoustic`.
 - Fix: `medium/define.py` imports `acoustic._struct` inside `define_medium`. Covered by `test_default_settings_in_fresh_process` (subprocess).
 
+## B-280 — TOML writes leaves before sub-tables, so struct field order changes (accepted)
+- Where: `config.toml_io`. A TOML table needs its plain keys before its sub-tables, so `Microbubble` (`Type, Number, Advanced, Gas{...}, ThermalModel, ...`) is written as `Type, Number, Advanced, ThermalModel, ..., Gas`. The values, dtypes and shapes survive exactly (`tests/unit/test_toml_io.py::test_settings_toml_json_roundtrip`, compares trees); only the order of fields in `to_tree()`/`.mat` output differs. Nothing reads the order.
+- Handling: documented in `docs/CLI.md`. If order ever matters, store an `__order__` key per table.
+
+## B-281 — worker memory beyond the arrays is an empirical term (open, informative)
+- Where: `estimate.estimate_memory`, `PYTHON_BASE_BYTES`, `BUBBLE_STAGE_BYTES_PER_SAMPLE`.
+- Observation: on the tiny case (72×48×50, 20 bubbles, k-Wave binary) the Python worker peaks at 312–329 MB: 135 MB after imports, then +170 MB in the first frame, which no array of the model explains (the bubble ODE stage grows ≈ 1.4 MB per bubble at 3500 samples, ≈ 400 B per bubble and sample). Measured per case: estimate/measured (Python + k-Wave) = 1.10, 0.99, 1.00 for 5, 20, 60 bubbles. The k-Wave line agrees with the binary's peak RSS within 5 % from 0.6 to 5.8 M points (108 B/point + 20 MB).
+- Open: the 170 MB and the 400 B/sample are constants, not derived; large grids and long runs may show other terms (GPU path unmeasured: no CUDA here). Check on the cluster with `pyproteus estimate` vs the job's peak.
+
+## B-282 — time estimate covers the hybrid pipeline only (open)
+- Where: `estimate.calibrate_time`. Timed: the first k-Wave runs (slope over 4 and 12 steps of the real grid, one sensor voxel) and `hybrid_simulator` on 4 and 8 synthetic bubbles, linear in the bubble count (a lower bound where bubble-to-bubble propagation dominates). Not timed: the full simulation's per-frame k-Wave runs (`HybridSimulation = false`), the self-sense stage, RF, HDF5 I/O, medium creation, and the k-Wave time with the real sensor count (one voxel vs thousands).
+- 37 M-point renal-tree default: 339 ms/step, 22 min estimated; not compared with a full run yet.
+
+
+## B-283 — review findings of PR 56 left open (open)
+- Fixed in the PR: resume refuses a run folder holding other settings; `jobs` import errors no longer fall back silently; fallback quiet and notes ignored workers/devices; import reads each frame file once and writes nothing before everything is read; resume test checks frames are kept; TypeError/AttributeError reported as `error:`; non-hybrid time printed as a lower bound.
+- Open: (a) full-simulation memory (per-frame k-Wave runs, source arrays, mass-source stage) and time are not modelled; (b) without `--ground-truth` the sensor-voxel bound can be the whole core grid, and transducer/bubble masks are double counted; (c) k-Wave constants measured on macOS, one sensor voxel, ≤ 5.8 M points, no CUDA; sensor output buffer n_sensor × nt not in the k-Wave line; (d) derived fields (`Domain`, `GridSize`, `Delays`) in an edited resolved `settings.toml` are not re-derived; (e) `--devices`/`--workers` consistency not validated; (f) RAM from `sysconf` ignores cgroup/Slurm limits; calibration is on by default (login-node risk); (g) non-ASCII output (`×`, `→`) on cp1252 Windows pipes; (h) TOML: DEL character escape, long tagged values on one line.
+
 ## B-270 — multi-process runs: per-worker state that can change bits (by design, documented)
 - Where: `pyproteus.jobs.run` with `workers > 1` or `devices`.
 - What: (1) each CPU worker runs the k-Wave binary with `-t threads_per_worker` (default cpu_count // workers) while a single-process `main_RF` uses the binary default; this can change the full path's per-bubble runs at the float32 level (within the k-Wave class). With the in-process k-Wave backend, jobs + merge are bit-equal to `main_RF` (`tests/unit/test_jobs.py`); on the binary they agree within the binary's own run-to-run noise (B-271, `test_jobs_equal_main_rf`). (2) The CPU fallback of `compute_RF_data` after a GPU out-of-memory error sticks for the rest of a process: per worker instead of per run.
