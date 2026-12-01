@@ -13,7 +13,15 @@ from .homogeneous import (
     propagate_homogeneous,
     run_simulation_homogeneous,
 )
-from .main import PressureMaps, main_pressure_field, main_RF, prepare_simulation
+from .main import (
+    PressureMaps,
+    RFRun,
+    main_pressure_field,
+    main_RF,
+    prepare_rf_run,
+    prepare_simulation,
+    simulate_frame,
+)
 from .mass_source import compute_bubble_mass_source
 from .rf import compute_RF, compute_RF_data, rf_signal_length
 from .sensor import (
@@ -59,6 +67,7 @@ __all__ = [
     "SEQ_PULSES",
     "Grid",
     "PressureMaps",
+    "RFRun",
     "RunConfig",
     "RunSetup",
     "SelfSenseCache",
@@ -92,6 +101,7 @@ __all__ = [
     "main_pressure_field",
     "optimize_grid_size",
     "power_law_kramers_kronig",
+    "prepare_rf_run",
     "prepare_simulation",
     "preprocess_transmit",
     "propagate_homogeneous",
@@ -103,6 +113,7 @@ __all__ = [
     "setup_run",
     "sim_setup",
     "sim_startup",
+    "simulate_frame",
     "sinc_interpolation",
     "sinc_matrix",
     "update_sensor",

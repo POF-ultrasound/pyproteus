@@ -170,3 +170,31 @@ def test_main_rf_full(runs: Any, key: str, self_sense: str) -> None:
     )
     tot, bub = check(ref, py, t_ref, t_py, case)
     print(f"{key} {self_sense}: total {tot:.2e}, bubble part {bub:.2e}")
+
+
+@pytest.mark.parametrize("key", ["tiny-hybrid", "small-full"])
+def test_jobs_equal_main_rf(keng: Any, oracle: Any, tmp_path: Path, key: str) -> None:
+    """M5: ``jobs.run`` with 2 spawned workers == single-process ``main_RF`` on the D-10 binary.
+
+    Within the k-Wave class (1e-5 × max), not bit for bit: the binary itself is not
+    repeatable run to run (B-271: two identical ``main_RF`` full-path runs differ by
+    up to 3.5e-7 × max, also with ``-t 1``). The bit-equal checks run on the
+    in-process k-Wave backend (``tests/unit/test_jobs.py``).
+    """
+    from pyproteus import jobs
+
+    case = CASES[key]
+    settings_file, gt = build(keng, oracle.path, tmp_path, case)
+    ref = run_python(tmp_path, case, settings_file, gt, "ref", num_threads=2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        res = jobs.run(
+            settings_file, tmp_path / "run", ground_truth=gt, workers=2, threads_per_worker=2,
+            seed=case.seed, binary_path=kt.WRAPPER, binary_env=kt.binary_env(),
+        )  # fmt: skip
+    got = list(RFFile(res.output))
+    assert [f.frame for f in got] == [f.frame for f in ref] and len(res.completed) == len(ref)
+    for a, b in zip(got, ref, strict=True):
+        for x, y in zip(a.rf, b.rf, strict=True):
+            x, y = x.astype(np.float64), y.astype(np.float64)
+            assert np.abs(x - y).max() <= 1e-5 * np.abs(y).max()

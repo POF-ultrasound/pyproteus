@@ -6,8 +6,9 @@ pulse of the pulsing scheme, in the class of ``run_param.DATA_CAST_RF``
 (``single`` by default).
 
 pyproteus writes one HDF5 file per run instead (D-25,
-:class:`pyproteus.io.frames.RFWriter`); every function here takes either that
-file or a MATLAB results folder.
+:class:`pyproteus.io.frames.RFWriter`), or one per process (D-28,
+``rf_<start>-<end>.h5``); every function here takes that file, a list of
+files, a run folder or a MATLAB results folder.
 
 Design (D-15, ``docs/PARITY.md``): :func:`iter_rf_frames` reads the frames one
 at a time (each file once, only the ``RF`` variable), so a beamformer can
@@ -109,34 +110,38 @@ def _read_rf_cell(path: Path) -> np.ndarray:
     return cell
 
 
-def _is_rf_h5(source: str | PathLike[str]) -> bool:
-    path = Path(source)
-    return path.is_file() and h5py.is_hdf5(path)
+def _rf_set(source):
+    """:class:`~pyproteus.io.frames.RFFile`/``RFFileSet`` of ``source``, ``None`` for a
+    MATLAB results folder (D-28: a file, a list of files or a run folder)."""
+    from pyproteus.io.frames import open_rf, resolve_rf_sources
+
+    files = resolve_rf_sources(source)
+    if not files or not all(f.is_file() and h5py.is_hdf5(f) for f in files):
+        if not isinstance(source, (str, PathLike)):
+            raise ValueError(f"{source}: every item of a list must be an RF HDF5 file")
+        return None
+    return open_rf(source)
 
 
-def _iter_cells(source: str | PathLike[str]) -> Iterator[tuple[Path, np.ndarray]]:
-    """``(name, RF cell)`` per frame from an RF HDF5 file or a MATLAB results folder."""
-    if _is_rf_h5(source):
-        from pyproteus.io.frames import RFFile
-
-        rf_file = RFFile(source)
-        for m in rf_file.frames:
-            fr = rf_file.read_frame(m, bubbles=False)
+def _iter_cells(source) -> Iterator[tuple[Path, np.ndarray]]:
+    """``(name, RF cell)`` per frame from RF HDF5 file(s) or a MATLAB results folder."""
+    rf_set = _rf_set(source)
+    if rf_set is not None:
+        for m in rf_set.frames:
+            fr = rf_set.read_frame(m, bubbles=False)
             yield Path(fr.source), fr.rf_cell()
         return
     for path in frame_files(source):
         yield path, _read_rf_cell(path)
 
 
-def _scheme(source: str | PathLike[str], pulsing_scheme: str | None) -> str:
+def _scheme(source, pulsing_scheme: str | None) -> str:
     if pulsing_scheme is not None:
         return pulsing_scheme
-    if _is_rf_h5(source):
-        from pyproteus.io.frames import RFFile
-
-        scheme = RFFile(source).pulsing_scheme
-        if scheme:
-            return scheme
+    rf_set = _rf_set(source)
+    if rf_set is not None:
+        if rf_set.pulsing_scheme:
+            return rf_set.pulsing_scheme
         raise ValueError(f"{source} stores no pulsing scheme: pass pulsing_scheme")
     raise ValueError("pulsing_scheme is required for a MATLAB results folder")
 
@@ -146,8 +151,9 @@ def iter_rf_frames(
 ) -> Iterator[tuple[Path, np.ndarray]]:
     """Yield ``(source, RF)`` per frame, in frame order, with the pulsing scheme applied.
 
-    ``results_folder`` is a MATLAB results folder (``Frame*.mat``) or a
-    pyproteus RF HDF5 file (D-25); ``source`` is the ``.mat`` file or
+    ``results_folder`` is a MATLAB results folder (``Frame*.mat``), a
+    pyproteus RF HDF5 file (D-25), a list of them or a run folder with
+    ``rf.h5``/``rf_<start>-<end>.h5`` (D-28); ``source`` is the ``.mat`` file or
     ``<file.h5>/frames/<group>``. ``pulsing_scheme`` defaults to the one
     stored in the HDF5 file (required for a folder). ``RF`` is
     ``Nelem``-by-``Nt`` in the class of the stored data (pulses of mixed
@@ -163,8 +169,8 @@ def load_rf_data(
 ) -> np.ndarray:
     """``RF = load_RF_data(resultsFolder, pulsingScheme)``.
 
-    ``results_folder`` may also be a pyproteus RF HDF5 file (see
-    :func:`iter_rf_frames`).
+    ``results_folder`` may also be pyproteus RF HDF5 file(s) or a run folder
+    (see :func:`iter_rf_frames`).
 
     Returns the ``Nelem``-by-``Nt``-by-``Nframes`` RF array. Its class is that
     of ``RF{1}`` of the first frame (MATLAB ``zeros(..., class(RF))``); frames
@@ -173,12 +179,8 @@ def load_rf_data(
     without NumPy broadcasting).
     """
     scheme = _scheme(results_folder, pulsing_scheme)
-    if _is_rf_h5(results_folder):
-        from pyproteus.io.frames import RFFile
-
-        n_frames = len(RFFile(results_folder))
-    else:
-        n_frames = len(frame_files(results_folder))
+    rf_set = _rf_set(results_folder)
+    n_frames = len(rf_set) if rf_set is not None else len(frame_files(results_folder))
     if not n_frames:
         raise FileNotFoundError(f"no RF frames in {results_folder}")
     out = None

@@ -490,3 +490,15 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-283 — review findings of PR 56 left open (open)
 - Fixed in the PR: resume refuses a run folder holding other settings; `jobs` import errors no longer fall back silently; fallback quiet and notes ignored workers/devices; import reads each frame file once and writes nothing before everything is read; resume test checks frames are kept; TypeError/AttributeError reported as `error:`; non-hybrid time printed as a lower bound.
 - Open: (a) full-simulation memory (per-frame k-Wave runs, source arrays, mass-source stage) and time are not modelled; (b) without `--ground-truth` the sensor-voxel bound can be the whole core grid, and transducer/bubble masks are double counted; (c) k-Wave constants measured on macOS, one sensor voxel, ≤ 5.8 M points, no CUDA; sensor output buffer n_sensor × nt not in the k-Wave line; (d) derived fields (`Domain`, `GridSize`, `Delays`) in an edited resolved `settings.toml` are not re-derived; (e) `--devices`/`--workers` consistency not validated; (f) RAM from `sysconf` ignores cgroup/Slurm limits; calibration is on by default (login-node risk); (g) non-ASCII output (`×`, `→`) on cp1252 Windows pipes; (h) TOML: DEL character escape, long tagged values on one line.
+
+## B-270 — multi-process runs: per-worker state that can change bits (by design, documented)
+- Where: `pyproteus.jobs.run` with `workers > 1` or `devices`.
+- What: (1) each CPU worker runs the k-Wave binary with `-t threads_per_worker` (default cpu_count // workers) while a single-process `main_RF` uses the binary default; this can change the full path's per-bubble runs at the float32 level (within the k-Wave class). With the in-process k-Wave backend, jobs + merge are bit-equal to `main_RF` (`tests/unit/test_jobs.py`); on the binary they agree within the binary's own run-to-run noise (B-271, `test_jobs_equal_main_rf`). (2) The CPU fallback of `compute_RF_data` after a GPU out-of-memory error sticks for the rest of a process: per worker instead of per run.
+- Status: by design; no fix planned.
+
+## B-271 — the k-Wave binary is not repeatable run to run (open, informative)
+- Where: `kspaceFirstOrder-OMP` (D-10) on the full path (per-bubble self-sense runs), seen on the small oracle case (8 el., 12 bubbles, AM).
+- Symptom: two identical `main_RF(..., num_threads=n)` runs on the same machine give RF differing by up to 3.5e-7 × max (n = 2) and 2.9e-7 × max (n = 1); float32 data (`DATA_CAST = 'single'`).
+- Cause (likely, not confirmed): FFTW plans chosen by timing (`FFTW_MEASURE`), so the transform algorithm and its rounding can change between runs. Not related to the job model.
+- Effect: far inside the k-Wave class (1e-5) and D-24. Bit-equality tests use the in-process backend; binary-backed comparisons use the k-Wave class.
+
