@@ -7,8 +7,6 @@ from typing import Any
 
 import numpy as np
 
-from pyproteus.acoustic._struct import get as _get
-from pyproteus.acoustic._struct import scalar as _scalar
 from pyproteus.numerics import MatlabRNG
 
 from .random import random_truncated_normal
@@ -56,6 +54,10 @@ def define_medium(
     no STL file is read (MATLAB builds the path first and errors if absent).
     """
     shape = (int(grid.Nx), int(grid.Ny), int(grid.Nz))
+    # lazy: pyproteus.acoustic imports this package (B-262)
+    from pyproteus.acoustic._struct import get as _get
+    from pyproteus.acoustic._struct import scalar as _scalar
+
     cutoff = _get(medium, "InhomogeneityCutoff")
     background = 1 + _scalar(_get(medium, "Inhomogeneity")) * random_truncated_normal(
         cutoff, list(shape), rng
