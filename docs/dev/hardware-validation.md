@@ -92,7 +92,7 @@ git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
 git checkout <branch>
 conda env create -f environment.yml && conda activate pyproteus
 pip install -e .
-sh tools/m3/setup_linux_libs.sh             # once: HDF5/CUDA libraries of k-wave-python's Linux binaries (B-188); skip if the binary starts
+sh tools/m3/setup_linux_libs.sh             # once: HDF5/CUDA libraries of k-wave-python's Linux binaries (B-188); the script says in its first row whether the bundled binary starts
 python tools/validate_install.py
 tar czf validation_linux_cpu.tgz pyproteus_validation_$(hostname)/validation_report.* pyproteus_validation_$(hostname)/logs
 ```
@@ -103,7 +103,7 @@ which it used). The Linux binaries need glibc ≥ 2.35 (Ubuntu 22.04 or newer).
 ## Linux, CUDA
 
 ```bash
-# as Linux CPU, then
+# as Linux CPU (run setup_linux_libs.sh: the CUDA binary needs its CUDA 13 libraries), then
 pip install cupy-cuda12x
 nvidia-smi
 python tools/validate_install.py --gpu on

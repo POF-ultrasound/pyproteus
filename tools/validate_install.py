@@ -34,6 +34,7 @@ import datetime as dt
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import socket
@@ -173,7 +174,17 @@ def environment() -> dict[str, Any]:
 
                 cuda = _bp("gpu")
                 env["kwave_cuda_binary"] = str(cuda)
-                env["kwave_cuda_binary_runs"], env["kwave_cuda_binary_probe"] = probe_binary(cuda)
+                ok_c, msg_c = probe_binary(cuda)
+                wc = ROOT / "tools" / "m3" / "bin" / "kspaceFirstOrder-CUDA"
+                if not ok_c and sys.platform == "linux" and wc.is_file():
+                    ok_w, msg_w = probe_binary(wc)
+                    if ok_w:
+                        os.environ["PYPROTEUS_KWAVE_BINARY"] = str(wc.parent)
+                        ok_c, msg_c = (
+                            True,
+                            f"bundled CUDA binary does not start; using {wc} ({msg_w})",
+                        )
+                env["kwave_cuda_binary_runs"], env["kwave_cuda_binary_probe"] = ok_c, msg_c
             except Exception as exc:
                 env["kwave_cuda_binary_runs"] = False
                 env["kwave_cuda_binary_probe"] = f"{type(exc).__name__}: {exc}"
@@ -259,18 +270,28 @@ def cli(args: list[object], log: Path, env: dict[str, str] | None = None, timeou
     cmd = [sys.executable, "-m", "pyproteus", *map(str, args)]
     full_env = {
         **os.environ,
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
         "PYTHONPATH": os.pathsep.join(
             filter(None, [str(ROOT / "src"), os.environ.get("PYTHONPATH")])
         ),
         **(env or {}),
     }
     res = subprocess.run(
-        cmd, capture_output=True, text=True, env=full_env, timeout=timeout, check=False
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=full_env,
+        timeout=timeout,
+        check=False,
     )
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text(
         f"$ {' '.join(cmd)}\n[exit {res.returncode}]\n--- stdout\n{res.stdout}"
-        f"--- stderr\n{res.stderr}"
+        f"--- stderr\n{res.stderr}",
+        encoding="utf-8",
     )
     return res
 
@@ -335,7 +356,10 @@ def wait_for_frames(run_dir: Path, proc: subprocess.Popen, n: int, timeout: floa
     t0, seen = time.time(), 0
     while time.time() - t0 < timeout and proc.poll() is None:
         with contextlib.suppress(OSError):
-            seen = sum(" done in " in line for line in log.read_text().splitlines())
+            seen = sum(
+                " done in " in line
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+            )
         if seen >= n:
             break
         time.sleep(0.02)
@@ -365,7 +389,7 @@ def timed(rep: Report, name: str, fn) -> Any:
         rep.add(name, FAIL, time.perf_counter() - t0, f"{type(exc).__name__}: {exc}")
         (rep.out / "logs").mkdir(exist_ok=True)
         (rep.out / "logs" / f"{name.replace(' ', '_')}_traceback.txt").write_text(
-            traceback.format_exc()
+            traceback.format_exc(), encoding="utf-8"
         )
         return None
     rep.add(name, status, time.perf_counter() - t0, detail)
@@ -377,6 +401,10 @@ def run_validation(args: argparse.Namespace) -> Report:
 
     out = Path(args.out).resolve()
     if out.exists() and any(out.iterdir()):
+        if not (out / "validation_report.json").is_file():
+            raise SystemExit(
+                f"{out} exists and is not an earlier validation folder; give an empty or new --out"
+            )
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
     logs = out / "logs"
@@ -570,7 +598,7 @@ def run_validation(args: argparse.Namespace) -> Report:
         r = do_run("resumed", ["--workers", 1], rdir)
         if r.returncode:
             return FAIL, f"resume exit {r.returncode}: {r.stderr.strip()[-300:]}", None
-        log_text = (rdir / "run.log").read_text()
+        log_text = (rdir / "run.log").read_text(encoding="utf-8", errors="replace")
         skipped = [
             ln for ln in log_text.splitlines() if "resume:" in ln and "already written" in ln
         ]
@@ -579,8 +607,15 @@ def run_validation(args: argparse.Namespace) -> Report:
         detail = f"killed after {seen} frame(s) ({st.stdout.splitlines()[0].split(': ')[-1]}); {d:.2e} x max"
         if d > TOL_SAME:
             return FAIL, detail, None
-        if not skipped:
-            return FAIL, detail + "; the finished frames were not skipped", None
+        if list(rdir.glob("*.corrupt")):
+            return (
+                WARN,
+                detail + "; the kill tore a part file (quarantined): rerun the script",
+                None,
+            )
+        n_skipped = int(re.search(r"resume: (\d+) frame", skipped[-1]).group(1)) if skipped else 0
+        if n_skipped < max(1, seen - 1):
+            return FAIL, detail + f"; only {n_skipped} finished frame(s) skipped", None
         return PASS, detail + "; " + skipped[-1].split("] ")[-1], True
 
     timed(rep, "interrupt + resume", resume)
@@ -614,7 +649,7 @@ def run_validation(args: argparse.Namespace) -> Report:
         why = "--gpu off" if want == "off" else "no CuPy/CUDA device"
         rep.add("run on GPU", SKIP, 0.0, why)
     elif not devs:
-        rep.add("run on GPU", FAIL, 0.0, "--gpu on, but CuPy sees no CUDA device")
+        rep.add("run on GPU", FAIL, 0.0, f"--gpu on, but CuPy sees no CUDA device: {env['gpus']}")
     elif not env.get("kwave_cuda_binary_runs"):
         rep.add(
             "run on GPU",
@@ -654,6 +689,12 @@ def run_validation(args: argparse.Namespace) -> Report:
                 k: t.get(k) for k in ("shared_s", "jobs_s", "total_s")
             }
             ratio = rep.numbers["w1_timing_s"]["jobs_s"] / max(t["jobs_s"], 1e-9)
+            if d == 0.0:  # cuFFT vs FFTW, CUDA vs OMP binary: identical means the GPU was not used
+                return (
+                    FAIL,
+                    f"devices {idx}: identical to the CPU run, the GPU path did not run",
+                    None,
+                )
             return (
                 (PASS if d <= TOL_GPU else FAIL),
                 (
@@ -672,7 +713,7 @@ def run_validation(args: argparse.Namespace) -> Report:
             timed(rep, f"run on GPUs {all_idx}", lambda: run_gpu(all_idx, "all"))
 
     # ---------------------------------------------------------------- reference update
-    if args.update_reference:
+    if args.update_reference and rep.ok:
         pos = np.asarray(__import__("pyproteus.io", fromlist=["x"]).read_ground_truth(gt).positions)
         arrays = {"positions": pos}
         arrays.update({f"rf_{n}": cpu_rf[n][0] for n in cpu_rf})
@@ -700,7 +741,8 @@ def write_report(rep: Report) -> None:
     (rep.out / "validation_report.json").write_text(
         json.dumps(
             {"environment": env, "steps": rep.steps, "numbers": rep.numbers}, indent=1, default=str
-        )
+        ),
+        encoding="utf-8",
     )
     lines = [
         f"# pyproteus validation: {env['host']}",
@@ -739,7 +781,7 @@ def write_report(rep: Report) -> None:
     lines += [
         f"| {s['step']} | {s['status']} | {s['seconds']} | {s['detail']} |" for s in rep.steps
     ]
-    (rep.out / "validation_report.md").write_text("\n".join(lines) + "\n")
+    (rep.out / "validation_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> int:

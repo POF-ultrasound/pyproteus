@@ -513,3 +513,7 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 
 ## B-302 — the k-Wave binary result differs between runs and machines at 1e-6 × max (informative, B-271)
 - Where: `tools/validate_install.py`, stored reference vs a fresh Mac run: 4.3e-7 to 8.5e-7 × max (limit 1e-3); same-machine workers=2, resume and merge runs gave 0 in some validation runs and 4.3e-7 (resume) in another, because every `run` repeats the k-Wave transmit run (B-271). The same-machine limit is therefore 1e-5 × max (k-Wave class), the cross-machine limit the end-to-end 1e-3.
+
+## B-303 — `binary_path` never found k-wave-python's Windows binaries (fixed)
+- Where: `backends/kwave.py::binary_path`; k-wave-python 0.6.2 installs `kspaceFirstOrder-omp.exe` / `kspaceFirstOrder-cuda.exe` on Windows, the code looked for `kspaceFirstOrder-OMP` / `-CUDA` (found in the PR review, not yet run on Windows).
+- Fix: a folder or a path without `.exe` also tries `<name>.exe` and the lower-case Windows name. Test `test_binary_path_windows_names`. Other Windows issues (DLLs, `--version`) show up in the developer's Windows run.

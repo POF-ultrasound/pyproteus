@@ -32,7 +32,7 @@ python tools/validate_install.py            # about 2 minutes; report in pyprote
 
 ## Quick start
 
-A complete small simulation: a synthetic straight vessel (no geometry download), 12 bubbles, 3 frames.
+A complete small simulation with a flow mesh of your own (`pipe.vtu`: any VTU with a velocity field; the validation script builds a synthetic Poiseuille pipe in `tools/validate_install.py`, `write_case`).
 
 ```bash
 pyproteus settings new settings.toml                  # 1. commented defaults; edit them (see "Settings files")
@@ -142,7 +142,7 @@ my_run/
   run.json            seed, options, fingerprints of settings and ground truth, package versions
   run.log             one line per step and finished frame (time-stamped, with the process id)
   timing.json         shared-stage, per-frame and total seconds of every run of this folder
-  rf_1-6.h5 ...       one part file per worker (frames 1..6); merged into rf.h5 and deleted unless --keep-parts
+  rf_01-06.h5 ...     one part file per worker (frames 1..6; numbers zero-padded); merged into rf.h5 and deleted unless --keep-parts
   rf.h5               the RF, one group per frame (read with pyproteus.io.frames.open_rf or any HDF5 tool)
   cache/              shared stage (medium.h5, context.pkl) and worker reports; safe to delete between runs
 ```
