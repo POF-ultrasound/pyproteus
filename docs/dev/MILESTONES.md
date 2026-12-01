@@ -229,6 +229,7 @@ Plan: pyproteus Roadmap §12. GUI. Starts after M4 (D-29): a new design, not a p
 - [ ] Main window: load/save settings, run, progress, results
 - [ ] Settings editors generated from the models: Transducer, Transmit, Medium, Microbubbles, Geometry, Acquisition, Simulation parameters
 - [ ] Live previews (pulse, size distribution, transducer and bubble positions in 3D)
+- [ ] Interactive view of bubble traces and flow over time (vessel, pathlines, time slider; video export) — developer request 2026-12-01, technology decided with the GUI stack
 - [ ] Simulations in a separate process with progress updates
 - [ ] Works locally and on a cluster node through an SSH tunnel
 - [ ] `pyproteus gui` command and docs
