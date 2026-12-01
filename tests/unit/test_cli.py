@@ -192,6 +192,12 @@ def test_run_requires_ground_truth(tiny, tmp_path: Path) -> None:
     assert "non-negative" in invoke("run", tiny.toml, "--devices", "-1", ok=False).output
 
 
+def test_run_devices_need_gpu_solver(tiny, tmp_path: Path) -> None:
+    """B-300: ``--devices`` with a CPU solver used to run silently on the CPU."""
+    res = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--devices", "0", ok=False)
+    assert res.exit_code == 1 and '"3DG"' in res.output and "'3D'" in res.output
+
+
 def test_run_passes_options_to_jobs(tiny, tmp_path: Path, monkeypatch) -> None:
     import pyproteus.jobs as jobs
 
@@ -206,15 +212,20 @@ def test_run_passes_options_to_jobs(tiny, tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(jobs, "run", fake_run)
     run_dir = tmp_path / "r"
+    gpu = load_settings_toml(tiny.toml)
+    gpu.SimulationParameters.Solver = "3DG"
+    gpu_toml = tmp_path / "gpu.toml"
+    save_settings_toml(gpu, gpu_toml)
     res = invoke(
-        "run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir, "--workers", "3",
-        "--devices", "0,1", "--no-resume", "--seed", "4", "--keep-parts",
+        "run", gpu_toml, "--ground-truth", tiny.h5, "--out", run_dir, "--workers", "3",
+        "--devices", "0,1", "--no-resume", "--seed", "4", "--keep-parts", "--exact-receive",
     )  # fmt: skip
     ((settings, got_dir, kw),) = calls
     assert got_dir == run_dir
     assert kw == {
         "ground_truth": tiny.h5, "mode": "rf", "workers": 3, "devices": [0, 1], "resume": False,
-        "seed": 4, "keep_parts": True, "geometries_path": None, "verbose": True,
+        "seed": 4, "keep_parts": True, "gridded_receive": False, "geometries_path": None,
+        "verbose": True,
     }  # fmt: skip
     assert settings.SimulationParameters.GridSize is not None  # derived settings resolved
     assert res.output.strip().endswith(str(run_dir / "rf.h5"))
