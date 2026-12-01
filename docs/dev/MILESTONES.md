@@ -190,9 +190,9 @@ Plan: pyproteus Roadmap §9. Hardware and execution
 - [x] `pyproteus import-matlab`
 - [x] `pyproteus streamlines`, `pyproteus settings new|show|validate`, TOML settings (`config.toml_io`), `docs/CLI.md`
 ### Hardware validation
-- [ ] macOS arm64 (CPU), locally
-- [ ] Windows (CPU, CUDA)
-- [ ] Linux (CPU, CUDA)
+- [x] macOS arm64 (CPU), locally — `tools/validate_install.py`, pass (docs/dev/hardware-validation.md)
+- [ ] Windows (CPU, CUDA) — script + commands ready, developer runs
+- [ ] Linux (CPU, CUDA) — script + commands ready, developer runs
 - [ ] GPU hardware test on the university GPU cluster (single node, interactive or one job; no Slurm tooling)
 - [ ] complex64 kernel for `DATA_CAST(_RF) = 'gpuArray-single'` in the homogeneous propagation and `compute_RF` (FP64 runs at 1/32 rate on the D-16 Turing GPU), checked against the float64 kernel at the single class, before the CuPy-vs-NumPy GPU run (M2)
 

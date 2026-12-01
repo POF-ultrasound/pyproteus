@@ -502,3 +502,18 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Cause (likely, not confirmed): FFTW plans chosen by timing (`FFTW_MEASURE`), so the transform algorithm and its rounding can change between runs. Not related to the job model.
 - Effect: far inside the k-Wave class (1e-5) and D-24. Bit-equality tests use the in-process backend; binary-backed comparisons use the k-Wave class.
 
+## B-300 — `run --devices` with a CPU solver ran silently on the CPU (fixed)
+- Where: `pyproteus run --devices 0` (found by `tools/validate_install.py` on the Mac, 2026-12-01). `--devices` only sets `CUDA_VISIBLE_DEVICES` and `DEVICE_NUM`; the GPU kernels are chosen by `SimulationParameters.Solver = "3DG"` (`DATA_CAST = gpuArray-single`), so with `3D`/`3DC` the run used the CPU and printed `devices=[0]` with no warning.
+- Fix: the CLI refuses `--devices` unless the resolved settings have `Solver = "3DG"` (`error: --devices needs the GPU solver ...`). New `run --gridded-receive/--exact-receive` (passes `gridded_receive` of `jobs.run`) so a CPU run can use the GPU's exact receive distances (D-31): the validation compares GPU and CPU on equal terms.
+- Test: `test_run_devices_need_gpu_solver`, `test_run_passes_options_to_jobs`.
+
+## B-301 — validation case: the bundled macOS k-Wave binary does not start; `3D` hides it (workaround)
+- Where: `tools/validate_install.py` on macOS arm64 without Homebrew fftw/hdf5: `dyld: Library not loaded: /opt/homebrew/opt/fftw/lib/libfftw3f.3.dylib`; `pyproteus run`/`estimate` with `Solver = "3DC"` then exit 1 with that loader text. The default tiny settings use `Solver = "3D"` (in-process k-Wave), which never starts the binary and passed.
+- Handling: the script probes the binary with `--version` (and the CUDA binary when a GPU is present), falls back to the D-10 wrapper (macOS) or `tools/m3/bin` (Linux, B-188) and reports which it used; otherwise the environment step fails with the setup command. The CLI itself only prints the loader message (a friendlier error is a design item for the main session).
+
+## B-302 — the k-Wave binary result differs between runs and machines at 1e-6 × max (informative, B-271)
+- Where: `tools/validate_install.py`, stored reference vs a fresh Mac run: 4.3e-7 to 8.5e-7 × max (limit 1e-3); same-machine workers=2, resume and merge runs gave 0 in some validation runs and 4.3e-7 (resume) in another, because every `run` repeats the k-Wave transmit run (B-271). The same-machine limit is therefore 1e-5 × max (k-Wave class), the cross-machine limit the end-to-end 1e-3.
+
+## B-303 — `binary_path` never found k-wave-python's Windows binaries (fixed)
+- Where: `backends/kwave.py::binary_path`; k-wave-python 0.6.2 installs `kspaceFirstOrder-omp.exe` / `kspaceFirstOrder-cuda.exe` on Windows, the code looked for `kspaceFirstOrder-OMP` / `-CUDA` (found in the PR review, not yet run on Windows).
+- Fix: a folder or a path without `.exe` also tries `<name>.exe` and the lower-case Windows name. Test `test_binary_path_windows_names`. Other Windows issues (DLLs, `--version`) show up in the developer's Windows run.

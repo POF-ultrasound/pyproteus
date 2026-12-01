@@ -338,11 +338,16 @@ def binary_path(device: str = "cpu", path: str | os.PathLike | None = None) -> P
     if path is None:
         import kwave
 
-        name = CUDA_NAME if device == "gpu" else OMP_NAME
-        path = Path(kwave.BINARY_PATH) / name
+        path = Path(kwave.BINARY_PATH)  # a folder: resolved below (Windows names differ)
     path = Path(path)
     if path.is_dir():
-        path = path / (CUDA_NAME if device == "gpu" else OMP_NAME)
+        base = CUDA_NAME if device == "gpu" else OMP_NAME
+        # k-wave-python installs kspaceFirstOrder-omp.exe / -cuda.exe on Windows (B-303)
+        stem, _, kind = base.rpartition("-")
+        names = [base, base + ".exe", f"{stem}-{kind.lower()}.exe"]
+        path = next((path / n for n in names if (path / n).is_file()), path / base)
+    elif not path.is_file() and (exe := path.with_name(path.name + ".exe")).is_file():
+        path = exe
     if not path.is_file():
         raise FileNotFoundError(f"k-Wave binary not found: {path}")
     return path

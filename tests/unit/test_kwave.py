@@ -509,3 +509,13 @@ def test_missing_libcuda_hint_names_the_driver() -> None:
     err = "x: error while loading shared libraries: libcuda.so.1: cannot open shared object file"
     assert "driver" in kw._missing_library_hint(err)
     assert "setup_linux_libs" not in kw._missing_library_hint(err)
+
+
+@pytest.mark.parametrize(
+    ("device", "name"), [("cpu", "kspaceFirstOrder-omp.exe"), ("gpu", "kspaceFirstOrder-cuda.exe")]
+)
+def test_binary_path_windows_names(tmp_path, device, name) -> None:
+    """B-303: k-wave-python's Windows files are lower-case with .exe."""
+    (tmp_path / name).write_bytes(b"")
+    assert kw.binary_path(device, tmp_path).name.lower() == name.lower()  # APFS: case-insensitive
+    assert kw.binary_path(device, tmp_path / name.removesuffix(".exe")).name.lower() == name.lower()

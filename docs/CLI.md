@@ -1,18 +1,88 @@
 # Command line
 
-`pip install pyproteus` installs the `pyproteus` command (also `python -m pyproteus`). Every command has `--help`; errors print `error: ...` and exit with 1 (`PYPROTEUS_DEBUG=1` adds the traceback).
+`pyproteus` simulates contrast-enhanced ultrasound (PROTEUS) from the command line: write a settings file,
+track the microbubbles through the flow (ground truth), simulate the RF data, and keep everything in one
+resumable run folder. Every command has `--help`; errors print `error: ...` and exit with 1
+(`PYPROTEUS_DEBUG=1` adds the traceback).
 
+## Install
+
+```bash
+git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
+conda env create -f environment.yml          # Python 3.12, NumPy, SciPy, h5py, meshio, k-wave-python 0.6.2, ...
+conda activate pyproteus
+pip install -e .                             # installs the `pyproteus` command (also `python -m pyproteus`)
+pip install cupy-cuda12x                     # NVIDIA GPU only (Linux, Windows)
 ```
-pyproteus settings new settings.toml          # commented defaults
-pyproteus settings validate settings.toml
-pyproteus streamlines settings.toml --geometries-path ~/geometries --out ground_truth.h5
-pyproteus estimate settings.toml --ground-truth ground_truth.h5
-pyproteus run settings.toml --ground-truth ground_truth.h5 --out my_run
+
+Needs Python 3.11 to 3.13. CPU runs work on Linux, Windows and macOS (Apple Silicon: CPU); CUDA on Linux and
+Windows. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
+
+k-Wave runs through k-wave-python's prebuilt C++ binary, fetched on first use. If it does not start:
+macOS needs `sh tools/tracer_bullet/setup_libs.sh` (or `brew install fftw hdf5 zlib libomp`) and
+`PYPROTEUS_KWAVE_BINARY=tools/tracer_bullet/bin/kspaceFirstOrder-OMP`; Ubuntu-incompatible Linux needs
+`sh tools/m3/setup_linux_libs.sh` and `PYPROTEUS_KWAVE_BINARY=tools/m3/bin` (B-188, needs glibc 2.35+; the
+CUDA binary a driver 580+). Check the whole install, including workers, resume and the GPU, with
+
+```bash
+python tools/validate_install.py            # about 2 minutes; report in pyproteus_validation_<host>/
 ```
+
+(see `docs/dev/hardware-validation.md`).
+
+## Quick start
+
+A complete small simulation with a flow mesh of your own (`pipe.vtu`: any VTU with a velocity field; the validation script builds a synthetic Poiseuille pipe in `tools/validate_install.py`, `write_case`).
+
+```bash
+pyproteus settings new settings.toml                  # 1. commented defaults; edit them (see "Settings files")
+pyproteus settings validate settings.toml             # 2. derived grid, time step, frames; errors early
+pyproteus streamlines settings.toml --flow pipe.vtu --out ground_truth.h5 --seed 3     # 3. bubble tracks
+pyproteus estimate settings.toml --ground-truth ground_truth.h5                       # 4. memory and time
+pyproteus run settings.toml --ground-truth ground_truth.h5 --out my_run --workers 2    # 5. RF
+pyproteus status my_run                               # frames finished
+```
+
+The last line `run` prints is the RF file, `my_run/rf.h5`. With a PROTEUS vessel geometry instead of `--flow`:
+`pyproteus streamlines settings.toml --geometries-path ~/geometries` (fetch them with
+`python -m tools.fetch_geometries --vtu`; the folder name is `Geometry.Folder`).
 
 ## Settings files
 
 TOML is the file you edit: one table per settings group (`[Transducer]`, `[Geometry.Domain]`, ...), MATLAB field names as keys, numbers are doubles, `true`/`false` logicals, `inf`/`nan` allowed. A matrix is a list of rows (`[[1.0, 2.0]]` is 1×2, `[[1.0], [2.0]]` is 2×1); a flat `[1, 2, 3]` is read as a row. An absent field is a field that does not exist (MATLAB `isfield`). Derived values (simulation domain, sampling rate, grid size, delays) are filled in by `run`, `estimate` and `settings validate`; leave them out. JSON (`.json`, `format = "pyproteus-settings"`) holds the same content for programs and converts to and from TOML without loss (the field order inside a table is leaves first, then sub-tables, in TOML).
+
+### Layout
+
+`settings new` writes every group with short comments (about 750 lines, mostly the transducer impulse
+responses). The groups, with the fields people edit most:
+
+| Group | Fields (MATLAB names) |
+|---|---|
+| `[Microbubble]` (`.Gas`, `.Distribution`, `.Shell`) | `Number` (bubbles per pulse), `Type`, size distribution (`MeanRadius`, `PDI`, `Radii`, `Probabilities`) |
+| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber` |
+| `[Geometry]` (`.Domain`, `.BoundingBox`) | `Folder`, `STLfile`, `STLunit`, `Rotation`, `startDepth`, `BoundingBox.Center/Diagonal` (the simulated box) |
+| `[Transducer]` | `Type` (e.g. `P4-1`), `Configuration`, `NumberOfElements`, `Pitch`, `ElementWidth/Height`, `CenterFrequency`, `BandwidthLow/High`, impulse responses |
+| `[Acquisition]` | `FrameRate` [Hz], `NumberOfFrames`, `PulsingScheme` (`Standard`, `Pulse inversion`, `Amplitude modulation`, ...), `TimeBetweenPulses`, `NumberOfPulses` |
+| `[Medium]` (`.Vessel`) | tissue and blood properties, `Inhomogeneity` |
+| `[Transmit]` | `Type`, `CenterFrequency`, `NumberOfCycles`, `AcousticPressure`, `Envelope` |
+
+```toml
+[SimulationParameters]
+CFL = 0.3
+PointsPerWavelength = 6.0
+HybridSimulation = true
+Solver = "3DC"            # "3D" k-Wave in Python (slow, tiny cases), "3DC" C++ binary on the CPU, "3DG" CUDA binary + CuPy
+DeviceNumber = 0.0        # GPU index of an in-process run; `run --devices` sets it per worker
+
+[Acquisition]
+FrameRate = 500.0
+NumberOfFrames = 10.0
+PulsingScheme = "Pulse inversion"
+```
+
+The solver decides where the simulation runs (`3DG` is the only GPU solver); `run --devices` needs it.
+
+### Commands
 
 | Command | What it does |
 |---|---|
@@ -27,9 +97,27 @@ In Python: `pyproteus.config.load_settings_toml`, `save_settings_toml`, `setting
 `pyproteus streamlines SETTINGS --out ground_truth.h5 [--seed N]` tracks `Microbubble.Number` bubbles through the flow for the frames and pulses of `Acquisition` and writes the ground truth (HDF5, D-38).
 
 - **PROTEUS geometry** (default): the folder `<geometries-path>/<Geometry.Folder>` (`vtu.mat`, `inlet.mat`, `GeometryProperties.mat`; fetch with `tools/fetch_geometries.py --vtu`). `--geometries-path` or `PYPROTEUS_GEOMETRIES_PATH`. `--integrator ode23|ode23_batch|cell_crossing|rk4_cfl` (default `cell_crossing`).
+- **Example** (PROTEUS renal tree, 300 bubbles, reproducible): `pyproteus streamlines settings.toml --geometries-path ~/geometries --seed 7 --out ground_truth.h5`. The command prints a progress line per frame and the file it wrote. The ground truth holds the bubble positions and radii per frame and pulse, the flow parameters and the random seed; `pyproteus run` reads it.
 - **General flow**: `--flow FILE` (VTU, XDMF, Gmsh, OpenFOAM, SimVascular folder; repeat for a time series, needs `pip install pyproteus[flow]`). The mesh is placed like the vessel STL (`Geometry.STLunit`, `Rotation`, `BoundingBox.Center`, `Center`); `--length-scale` overrides the unit. `--velocity`, `--pressure` name the fields; `--inlets/--outlets/--walls` give boundary tags; `--periodic/--period`; `--warmup SECONDS`.
 
 ## `estimate`
+
+```
+$ pyproteus estimate settings.toml --ground-truth ground_truth.h5 --workers 2
+grid (42, 16, 18) + PML = (72, 48, 50) (172,800 points), dt = 3.85e-08 s, k-Wave steps 428
+3 frame(s) × 1 pulse(s), 12 bubbles, hybrid simulation, solver device cpu
+
+memory (per worker)                           where         size
+  k-Wave grid fields                          cpu        37.8 MB
+  ...
+  total host RAM                              cpu       374.8 MB
+  × 2 workers: 749.6 MB RAM
+this machine: 48.0 GB RAM → up to 131 worker(s) by memory
+k-Wave 25.4 ms/step → 10.9 s; bubble stage 2.8 s; total 13.7 s on 1 worker (6.8 s on 2 if it scales)
+```
+
+Use it before a long run to pick `--workers` (each worker holds one copy of the memory table) and to see
+the run time. `--no-time` skips the calibration run.
 
 `pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time]`.
 
@@ -45,6 +133,69 @@ Runs `pyproteus.jobs.run` and writes one run folder (D-40): `settings.toml` (res
 
 `pyproteus status RUN_DIR` lists the finished frames; `pyproteus merge RUN_DIR` merges the part files into `rf.h5`.
 
+### Run folder
+
+```
+my_run/
+  settings.toml       resolved copy of the settings (derived fields filled in)
+  ground_truth.h5     the ground truth of this run
+  run.json            seed, options, fingerprints of settings and ground truth, package versions
+  run.log             one line per step and finished frame (time-stamped, with the process id)
+  timing.json         shared-stage, per-frame and total seconds of every run of this folder
+  rf_01-06.h5 ...     one part file per worker (frames 1..6; numbers zero-padded); merged into rf.h5 and deleted unless --keep-parts
+  rf.h5               the RF, one group per frame (read with pyproteus.io.frames.open_rf or any HDF5 tool)
+  cache/              shared stage (medium.h5, context.pkl) and worker reports; safe to delete between runs
+```
+
+Reconstruction (DAS) and the readers take `rf.h5`, a list of part files or the run folder.
+
+### Resume
+
+Stop a run with Ctrl-C or lose it to a crash, then repeat **the same command**: frames already in the folder
+are skipped and the cached shared stage (grid, medium, the k-Wave transmit runs) is reused.
+
+```
+$ pyproteus status my_run
+my_run: 4/12 frame(s) finished
+to do: frames 5..12 (8); `pyproteus run` resumes
+$ pyproteus run settings.toml --ground-truth ground_truth.h5 --out my_run
+resume: 4 frame(s) already written, 8 to compute
+```
+
+Settings, seed or ground truth that differ from the stored run are refused (`error: ... pass resume=False`):
+use a new `--out`, or `--no-resume` to recompute everything in the same folder. A part file left unreadable by
+a killed process is moved to `*.corrupt` and its frames are recomputed.
+
+### Workers and devices
+
+- `--workers N` splits the frames over N processes (contiguous ranges, one part file each). The shared
+  stage runs once; each worker gets `cores // N` threads (k-Wave `-t`, OpenMP, BLAS). The RF is the same
+  for any N. Use `estimate --workers N` to check N copies fit in the RAM. With `--workers 1` the frames run in
+  the command's own process.
+- `--devices 0,1` runs one worker per listed GPU (`CUDA_VISIBLE_DEVICES`, the worker sees one device); the
+  settings must have `Solver = "3DG"` (k-Wave CUDA binary, CuPy propagation). Without `--devices` a `3DG` run uses
+  the settings' `DeviceNumber`. `--devices` with another solver is an error.
+- Receive distances: the GPU rounds nothing (exact), the CPU rounds to the time grid like PROTEUS (D-31);
+  `--exact-receive` makes the CPU exact too (use it to compare CPU and GPU), `--gridded-receive` the GPU gridded.
+
 ## `import-matlab`
 
 `pyproteus import-matlab SETTINGS.mat [--ground-truth MATLAB_FOLDER] --out DIR [--force]` converts MATLAB PROTEUS files: the settings `.mat` becomes `DIR/settings.toml`, a folder with `FlowSimulationParameters.mat` and `Frame_<m>.mat` becomes `DIR/ground_truth.h5` (the bubble number must be constant). Existing files are not overwritten without `--force`. This is the only place `.mat` files are read by the CLI.
+
+Example:
+
+```bash
+pyproteus import-matlab ~/proteus/settings.mat --ground-truth ~/proteus/Output/flow --out converted
+pyproteus run converted/settings.toml --ground-truth converted/ground_truth.h5 --out converted_run
+```
+
+## Troubleshooting
+
+| Message | Cause and fix |
+|---|---|
+| `k-Wave binary not found` / `... does not start` / `Library not loaded` | see Install; point `PYPROTEUS_KWAVE_BINARY` at the wrapper (file on macOS, folder `tools/m3/bin` on Linux) |
+| `--devices needs the GPU solver` | set `SimulationParameters.Solver = "3DG"` |
+| `needs CuPy and a CUDA GPU` | `pip install cupy-cuda12x`; check with `python -c "import cupy; cupy.cuda.runtime.getDeviceCount()"` |
+| `the seed differ(s) from the run ...` | the folder holds another run; new `--out` or `--no-resume` |
+| `geometry folder not found` | `--geometries-path` / `PYPROTEUS_GEOMETRIES_PATH` |
+| anything else | `PYPROTEUS_DEBUG=1 pyproteus ...` prints the traceback; `my_run/run.log` shows how far it got |

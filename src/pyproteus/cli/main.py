@@ -258,6 +258,14 @@ def run(
     keep_parts: Annotated[
         bool, typer.Option("--keep-parts", help="Keep the per-process rf_<a>-<b>.h5 after merging.")
     ] = False,
+    gridded_receive: Annotated[
+        bool | None,
+        typer.Option(
+            "--gridded-receive/--exact-receive",
+            help="Round the receive distances to the time grid (default: on the CPU, off on "
+            "the GPU, D-31). --exact-receive on the CPU gives the GPU's result.",
+        ),
+    ] = None,
     geometries_path: _GEOMETRIES = None,
 ) -> None:
     """Simulate the RF data (or the pressure field) of a settings file into a run folder.
@@ -275,6 +283,11 @@ def run(
     dev = _devices(devices)
     if dev is not None and any(d < 0 for d in dev):
         raise CliError("--devices must be non-negative GPU indices")
+    if dev is not None and str(s.SimulationParameters.Solver) != "3DG":
+        raise CliError(
+            '--devices needs the GPU solver: set SimulationParameters.Solver = "3DG" '
+            f"(the settings have {str(s.SimulationParameters.Solver)!r}, which runs on the CPU)"
+        )
     if mode == "rf":
         gt = ground_truth if ground_truth is not None else run_dir / "ground_truth.h5"
         if not gt.exists():
@@ -294,6 +307,7 @@ def run(
         resume=not no_resume,
         seed=seed,
         keep_parts=keep_parts,
+        gridded_receive=gridded_receive,
         geometries_path=geometries_path,
         verbose=True,
     )
