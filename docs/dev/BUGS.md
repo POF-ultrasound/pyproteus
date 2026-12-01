@@ -504,6 +504,9 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `tests/unit/test_homogeneous.py::test_run_simulation_homogeneous_struct_api` (`problem(2)`, `Nt = 150`).
 - What: the 150-sample window held only the onset of an arrival 1e8 × larger than the in-window maximum; float32 rounding of the spectra is relative to the whole (cropped) field, so `max|Δ| / max|p_window|` was 8.6e-6 while the error relative to the field's peak is 1.2e-7. The test now uses `Nt = 400` (arrivals in the window). The MATLAB oracle single cases (`test_homogeneous.py`, `test_rf.py`, `test_main_rf.py`) pass at their 1e-5 class with float32 kernels. Not a kernel issue; the single class (1e-6) is relative to the field's peak, as for MATLAB single.
 
+## B-292 — `test_calibrate_time_tiny` flaked on a shared CI runner (fixed in the test)
+- Two k-Wave calibrations of the tiny grid gave 34.6 s vs 6.8 s on GitHub ubuntu py3.11 (PR 60; locally 9.6–12 s); the test now checks positive/finite and a 10× factor under `CI`, 3× locally.
+
 ## B-270 — multi-process runs: per-worker state that can change bits (by design, documented)
 - Where: `pyproteus.jobs.run` with `workers > 1` or `devices`.
 - What: (1) each CPU worker runs the k-Wave binary with `-t threads_per_worker` (default cpu_count // workers) while a single-process `main_RF` uses the binary default; this can change the full path's per-bubble runs at the float32 level (within the k-Wave class). With the in-process k-Wave backend, jobs + merge are bit-equal to `main_RF` (`tests/unit/test_jobs.py`); on the binary they agree within the binary's own run-to-run noise (B-271, `test_jobs_equal_main_rf`). (2) The CPU fallback of `compute_RF_data` after a GPU out-of-memory error sticks for the rest of a process: per worker instead of per run.
