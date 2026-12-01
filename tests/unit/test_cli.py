@@ -229,8 +229,19 @@ def test_run_fallback_end_to_end(tiny, tmp_path: Path, monkeypatch) -> None:
     frames = list(RFFile(rf))
     assert [f.frame for f in frames] == [1, 2]
     assert all(np.isfinite(f.rf[0]).all() and np.abs(f.rf[0]).max() > 0 for f in frames)
+    before = [f.rf[0].copy() for f in RFFile(rf)]
     again = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir)
-    assert "already in the RF file" in again.output or str(rf) in again.output
+    assert str(rf) in again.output
+    assert [f.frame for f in RFFile(rf)] == [1, 2]
+    for a, f in zip(before, RFFile(rf), strict=True):
+        np.testing.assert_array_equal(a, f.rf[0])  # finished frames are kept, not recomputed
+    # other settings in the same run folder are refused
+    other = load_settings_toml(tiny.toml)
+    other.Transmit.AcousticPressure = 1e5
+    f2 = tiny.root / "other.toml"
+    save_settings_toml(other, f2)
+    res = invoke("run", f2, "--ground-truth", tiny.h5, "--out", run_dir, ok=False)
+    assert res.exit_code == 1 and "differs" in res.output
 
 
 # ---------------------------------------------------------------- streamlines

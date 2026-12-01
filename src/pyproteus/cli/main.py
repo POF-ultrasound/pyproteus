@@ -7,6 +7,7 @@ from __future__ import annotations
 import functools
 import math
 import os
+import sys
 import time
 import traceback
 from collections.abc import Callable
@@ -41,7 +42,10 @@ _GEOMETRIES = Annotated[
     ),
 ]
 
-_EXPECTED = (ValueError, KeyError, OSError, ImportError, RuntimeError, NotImplementedError)
+_EXPECTED = (
+    ValueError, KeyError, OSError, ImportError, RuntimeError, NotImplementedError, TypeError,
+    AttributeError,
+)  # fmt: skip
 
 
 class CliError(Exception):
@@ -272,7 +276,16 @@ def run(
         if not gt.exists():
             raise CliError(f"ground truth not found: {gt}")
     run_dir.mkdir(parents=True, exist_ok=True)
-    save_settings_toml(s, run_dir / "settings.toml")
+    saved = run_dir / "settings.toml"
+    if saved.is_file() and not no_resume:
+        from pyproteus.config import settings_to_toml
+
+        if saved.read_text(encoding="utf-8") != settings_to_toml(s):
+            raise CliError(
+                f"{saved} differs from these settings: the run folder holds results of another "
+                "configuration. Use a new --out folder, or --no-resume to recompute everything."
+            )
+    save_settings_toml(s, saved)
     info(f"run folder: {run_dir}")
     t0 = time.perf_counter()
     result = _execute(s, run_dir, gt, mode.replace("-", "_"), workers, dev, resume=not no_resume)
@@ -291,10 +304,15 @@ def _execute(
     resume: bool,
 ) -> Any:
     """``pyproteus.jobs.run`` (m5-jobs), with a single-process fallback until it exists."""
-    try:
-        from pyproteus import jobs
-    except ImportError:
-        jobs = None
+    import importlib.util
+
+    jobs = sys.modules.get("pyproteus.jobs")
+    if (
+        jobs is None
+        and "pyproteus.jobs" not in sys.modules
+        and importlib.util.find_spec("pyproteus.jobs") is not None
+    ):
+        from pyproteus import jobs  # a broken installed module must fail loudly
     if jobs is not None and hasattr(jobs, "run"):
         return jobs.run(
             settings,
@@ -306,14 +324,17 @@ def _execute(
             resume=resume,
         )
     # Fallback: the single-process entry points (same results, no job model).
-    if workers != 1 or devices:
-        info("note: pyproteus.jobs is not available yet: running in one process")
+    info("note: pyproteus.jobs is not available yet: running in one process")
+    if workers != 1 or (devices and len(devices) > 1):
+        info("note: --workers/--devices beyond the first device are ignored")
     from pyproteus.acoustic import main_pressure_field, main_RF
 
     dev = None if not devices else devices[0]
     if mode == "rf":
         continue_ = bool(resume and (run_dir / "rf.h5").is_file())
-        return main_RF(settings, ground_truth, run_dir, continue_=continue_, device_number=dev)
+        return main_RF(
+            settings, ground_truth, run_dir, continue_=continue_, device_number=dev, verbose=False
+        )
     maps = main_pressure_field(settings, run_dir, device_number=dev)
     return run_dir / "pressure_maps.h5" if maps is not None else run_dir
 
@@ -496,7 +517,8 @@ def estimate(
         )
         typer.echo(
             f"k-Wave {t.kwave_seconds_per_step * 1e3:.1f} ms/step → {_hms(t.kwave_seconds)}"
-            f"; bubble stage {_hms(t.bubble_seconds)}; total {_hms(t.total_seconds)} on 1 worker{scaled}"
+            f"; bubble stage {_hms(t.bubble_seconds)}; "
+            f"{'total' if q['hybrid'] else 'LOWER BOUND (first runs only)'} {_hms(t.total_seconds)} on 1 worker{scaled}"
         )
         for n in t.notes:
             typer.echo(f"note: {n}")
@@ -549,13 +571,13 @@ def import_matlab(
     if ground_truth is not None:
         _check_overwrite(h5_path, force)
     s = load_settings_mat(settings)
-    out.mkdir(parents=True, exist_ok=True)
+    gt = import_ground_truth_folder(ground_truth) if ground_truth is not None else None
+    out.mkdir(parents=True, exist_ok=True)  # nothing is written before everything is read
     save_settings_toml(
         s, toml_path, default_comments(), header=f"# imported from {settings.name}\n"
     )
     info(f"wrote {toml_path}")
-    if ground_truth is not None:
-        gt = import_ground_truth_folder(ground_truth)
+    if gt is not None:
         write_ground_truth(h5_path, gt)
         info(
             f"wrote {h5_path} ({gt.n_bubbles} bubbles × {gt.n_frames} frames × {gt.n_pulses} pulses)"

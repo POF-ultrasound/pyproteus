@@ -40,21 +40,20 @@ def import_ground_truth_folder(folder: str | PathLike[str]) -> GroundTruth:
     n_pulses = int(_num(fsp["NBPulses"]))
     frame_rate = _num(fsp["FrameRate"])
     dt_pulse = _num(fsp["TimeBtwPulse"])
-    pos, vel, rad, stream = [], [], [], []
-    for p in range(n_pulses):
-        pp, vv, rr, ss = [], [], [], []
-        for m in range(1, n_frames + 1):
-            path = folder / frame_file_name(m, n_frames)
-            if not path.is_file():
-                raise FileNotFoundError(f"missing ground-truth frame {path.name} in {folder}")
-            pulse = load_frame(folder, m, n_frames)[f"Pulse{p + 1}"]
+    pos, vel, rad, stream = ([[] for _ in range(n_pulses)] for _ in range(4))
+    for m in range(1, n_frames + 1):  # each frame file is read once
+        path = folder / frame_file_name(m, n_frames)
+        if not path.is_file():
+            raise FileNotFoundError(f"missing ground-truth frame {path.name} in {folder}")
+        frame = load_frame(folder, m, n_frames)
+        for p in range(n_pulses):
+            pulse = frame[f"Pulse{p + 1}"]
             pts = np.asarray(pulse["Points"], dtype=np.float64).reshape(-1, 3)
             n = pts.shape[0]
-            pp.append(pts)
-            vv.append(np.asarray(pulse["Velocity"], dtype=np.float64).reshape(n, 3))
-            rr.append(np.asarray(pulse["Radius"], dtype=np.float64).reshape(n))
-            ss.append(np.asarray(pulse["StreamNumber"]).reshape(n))
-        pos.append(pp), vel.append(vv), rad.append(rr), stream.append(ss)
+            pos[p].append(pts)
+            vel[p].append(np.asarray(pulse["Velocity"], dtype=np.float64).reshape(n, 3))
+            rad[p].append(np.asarray(pulse["Radius"], dtype=np.float64).reshape(n))
+            stream[p].append(np.asarray(pulse["StreamNumber"]).reshape(n))
     sizes = {a.shape[0] for pulses in pos for a in pulses}
     if len(sizes) != 1:
         raise ValueError(f"the bubble number differs between frames/pulses: {sorted(sizes)}")
