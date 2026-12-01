@@ -473,3 +473,14 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Symptom: a fresh process running `from pyproteus.config import default_settings; default_settings()` raised `ImportError: cannot import name 'define_medium' from partially initialized module` (`reset_medium` → `pyproteus.medium` → `define_medium` → `pyproteus.acoustic` → `acoustic.main` → `pyproteus.medium`). Only worked after `import pyproteus.acoustic`.
 - Fix: `medium/define.py` imports `acoustic._struct` inside `define_medium`. Covered by `test_default_settings_in_fresh_process` (subprocess).
 
+## B-270 — multi-process runs: per-worker state that can change bits (by design, documented)
+- Where: `pyproteus.jobs.run` with `workers > 1` or `devices`.
+- What: (1) each CPU worker runs the k-Wave binary with `-t threads_per_worker` (default cpu_count // workers) while a single-process `main_RF` uses the binary default; this can change the full path's per-bubble runs at the float32 level (within the k-Wave class). With the in-process k-Wave backend, jobs + merge are bit-equal to `main_RF` (`tests/unit/test_jobs.py`); on the binary they agree within the binary's own run-to-run noise (B-271, `test_jobs_equal_main_rf`). (2) The CPU fallback of `compute_RF_data` after a GPU out-of-memory error sticks for the rest of a process: per worker instead of per run.
+- Status: by design; no fix planned.
+
+## B-271 — the k-Wave binary is not repeatable run to run (open, informative)
+- Where: `kspaceFirstOrder-OMP` (D-10) on the full path (per-bubble self-sense runs), seen on the small oracle case (8 el., 12 bubbles, AM).
+- Symptom: two identical `main_RF(..., num_threads=n)` runs on the same machine give RF differing by up to 3.5e-7 × max (n = 2) and 2.9e-7 × max (n = 1); float32 data (`DATA_CAST = 'single'`).
+- Cause (likely, not confirmed): FFTW plans chosen by timing (`FFTW_MEASURE`), so the transform algorithm and its rounding can change between runs. Not related to the job model.
+- Effect: far inside the k-Wave class (1e-5) and D-24. Bit-equality tests use the in-process backend; binary-backed comparisons use the k-Wave class.
+

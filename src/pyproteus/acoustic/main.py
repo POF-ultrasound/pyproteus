@@ -74,7 +74,16 @@ from .transducer_integration import (
     get_transducer_integration_points,
 )
 
-__all__ = ["Prepared", "PressureMaps", "main_RF", "main_pressure_field", "prepare_simulation"]
+__all__ = [
+    "Prepared",
+    "PressureMaps",
+    "RFRun",
+    "main_RF",
+    "main_pressure_field",
+    "prepare_rf_run",
+    "prepare_simulation",
+    "simulate_frame",
+]
 
 
 def _nt(t_end: float, dt: float) -> int:
@@ -178,81 +187,68 @@ def _with_seq_pulse(transmit: Any, pulse: str) -> Any:
     return out
 
 
-def main_RF(
-    settingsfile: str | PathLike[str] | Settings,
-    groundtruthfolder: str | PathLike[str],
-    savefolder: str | PathLike[str],
+@dataclass
+class RFRun:
+    """Shared state of an RF run: everything ``main_RF.m`` computes before its frame loop.
+
+    Built once by :func:`prepare_rf_run` (grid, medium, transducer, sensor at the
+    bubbles of ``frames``, one k-Wave transmit run per pulse) and used by
+    :func:`simulate_frame` for each frame of ``frames``. Picklable (NumPy arrays),
+    so :mod:`pyproteus.jobs` caches it in the run folder and hands it to worker
+    processes. ``run_param`` is updated by :func:`simulate_frame` (``max_dist``,
+    and the CPU fallback of ``compute_RF_data`` after a GPU out-of-memory error).
+    """
+
+    setup: RunSetup
+    prep: Prepared
+    frames: list[int]
+    sensor: Sensor
+    kgrid: KGrid
+    sources: list[Any]
+    first: list[dict[str, Any]]
+    transmit: Any
+    mask_idx: np.ndarray
+    run_param: dict[str, Any]
+    hybrid: bool
+    self_sense: SelfSenseMode = "impulse_response"
+    step_control: str = "independent"
+    gridded_receive: bool | None = None
+    self_sense_jobs: int = 1
+    binary_env: Any = None
+    num_threads: int | None = None
+
+    @property
+    def n_frames(self) -> int:
+        return int(_struct.scalar(self.setup.settings.Acquisition.NumberOfFrames))
+
+
+def prepare_rf_run(
+    setup: RunSetup,
+    frames: list[int],
     *,
-    continue_: bool | None = None,
-    start_frame: int | None = None,
-    end_frame: int | None = None,
-    device_number: int | None = None,
     rng: MatlabRNG | None = None,
+    use_medium_cache: bool = False,
     self_sense: SelfSenseMode = "impulse_response",
     step_control: str = "independent",
     gridded_receive: bool | None = None,
-    binary_path: str | PathLike[str] | None = None,
-    data_path: str | PathLike[str] | None = None,
-    geometries_path: str | PathLike[str] | None = None,
     binary_env: Any = None,
     num_threads: int | None = None,
     self_sense_jobs: int = 1,
     pml_rounding: str = "ceil",
     verbose: bool = True,
-) -> Path:
-    """Port of ``main_RF.m``: simulate the RF data of frames ``StartFrame..EndFrame``.
+) -> RFRun:
+    """``main_RF.m`` up to its frame loop, for the frames ``frames``.
 
-    ``continue_``, ``start_frame``, ``end_frame``, ``device_number`` are
-    MATLAB's ``varargin{1..4}`` (:func:`~pyproteus.acoustic.setup.input_handling`).
-    Returns the RF file (``<savefolder>/rf.h5``, :class:`pyproteus.io.RFFile`
-    reads it); each frame holds ``rf`` (``N_seq × N_el × Nt``), ``dt`` and the
-    bubbles of each pulse (``points``, ``radii``, ``velocities``, ``nodes``
-    and ``idx``, the latter two 0-based).
-
-    Per frame and pulse: bubbles → sensor at the bubbles → first-run pressure
-    at the bubbles → :func:`~pyproteus.acoustic.simulators.hybrid_simulator`
-    (``SimulationParameters.HybridSimulation``) or
-    :func:`~pyproteus.acoustic.simulators.full_simulator` →
-    :func:`~pyproteus.acoustic.compute_RF_data`.
-
-    ``gridded_receive``: see :func:`~pyproteus.acoustic.simulators.hybrid_simulator`
-    (default: gridded on the CPU, exact on the GPU, D-31).
+    :func:`prepare_simulation`, the sensor at the bubbles of every pulse of
+    ``frames`` (plus the transducer in the hybrid simulation) and the first
+    k-Wave run of each pulse of the sequence.
     """
-    setup = setup_run(
-        settingsfile,
-        groundtruthfolder,
-        savefolder,
-        continue_=continue_,
-        start_frame=start_frame,
-        end_frame=end_frame,
-        device_number=device_number,
-        binary_path=binary_path,
-        data_path=data_path,
-        geometries_path=geometries_path,
-    )
     s = setup.settings
-    acq = s.Acquisition
-    gt = setup.paths.ground_truth
-    n_frames = int(_struct.scalar(acq.NumberOfFrames))
     say = print if verbose else (lambda *a, **k: None)
-    say(f"RF data will be saved in: {setup.paths.rf_file}")
-
-    writer = RFWriter(
-        setup.paths.rf_file,
-        settings=s,
-        sequence=setup.sequence,
-        num_frames=n_frames,
-        flow_simulation_parameters=setup.flow_simulation_parameters,
-        mode=setup.rf_writer_mode,
-    )
-    frames = frames_to_simulate(setup, writer.completed_frames())
-    if not frames:
-        say("All frames are already in the RF file.")
-        return setup.paths.rf_file
-
-    continue_run = bool(_struct.get(acq, "Continue", False))
+    gt = setup.paths.ground_truth
+    n_frames = int(_struct.scalar(s.Acquisition.NumberOfFrames))
     prep = prepare_simulation(
-        setup, rng=rng, use_medium_cache=continue_run, pml_rounding=pml_rounding
+        setup, rng=rng, use_medium_cache=use_medium_cache, pml_rounding=pml_rounding
     )
     grid, medium, run_param = prep.grid, prep.medium, prep.run_param
     hybrid = bool(_struct.get(s.SimulationParameters, "HybridSimulation"))
@@ -292,64 +288,190 @@ def main_RF(
         sources.append(src)
         first.append(run_simulation(run_param, kgrid, medium, src, sensor, **kw))
     transmit = _with_seq_pulse(prep.transmit, sequence[-1])  # MATLAB keeps the last SeqPulse
-    mask_idx = _find(sensor.mask)
+    return RFRun(
+        setup=setup,
+        prep=prep,
+        frames=list(frames),
+        sensor=sensor,
+        kgrid=kgrid,
+        sources=sources,
+        first=first,
+        transmit=transmit,
+        mask_idx=_find(sensor.mask),
+        run_param=run_param,
+        hybrid=hybrid,
+        self_sense=self_sense,
+        step_control=step_control,
+        gridded_receive=gridded_receive,
+        self_sense_jobs=self_sense_jobs,
+        binary_env=binary_env,
+        num_threads=num_threads,
+    )
 
+
+def simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict[str, np.ndarray]]]:
+    """RF (one ``N_el × Nt`` array per pulse) and bubbles of ``frame`` (one ``main_RF`` loop pass).
+
+    ``frame`` must be one of ``run.frames`` (the first k-Wave run recorded the
+    pressure at their bubbles only).
+    """
+    if frame not in run.frames:
+        raise ValueError(f"frame {frame} was not prepared (frames {run.frames})")
+    s, prep, grid = run.setup.settings, run.prep, run.prep.grid
+    gt = run.setup.paths.ground_truth
+    n_frames = run.n_frames
+    kw = {"binary_env": run.binary_env, "num_threads": run.num_threads}
+    tree = read_frame_tree(gt, frame, n_frames)
+    rf, mbs = [], []
+    for k in range(len(run.setup.sequence)):
+        mb = load_microbubbles(gt, frame, k + 1, s.Geometry, n_frames, frame_tree=tree)
+        sensor_frame, w_frame, mb, max_dist = define_sensor_MB(grid, mb)
+        run.run_param["max_dist"] = max_dist
+        mask_idx_frame = _find(sensor_frame.mask)
+        data_mb, data_trans = extract_sensor_data(
+            run.first[k],
+            run.mask_idx,
+            prep.mask_idx_trans,
+            mask_idx_frame,
+            run.run_param,
+            run.kgrid,
+        )
+        p_mb = data_mb["p"]
+        sensed_p = np.asarray(w_frame @ p_mb.astype(np.float64)).astype(p_mb.dtype)
+        if run.hybrid:
+            sd = hybrid_simulator(
+                prep.mask_idx_trans,
+                sensed_p,
+                mb,
+                grid,
+                prep.medium,
+                run.run_param,
+                s.Medium,
+                s.Microbubble,
+                run.transmit,
+                step_control=run.step_control,
+                gridded_receive=run.gridded_receive,
+            )
+            sensor_data = {"p": data_trans["p"] + to_numpy(sd["p"])}  # CuPy on GPU
+        else:
+            sensor_data = full_simulator(
+                run.sources[k],
+                prep.sensor_transducer,
+                sensor_frame,
+                w_frame,
+                mask_idx_frame,
+                sensed_p,
+                mb,
+                run.kgrid,
+                grid,
+                prep.medium,
+                run.run_param,
+                s.Medium,
+                s.Microbubble,
+                run.transmit,
+                self_sense=run.self_sense,
+                step_control=run.step_control,
+                self_sense_jobs=run.self_sense_jobs,
+                **kw,
+            )
+        rf_k, run.run_param = compute_RF_data(
+            prep.transducer, sensor_data, prep.sensor_weights, grid, run.run_param
+        )
+        rf.append(rf_k)
+        mbs.append(mb)
+    return rf, mbs
+
+
+def main_RF(
+    settingsfile: str | PathLike[str] | Settings,
+    groundtruthfolder: str | PathLike[str],
+    savefolder: str | PathLike[str],
+    *,
+    continue_: bool | None = None,
+    start_frame: int | None = None,
+    end_frame: int | None = None,
+    device_number: int | None = None,
+    rng: MatlabRNG | None = None,
+    self_sense: SelfSenseMode = "impulse_response",
+    step_control: str = "independent",
+    gridded_receive: bool | None = None,
+    binary_path: str | PathLike[str] | None = None,
+    data_path: str | PathLike[str] | None = None,
+    geometries_path: str | PathLike[str] | None = None,
+    binary_env: Any = None,
+    num_threads: int | None = None,
+    self_sense_jobs: int = 1,
+    pml_rounding: str = "ceil",
+    verbose: bool = True,
+) -> Path:
+    """Port of ``main_RF.m``: simulate the RF data of frames ``StartFrame..EndFrame``.
+
+    ``continue_``, ``start_frame``, ``end_frame``, ``device_number`` are
+    MATLAB's ``varargin{1..4}`` (:func:`~pyproteus.acoustic.setup.input_handling`).
+    Returns the RF file (``<savefolder>/rf.h5``, :class:`pyproteus.io.RFFile`
+    reads it); each frame holds ``rf`` (``N_seq × N_el × Nt``), ``dt`` and the
+    bubbles of each pulse (``points``, ``radii``, ``velocities``, ``nodes``
+    and ``idx``, the latter two 0-based).
+
+    Per frame and pulse: bubbles → sensor at the bubbles → first-run pressure
+    at the bubbles → :func:`~pyproteus.acoustic.simulators.hybrid_simulator`
+    (``SimulationParameters.HybridSimulation``) or
+    :func:`~pyproteus.acoustic.simulators.full_simulator` →
+    :func:`~pyproteus.acoustic.compute_RF_data` (:func:`prepare_rf_run`, then
+    :func:`simulate_frame` per frame). Several processes:
+    :func:`pyproteus.jobs.run`.
+
+    ``gridded_receive``: see :func:`~pyproteus.acoustic.simulators.hybrid_simulator`
+    (default: gridded on the CPU, exact on the GPU, D-31).
+    """
+    setup = setup_run(
+        settingsfile,
+        groundtruthfolder,
+        savefolder,
+        continue_=continue_,
+        start_frame=start_frame,
+        end_frame=end_frame,
+        device_number=device_number,
+        binary_path=binary_path,
+        data_path=data_path,
+        geometries_path=geometries_path,
+    )
+    s = setup.settings
+    n_frames = int(_struct.scalar(s.Acquisition.NumberOfFrames))
+    say = print if verbose else (lambda *a, **k: None)
+    say(f"RF data will be saved in: {setup.paths.rf_file}")
+
+    writer = RFWriter(
+        setup.paths.rf_file,
+        settings=s,
+        sequence=setup.sequence,
+        num_frames=n_frames,
+        flow_simulation_parameters=setup.flow_simulation_parameters,
+        mode=setup.rf_writer_mode,
+    )
+    frames = frames_to_simulate(setup, writer.completed_frames())
+    if not frames:
+        say("All frames are already in the RF file.")
+        return setup.paths.rf_file
+
+    run = prepare_rf_run(
+        setup,
+        frames,
+        rng=rng,
+        use_medium_cache=bool(_struct.get(s.Acquisition, "Continue", False)),
+        self_sense=self_sense,
+        step_control=step_control,
+        gridded_receive=gridded_receive,
+        binary_env=binary_env,
+        num_threads=num_threads,
+        self_sense_jobs=self_sense_jobs,
+        pml_rounding=pml_rounding,
+        verbose=verbose,
+    )
     for frame in frames:
         say(f"frame {frame}")
-        tree = read_frame_tree(gt, frame, n_frames)
-        rf, mbs = [], []
-        for k in range(len(sequence)):
-            mb = load_microbubbles(gt, frame, k + 1, geometry, n_frames, frame_tree=tree)
-            sensor_frame, w_frame, mb, max_dist = define_sensor_MB(grid, mb)
-            run_param["max_dist"] = max_dist
-            mask_idx_frame = _find(sensor_frame.mask)
-            data_mb, data_trans = extract_sensor_data(
-                first[k], mask_idx, prep.mask_idx_trans, mask_idx_frame, run_param, kgrid
-            )
-            p_mb = data_mb["p"]
-            sensed_p = np.asarray(w_frame @ p_mb.astype(np.float64)).astype(p_mb.dtype)
-            if hybrid:
-                sd = hybrid_simulator(
-                    prep.mask_idx_trans,
-                    sensed_p,
-                    mb,
-                    grid,
-                    medium,
-                    run_param,
-                    s.Medium,
-                    s.Microbubble,
-                    transmit,
-                    step_control=step_control,
-                    gridded_receive=gridded_receive,
-                )
-                sensor_data = {"p": data_trans["p"] + to_numpy(sd["p"])}  # CuPy on GPU
-            else:
-                sensor_data = full_simulator(
-                    sources[k],
-                    prep.sensor_transducer,
-                    sensor_frame,
-                    w_frame,
-                    mask_idx_frame,
-                    sensed_p,
-                    mb,
-                    kgrid,
-                    grid,
-                    medium,
-                    run_param,
-                    s.Medium,
-                    s.Microbubble,
-                    transmit,
-                    self_sense=self_sense,
-                    step_control=step_control,
-                    self_sense_jobs=self_sense_jobs,
-                    **kw,
-                )
-            rf_k, run_param = compute_RF_data(
-                prep.transducer, sensor_data, prep.sensor_weights, grid, run_param
-            )
-            rf.append(rf_k)
-            mbs.append(mb)
-        writer.write_frame(frame, rf, grid.dt, mbs, replace=setup.replace_frames)
+        rf, mbs = simulate_frame(run, frame)
+        writer.write_frame(frame, rf, run.prep.grid.dt, mbs, replace=setup.replace_frames)
     return setup.paths.rf_file
 
 

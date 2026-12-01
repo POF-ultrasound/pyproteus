@@ -39,7 +39,8 @@ Read this file instead of the full docs (`CLAUDE.md`, always loaded, has the bin
 - k-wave-python: all our upstream issues/fixes merged for 0.6.3 (unreleased). Stay on 0.6.2 until it is on PyPI, then re-pin and drop workarounds B-10/B-12/B-13/B-60/B-62 (`docs/dev/upstream/k-wave-python-issues.md`).
 - M4 wave 2: general-flow engine (W2-G): `flow.load_flow` (any mesh flow, placement, boundary roles) → `flow.generate_trajectories` → `GroundTruth` (rk4_cfl, wall slide, outlet re-entry, pressure per bubble in `extra["pressure"]`); B-240..B-246.
 - M4 done (wave 3, 2026-12-01): geometry → streamlines → `main_RF` matches MATLAB on a small renal-tree case (`tests/oracle/test_pipeline.py`, `tools/m4/pipeline_case.py`; ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4, B-261); `config.update_derived_settings` (B-260); notebook `examples/end_to_end.ipynb`.
-- Next: M5 (execution, CLI, hardware).
-- Package map: `numerics/`, `config/`, `data/`, `io/`, `transducer/`, `transmit/`, `medium/`, `microbubble/`, `acoustic/` (grid, integration, homogeneous, rf, mass_source, sensor, source, setup, simulation, full, simulators, main), `geometry/`, `reconstruction/` (DAS), `backends/kwave.py`.
+- M5 piece A (job model, run folder, local executor, list/folder readers): `pyproteus.jobs` (`plan`, `run`, `merge`), `acoustic.main.prepare_rf_run`/`simulate_frame`; B-270.
+- Next: M5 (CLI, hardware).
+- Package map: `numerics/`, `config/`, `data/`, `io/`, `transducer/`, `transmit/`, `medium/`, `microbubble/`, `acoustic/` (grid, integration, homogeneous, rf, mass_source, sensor, source, setup, simulation, full, simulators, main), `geometry/`, `reconstruction/` (DAS), `jobs/` (run folder, executor), `backends/kwave.py`.
 - Pipeline case (renal tree, `generate_streamlines` → `main_RF`): `tools/m4/pipeline_case.py`, run by hand with `tools/m4/run_pipeline.py`.
 - Oracle `main_RF` cases: `tests/oracle/main_rf_case.py` (MATLAB settings + ground truth, `PROTEUS_LOCAL_PATHS` into a temp folder); `tools/m3/run_case.py` runs one case against a shared MATLAB session.

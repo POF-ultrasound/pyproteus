@@ -8,6 +8,7 @@ Ports of ``initialize_das_parameters.m`` and ``DAS_reconstruction_general.m``
 from __future__ import annotations
 
 import warnings
+from collections.abc import Sequence
 from os import PathLike
 from typing import Any
 
@@ -131,7 +132,7 @@ def initialize_das_parameters(
 
 
 def das_reconstruction_general(
-    folder: str | PathLike[str],
+    folder: str | PathLike[str] | Sequence[str | PathLike[str]],
     filename_parameters: str | PathLike[str] | Settings | None = None,
     *,
     interpolation: str = "nearest",
