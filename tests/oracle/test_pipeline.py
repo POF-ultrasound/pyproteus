@@ -93,7 +93,7 @@ def test_ground_truth(run: dict) -> None:
     gt, mat = run["gt"], run["mat"]
     assert gt.stream_numbers.max() >= 1
     e = pc.ground_truth_errors(gt, mat)
-    assert e["err"].max() < 1e-9, e["err"]  # voxels
+    assert e["err"].max() < 1e-9, e["err"]  # voxels (cell = pc.CELL)
     assert e["same_stream"].all()
     assert e["radii_equal"]
     np.testing.assert_allclose(gt.velocities, mat[1], rtol=1e-9, atol=1e-12)
@@ -115,6 +115,14 @@ def test_rf(run: dict) -> None:
     tot = float(total_errors(ref, py).max())
     bub = float(bubble_errors(ref, py, run["t_py"], run["t_ref"]).max())
     print(f"pipeline RF: total {tot:.2e}, bubble part {bub:.2e}")
+    sig = max(
+        np.abs(np.asarray(q.rf[k], float) - run["t_py"][k]).max()
+        / np.abs(np.asarray(q.rf[k], float)).max()
+        for q in py
+        for k in range(CASE.n_seq)
+    )
+    print(f"bubble part / total RF: {sig:.2e}")
+    assert sig > 1e-5  # the bubble echoes are a real part of the signal
     assert tot <= RF_REL
     assert bub <= RF_REL
 

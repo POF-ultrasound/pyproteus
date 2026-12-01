@@ -7,6 +7,16 @@ import numpy as np
 from pyproteus.config import default_settings, update_derived_settings
 
 
+def test_default_settings_in_fresh_process() -> None:
+    """B-262: the first call in a process must not hit the medium/acoustic import cycle."""
+    import subprocess
+    import sys
+
+    code = "from pyproteus.config import default_settings; default_settings('renal_tree')"
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-500:]
+
+
 def test_defaults_become_runnable() -> None:
     s = default_settings("renal_tree")
     out = update_derived_settings(s)

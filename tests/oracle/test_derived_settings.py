@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import numpy as np
 import pytest
 
@@ -19,7 +17,7 @@ CASES = [
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_update_derived_settings(matlab_engine, oracle, tmp_path, case) -> None:
-    matlab_settings(matlab_engine, oracle.path, replace(case))
+    matlab_settings(matlab_engine, oracle.path, case)
     f = tmp_path / "S.mat"
     matlab_engine.eval(f"save('{f}', '-struct', 'S');", nargout=0)
     ref = config.load_settings_mat(f)
@@ -47,5 +45,4 @@ def test_update_derived_settings(matlab_engine, oracle, tmp_path, case) -> None:
     np.testing.assert_array_equal(out.Transmit.Apodization, ref.Transmit.Apodization)
     # derived settings are idempotent
     again = update_derived_settings(out)
-    assert again.model_dump() is not None
     assert again.SimulationParameters.SamplingRate == out.SimulationParameters.SamplingRate

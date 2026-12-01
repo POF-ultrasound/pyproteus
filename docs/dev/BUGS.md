@@ -467,9 +467,9 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Fix: `pyproteus.config.update_derived_settings(settings)` (`compute_simulation_domain`, `update_simulation_parameters`, grid size, delays); `tests/oracle/test_derived_settings.py` compares with MATLAB (domain, vertices, centre, sampling rate, grid size, delays).
 
 ## B-261 — pipeline bubble-part error close to the class limit (open, informative)
-- Where: `tests/oracle/test_pipeline.py`. Pulse inversion, 9–10 bubbles, `step_control="shared"`: bubble part (RF − transmit-only RF) differs by 4.2e-4 … 8.8e-4 of its maximum (class 1e-3, D-24); the tiny/small M3 cases gave 1e-4–3e-4. Total RF error 2.6e-7. The test gates at 1e-3; a different box or seed may exceed it (D-22 bubble class is 1e-3·max + 3e-5 per radius, the sum of nine echoes with the pulse-inversion difference concentrates it).
+- Where: `tests/oracle/test_pipeline.py`. Pulse inversion, 9–10 bubbles, `step_control="shared"`: bubble part (RF − transmit-only RF) differs by 4.2e-4 … 8.8e-4 of its maximum (class 1e-3, D-24); the tiny/small M3 cases gave 1e-4–3e-4. Total RF error 2.6e-7. The test gates at 1e-3; a different box or seed may exceed it (hypothesis: the pulse-inversion difference of ~10 echoes concentrates the D-22 per-bubble class).
 
 ## B-262 — `default_settings()` fails when `pyproteus.medium` is imported first (fixed)
 - Symptom: a fresh process running `from pyproteus.config import default_settings; default_settings()` raised `ImportError: cannot import name 'define_medium' from partially initialized module` (`reset_medium` → `pyproteus.medium` → `define_medium` → `pyproteus.acoustic` → `acoustic.main` → `pyproteus.medium`). Only worked after `import pyproteus.acoustic`.
-- Fix: `medium/define.py` imports `acoustic._struct` inside `define_medium`. Covered by `tests/unit/test_derived_settings.py` (first call in a process).
+- Fix: `medium/define.py` imports `acoustic._struct` inside `define_medium`. Covered by `test_default_settings_in_fresh_process` (subprocess).
 
