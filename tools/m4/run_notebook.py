@@ -10,7 +10,9 @@ import matplotlib
 
 matplotlib.use("Agg")
 ns: dict = {}
-for cell in json.load(open(sys.argv[1]))["cells"]:
+with open(sys.argv[1]) as f:
+    cells = json.load(f)["cells"]
+for cell in cells:
     if cell["cell_type"] == "code":
         exec(compile("".join(cell["source"]), "<cell>", "exec"), ns)
 print("ok")
