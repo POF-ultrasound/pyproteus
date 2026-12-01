@@ -249,6 +249,8 @@ def estimate_memory(
     gpu_rf = str(rp.get("DATA_CAST_RF", "single")).startswith("gpuArray")
     gpu_prop = cast.startswith("gpuArray")
     rf_bytes_el = 4 if "single" in str(rp.get("DATA_CAST_RF", "single")) else 8
+    # propagation and RF kernels compute in the data precision: complex64 for single classes
+    prop_bytes_el = 4 if "single" in cast else 8
 
     core = int(np.prod(grid.shape))
     full = int(np.prod(grid.full_size))
@@ -341,15 +343,16 @@ def estimate_memory(
             "cpu",
             f"{nb_pulse} bubbles × {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz (measured per sample)",
         )
-        chunk = 3 * 16 * min(_MAX_ARRAY_ELEMENTS // 4, nb_pulse * nb_pulse * 64)
+        cplx = 2 * prop_bytes_el
+        chunk = 3 * cplx * min(_MAX_ARRAY_ELEMENTS // 4, nb_pulse * nb_pulse * 64)
         add(
             "propagation temporaries",
             chunk,
             "gpu" if gpu_prop else "cpu",
-            f"bounded by MaxArrayElements = {_MAX_ARRAY_ELEMENTS:,}",
+            f"bounded by MaxArrayElements = {_MAX_ARRAY_ELEMENTS:,}, complex{8 * cplx} ({cast})",
         )
         if gpu_prop:
-            add("bubble pressure on device", 3 * 4 * nb_pulse * nt2, "gpu")
+            add("bubble pressure on device", 3 * prop_bytes_el * nb_pulse * nt2, "gpu")
     else:
         add(
             "full-simulation sensor weights",
@@ -358,7 +361,12 @@ def estimate_memory(
             "w_frame, per frame",
         )
     if gpu_rf:
-        add("RF kernel", 4 * 16 * n_el * (nt3 + nt2), "gpu", "FFT of the integration points")
+        add(
+            "RF kernel",
+            4 * 2 * rf_bytes_el * n_el * (nt3 + nt2),
+            "gpu",
+            f"FFT of the integration points, complex{16 * rf_bytes_el}",
+        )
 
     q = {
         "core_grid": grid.shape,

@@ -12,8 +12,11 @@ integration points of a 96-element linear array → ``compute_RF_data`` with
 sparse sensor weights.
 
 Classes (D-13, D-18): double precision ≤ 1e-9 × max|x| (float class; cuFFT and
-pocketfft differ at ~1e-15), single precision ≤ 1e-6 × max|x| (D-18 single class;
-the kernels work in float64, so single results differ by float32 rounding only).
+pocketfft differ at ~1e-15), single precision ≤ 1e-6 × max|x| (D-18 single class).
+The single classes compute in float32/complex64 on both devices (M5 piece C), so
+CPU vs GPU single compares two float32 kernels (cuFFT vs pocketfft, CUDA vs libm
+cos/sin); ``test_cupy_single_matches_double`` also checks the GPU float32 kernel
+against the CPU float64 one at the single class.
 
 Run ``pytest tests/gpu -s`` to also print CPU/GPU timings (not asserted).
 """
@@ -148,6 +151,19 @@ def test_cupy_matches_numpy(problem, cast: str, gridded: bool) -> None:
     )
     assert e_p <= REL[cast]
     assert e_rf <= REL[cast]
+
+
+@pytest.mark.parametrize("gridded", [True, False], ids=["gridded", "exact"])
+def test_cupy_single_matches_double(problem, gridded: bool) -> None:
+    """GPU complex64 kernel vs CPU float64 kernel: within the single class."""
+    p64, rf64, _, _ = run_chain("double", False, gridded, problem)
+    p32, rf32, _, _ = run_chain("single", True, gridded, problem)
+    assert p32.dtype == np.float32 and rf32.dtype == np.float32
+    e_p, e_rf = _max_rel(_gather(p32), p64), _max_rel(rf32, rf64)
+    mode = "gridded" if gridded else "exact"
+    print(f"\n[GPU single vs CPU double, {mode}] p {e_p:.2e}, RF {e_rf:.2e}")
+    assert e_p <= REL["single"]
+    assert e_rf <= REL["single"]
 
 
 def test_cupy_large_output_accumulated_on_host(problem) -> None:
