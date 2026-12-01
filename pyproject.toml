@@ -27,6 +27,7 @@ dependencies = [
     "h5py>=3.9",
     "pydantic>=2.5",
     "pooch>=1.8",
+    "typer>=0.12",
     # Pinned exactly: the k-Wave adapter depends on its row order and source scaling.
     "k-wave-python==0.6.2",
 ]
@@ -47,6 +48,9 @@ dev = [
     "ruff==0.17.6",
     "pre-commit>=3.5",
 ]
+
+[project.scripts]
+pyproteus = "pyproteus.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/POF-ultrasound/pyproteus"

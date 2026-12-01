@@ -1,0 +1,623 @@
+"""Resource estimate of a run (D-40): exact memory from the settings, time from a calibration run.
+
+**Memory** (:func:`estimate_memory`) is computed from the quantities the run itself derives from
+the settings: the k-Wave grid (``define_grid``), the transducer integration points and sensor
+(``define_sensor_transducer``), the travel times (number of time steps), the sensor voxels of
+one bubble (``define_sensor_MB`` on a probe bubble) and, when a ground truth is given, the exact
+union of bubble sensor voxels over all frames. Every array that lives for the whole run or for one
+frame gets one line (:class:`MemoryItem`), on the CPU (host RAM), the GPU or the disk (temporary
+k-Wave files). The k-Wave binary's own working set is ``KWAVE_BYTES_PER_POINT`` per grid point
+including PML (single precision) plus a fixed 20 MB, measured on the binary
+(``tools/m5/measure_kwave_memory.py``, agrees within 5 % from 0.6 to 5.8 M points).
+
+**Time** (:func:`calibrate_time`) runs the real grid for a few time steps on this machine:
+k-Wave is timed at two step counts (the slope removes setup and I/O), and the bubble stage
+(``hybrid_simulator``) at a few synthetic bubble counts, then both are extrapolated to the real
+number of time steps, pulses, frames and bubbles. PROTEUS's fitted time model is not ported.
+"""
+
+# ruff: noqa: E501
+
+from __future__ import annotations
+
+import math
+import os
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+from pyproteus.config import Settings, update_derived_settings
+
+__all__ = [
+    "BUBBLE_STAGE_BYTES_PER_SAMPLE",
+    "KWAVE_BASE_BYTES",
+    "KWAVE_BYTES_PER_POINT",
+    "PYTHON_BASE_BYTES",
+    "Estimate",
+    "MemoryItem",
+    "TimeEstimate",
+    "calibrate_time",
+    "estimate",
+    "estimate_memory",
+    "format_bytes",
+    "kwave_bytes",
+    "needs_derived",
+    "resolve_settings",
+]
+
+#: Bytes per grid point (core + PML) of the k-Wave C++ binary, single precision, nonlinear and
+#: absorbing medium: real 3-D work arrays, FFT temporaries and medium arrays. Measured with
+#: ``tools/m5/measure_kwave_memory.py`` (peak RSS 84 / 186 / 362 / 616 MB at 0.59 / 1.56 / 3.24 /
+#: 5.83 M points: 108 B/point + a 20 MB baseline fits within 5 %).
+KWAVE_BYTES_PER_POINT = 108
+KWAVE_BASE_BYTES = 20 * 2**20
+#: Resident size of a worker's Python at its peak on the tiny case, bubble stage excluded:
+#: interpreter, NumPy/SciPy/h5py/k-Wave (≈ 135 MB after import) and what the first frame loads and
+#: allocates (≈ 170 MB more). Measured: 312 MB self peak with 20 bubbles on the 72×48×50 grid.
+PYTHON_BASE_BYTES = 300 * 2**20
+#: Bytes per bubble and mass-source sample of the bubble stage (ODE solver, interpolation and
+#: filter temporaries of ``compute_bubble_mass_source``): measured 1.4 MB per bubble at 3500
+#: samples (self peak 312 → 391 MB from 20 to 60 bubbles).
+BUBBLE_STAGE_BYTES_PER_SAMPLE = 400
+#: Bytes per grid point of the temporary k-Wave HDF5 input (c0, rho0, BonA, alpha_coeff: float32,
+#: plus the absorbing/nonlinear coefficient fields).
+KWAVE_FILE_BYTES_PER_POINT = 16
+_MAX_ARRAY_ELEMENTS = 2**26
+
+
+def kwave_bytes(grid_points: int) -> int:
+    """Peak resident memory of the k-Wave C++ binary for a grid of ``grid_points`` (PML included)."""
+    return int(KWAVE_BYTES_PER_POINT * grid_points + KWAVE_BASE_BYTES)
+
+
+def format_bytes(n: float) -> str:
+    """``1.5 GB`` style size (powers of 1024)."""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    raise AssertionError  # pragma: no cover
+
+
+@dataclass(frozen=True)
+class MemoryItem:
+    """One allocation: where it lives (``"cpu"``, ``"gpu"``, ``"disk"``), how big, and what."""
+
+    name: str
+    nbytes: int
+    where: str
+    note: str = ""
+
+
+@dataclass
+class TimeEstimate:
+    """Time from the calibration run (seconds)."""
+
+    kwave_seconds_per_step: float
+    kwave_seconds: float
+    bubble_seconds_per_pulse: float
+    bubble_seconds: float
+    total_seconds: float
+    calibration_seconds: float
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Estimate:
+    """Memory (per worker) and optionally time of one run."""
+
+    quantities: dict[str, Any]
+    items: list[MemoryItem]
+    time: TimeEstimate | None = None
+
+    def total(self, where: str) -> int:
+        return sum(i.nbytes for i in self.items if i.where == where)
+
+    @property
+    def cpu_bytes(self) -> int:
+        """Host RAM per worker."""
+        return self.total("cpu")
+
+    @property
+    def gpu_bytes(self) -> int:
+        """Device memory per worker (0 on a CPU run)."""
+        return self.total("gpu")
+
+    @property
+    def disk_bytes(self) -> int:
+        """Temporary k-Wave files per worker (the RF output is listed under ``cpu`` as well)."""
+        return self.total("disk")
+
+    def max_workers(self, ram_bytes: float | None = None, gpu_bytes: float | None = None) -> int:
+        """Largest worker count whose per-worker RAM (and GPU) fits (at least 0)."""
+        n = math.inf
+        if ram_bytes is not None and self.cpu_bytes:
+            n = min(n, ram_bytes // self.cpu_bytes)
+        if gpu_bytes is not None and self.gpu_bytes:
+            n = min(n, gpu_bytes // self.gpu_bytes)
+        return int(n) if n != math.inf else 0
+
+
+# ---------------------------------------------------------------------- settings
+
+
+def needs_derived(settings: Settings) -> bool:
+    """True if the derived fields (domain, sampling rate, grid size, delays) are still missing."""
+    d = settings.Geometry.Domain if settings.Geometry is not None else None
+    sp = settings.SimulationParameters
+    return not (
+        d is not None
+        and d.Xmin is not None
+        and d.Vertices is not None
+        and sp is not None
+        and sp.GridSize is not None
+        and settings.Transmit is not None
+        and settings.Transmit.Delays is not None
+    )
+
+
+def resolve_settings(settings: Settings) -> Settings:
+    """Settings with the derived fields filled in (unchanged when they are present)."""
+    return update_derived_settings(settings) if needs_derived(settings) else settings
+
+
+# ------------------------------------------------------------------------ memory
+
+
+def _setup(settings: Settings, device_number: int | None = None) -> Any:
+    from pyproteus.acoustic.setup import setup_run
+
+    return setup_run(
+        settings,
+        "",
+        "",
+        device_number=device_number,
+        resolve_binary=False,
+        check_ground_truth=False,
+    )
+
+
+def _nt(t_end: float, dt: float) -> int:
+    return int(np.floor(t_end / dt)) + 1
+
+
+def _probe_bubble(grid: Any, geometry: Any) -> Any:
+    from pyproteus.acoustic.sensor import define_sensor_MB
+
+    # off the grid nodes (a bubble on a node would sense a single voxel)
+    c = np.array(
+        [
+            [
+                grid.x[grid.Nx // 2] + 0.37 * grid.dx,
+                grid.y[grid.Ny // 2] + 0.41 * grid.dy,
+                grid.z[grid.Nz // 2] + 0.23 * grid.dz,
+            ]
+        ]
+    )
+    mb = {"points": c, "radii": np.array([1e-6]), "velocities": np.zeros((1, 3))}
+    return define_sensor_MB(grid, mb)
+
+
+def estimate_memory(
+    settings: Settings,
+    *,
+    ground_truth: str | os.PathLike[str] | None = None,
+    n_bubbles: int | None = None,
+    pml_rounding: str = "ceil",
+) -> Estimate:
+    """Memory per worker for a run of ``settings`` (see the module docstring).
+
+    ``ground_truth`` (HDF5 file or MATLAB folder) gives the exact bubble count and sensor voxels;
+    otherwise ``n_bubbles`` (default ``Microbubble.Number``) bubbles are assumed to occupy
+    distinct voxels, an upper bound.
+    """
+    from pyproteus.acoustic import _struct
+    from pyproteus.acoustic.grid import define_grid
+    from pyproteus.acoustic.sensor import define_sensor_transducer
+    from pyproteus.acoustic.transducer_integration import (
+        compute_travel_times,
+        get_transducer_integration_delays,
+        get_transducer_integration_points,
+    )
+
+    settings = resolve_settings(settings)
+    setup = _setup(settings)
+    s = setup.settings
+    grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
+    T = get_transducer_integration_points(s.Transducer, grid)
+    T = get_transducer_integration_delays(T, s.Medium)
+    rp = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)
+    sensor_t, weights = define_sensor_transducer(T, grid)
+    probe, w_probe, _, _ = _probe_bubble(grid, s.Geometry)
+    vox_per_bubble = int(np.count_nonzero(probe.mask))
+    nnz_per_bubble = int(w_probe.nnz)
+
+    dt = float(grid.dt)
+    hybrid = bool(_struct.get(s.SimulationParameters, "HybridSimulation"))
+    seq = len(setup.sequence)
+    acq = s.Acquisition
+    n_frames_run = len(setup.frames())
+    n_frames = int(_struct.scalar(acq.NumberOfFrames))
+    nt1, nt2, nt3 = (_nt(t, dt) for t in rp["tr"])
+    nt_kwave = nt3 if hybrid else nt1
+    cast = str(rp.get("DATA_CAST", "single"))
+    gpu_kwave = setup.config.device == "gpu"
+    gpu_rf = str(rp.get("DATA_CAST_RF", "single")).startswith("gpuArray")
+    gpu_prop = cast.startswith("gpuArray")
+    rf_bytes_el = 4 if "single" in str(rp.get("DATA_CAST_RF", "single")) else 8
+
+    core = int(np.prod(grid.shape))
+    full = int(np.prod(grid.full_size))
+    n_el = int(_struct.scalar(s.Transducer.NumberOfElements))
+    n_int = int(
+        np.shape(
+            T.integration_points
+            if hasattr(T, "integration_points")
+            else _struct.get(T, "integration_points")
+        )[1]
+    )
+    n_points = n_el * n_int
+    n_vox_trans = int(np.count_nonzero(sensor_t.mask))
+
+    # bubbles
+    if ground_truth is not None:
+        nb_pulse, n_vox_bubbles = _ground_truth_counts(setup, grid, ground_truth)
+        basis = "ground truth"
+    else:
+        nb_pulse = int(n_bubbles if n_bubbles is not None else _struct.scalar(s.Microbubble.Number))
+        n_vox_bubbles = min(core, vox_per_bubble * nb_pulse * n_frames_run * seq)
+        basis = f"{nb_pulse} bubbles, distinct voxels (upper bound)"
+    n_sensor = min(core, n_vox_trans + n_vox_bubbles) if hybrid else n_vox_bubbles
+    n_sensor = max(n_sensor, 1)
+
+    items: list[MemoryItem] = []
+
+    def add(name: str, nbytes: float, where: str, note: str = "") -> None:
+        items.append(MemoryItem(name, math.ceil(nbytes), where, note))
+
+    kw_where = "gpu" if gpu_kwave else "cpu"
+    add(
+        "k-Wave grid fields",
+        kwave_bytes(full),
+        kw_where,
+        f"{full:,} points incl. PML × {KWAVE_BYTES_PER_POINT} B (single precision) + 20 MB",
+    )
+    add(
+        "Python worker baseline",
+        PYTHON_BASE_BYTES,
+        "cpu",
+        "interpreter, libraries and first-frame allocations (measured)",
+    )
+    if gpu_kwave:
+        add("k-Wave host buffers", 24 * full, "cpu", "input read and output staging")
+    add(
+        "k-Wave input/output files",
+        KWAVE_FILE_BYTES_PER_POINT * full + 4 * n_sensor * nt_kwave,
+        "disk",
+        "temporary HDF5 in the data path",
+    )
+    # medium arrays in the Python process (float64 in define_medium: c, rho, BonA, alpha)
+    add("medium arrays", 4 * 8 * core, "cpu", f"{core:,} core points × 4 float64 fields")
+    add(
+        "sensor masks",
+        3 * core + 8 * n_sensor,
+        "cpu",
+        "transducer, bubble and union masks + indices",
+    )
+    add(
+        "transducer sensor weights",
+        weights.data.nbytes + weights.indices.nbytes + weights.indptr.nbytes,
+        "cpu",
+        f"CSR {weights.shape[0]} × {weights.shape[1]}",
+    )
+    add(
+        "first-run sensor data",
+        seq * 4 * n_sensor * nt_kwave,
+        "cpu",
+        f"{seq} pulse(s) × {n_sensor:,} sensor voxels × {nt_kwave:,} steps float32 ({basis})",
+    )
+    add(
+        "transducer pressure (sensor_weights @ p)",
+        2 * 8 * n_points * nt_kwave,
+        "cpu",
+        f"{n_points} integration points × {nt_kwave:,} steps float64",
+    )
+    add(
+        "RF of one frame",
+        seq * n_el * rf_bytes_el * int(1.5 * nt3),
+        "cpu",
+        f"{seq} pulse(s) × {n_el} elements",
+    )
+    if hybrid:
+        fs_mb = float(_struct.scalar(s.Microbubble.SamplingRate))
+        m_mb = math.floor((nt2 - 1) * dt * fs_mb) + 1
+        add(
+            "bubble stage (ODE, filters)",
+            BUBBLE_STAGE_BYTES_PER_SAMPLE * nb_pulse * m_mb,
+            "cpu",
+            f"{nb_pulse} bubbles × {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz (measured per sample)",
+        )
+        chunk = 3 * 16 * min(_MAX_ARRAY_ELEMENTS // 4, nb_pulse * nb_pulse * 64)
+        add(
+            "propagation temporaries",
+            chunk,
+            "gpu" if gpu_prop else "cpu",
+            f"bounded by MaxArrayElements = {_MAX_ARRAY_ELEMENTS:,}",
+        )
+        if gpu_prop:
+            add("bubble pressure on device", 3 * 4 * nb_pulse * nt2, "gpu")
+    else:
+        add(
+            "full-simulation sensor weights",
+            12 * nnz_per_bubble * nb_pulse,
+            "cpu",
+            "w_frame, per frame",
+        )
+    if gpu_rf:
+        add("RF kernel", 4 * 16 * n_el * (nt3 + nt2), "gpu", "FFT of the integration points")
+
+    q = {
+        "core_grid": grid.shape,
+        "full_grid": tuple(grid.full_size),
+        "grid_points_full": full,
+        "dt": dt,
+        "steps_first_run": nt1,
+        "steps_bubble_stage": nt2,
+        "steps_receive": nt3,
+        "steps_kwave": nt_kwave,
+        "pulses_per_frame": seq,
+        "frames": n_frames_run,
+        "frames_total": n_frames,
+        "bubbles_per_pulse": nb_pulse,
+        "sensor_voxels": n_sensor,
+        "hybrid": hybrid,
+        "device": setup.config.device,
+        "data_cast": cast,
+        "basis": basis,
+    }
+    return Estimate(q, items)
+
+
+def _ground_truth_counts(setup: Any, grid: Any, ground_truth: Any) -> tuple[int, int]:
+    """Bubbles per pulse and exact number of bubble sensor voxels over the whole run."""
+    from pyproteus.acoustic.sensor import define_sensor_MB_all
+    from pyproteus.acoustic.setup import check_ground_truth_data, load_microbubbles, read_frame_tree
+
+    s = setup.settings
+    n_frames = int(s.Acquisition.NumberOfFrames)
+    check_ground_truth_data(ground_truth, s.Acquisition, s.Microbubble)
+    seq = setup.sequence
+
+    def bubbles():
+        for frame in setup.frames():
+            tree = read_frame_tree(ground_truth, frame, n_frames)
+            for k in range(1, len(seq) + 1):
+                yield load_microbubbles(
+                    ground_truth, frame, k, s.Geometry, n_frames, frame_tree=tree
+                )
+
+    _, idx, max_mb = define_sensor_MB_all(grid, bubbles())
+    return int(max_mb), int(idx.size)
+
+
+# -------------------------------------------------------------------------- time
+
+
+def calibrate_time(
+    settings: Settings,
+    est: Estimate | None = None,
+    *,
+    steps: tuple[int, int] = (4, 12),
+    bubble_counts: tuple[int, ...] = (4, 8),
+    progress: Callable[[str], None] | None = None,
+    binary_path: str | os.PathLike[str] | None = None,
+    num_threads: int | None = None,
+) -> TimeEstimate:
+    """Time of the run from a short calibration on this machine (see the module docstring).
+
+    k-Wave: the real grid with homogeneous constants, a point source and one sensor voxel, run
+    for ``steps[0]`` and ``steps[1]`` time steps; the slope is the time per step. Bubble stage:
+    ``hybrid_simulator`` on synthetic bubbles (counts ``bubble_counts``) at the real step counts,
+    fitted as ``a + b·n`` and extrapolated to the real bubble number (the bubble-to-bubble
+    propagation is quadratic in the bubble count, so the figure is a lower bound for very large
+    bubble numbers; a note says so).
+    """
+    say = progress or (lambda msg: None)
+    est = est or estimate_memory(settings)
+    q = est.quantities
+    settings = resolve_settings(settings)
+    t0 = time.perf_counter()
+    notes: list[str] = []
+
+    per_step = _kwave_step_time(settings, q, steps, say, binary_path, num_threads)
+    kwave_runs = q[
+        "pulses_per_frame"
+    ]  # the first runs: once per run, one per pulse of the sequence
+    kwave_total = per_step * q["steps_kwave"] * kwave_runs
+    notes.append("k-Wave: once per pulse of the sequence (first run), not per frame")
+
+    per_pulse = 0.0
+    bubble_total = 0.0
+    if q["hybrid"]:
+        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say)
+        bubble_total = per_pulse * q["frames"] * q["pulses_per_frame"]
+        if q["bubbles_per_pulse"] > 4 * max(bubble_counts):
+            notes.append(
+                f"bubble stage extrapolated from {bubble_counts} to {q['bubbles_per_pulse']} bubbles "
+                "linearly: a lower bound (bubble-to-bubble propagation grows faster)"
+            )
+    else:
+        notes.append(
+            "full simulation: only the first k-Wave runs are timed; "
+            "per-frame full runs are not calibrated"
+        )
+    return TimeEstimate(
+        kwave_seconds_per_step=per_step,
+        kwave_seconds=kwave_total,
+        bubble_seconds_per_pulse=per_pulse,
+        bubble_seconds=bubble_total,
+        total_seconds=kwave_total + bubble_total,
+        calibration_seconds=time.perf_counter() - t0,
+        notes=notes,
+    )
+
+
+def _kwave_step_time(
+    settings: Settings,
+    q: dict[str, Any],
+    steps: tuple[int, int],
+    say: Callable[[str], None],
+    binary_path: Any,
+    num_threads: int | None,
+) -> float:
+    from pyproteus.acoustic.grid import define_grid
+    from pyproteus.acoustic.simulation import run_simulation
+    from pyproteus.backends.kwave import KGrid
+
+    setup = _setup(settings)
+    s = setup.settings
+    grid = define_grid(s.SimulationParameters, s.Geometry)
+    c0 = float(s.Medium.SpeedOfSound)
+    shape = grid.shape
+    medium = {
+        "sound_speed": np.full(shape, c0),
+        "density": np.full(shape, float(s.Medium.Density)),
+        "BonA": np.full(shape, float(s.Medium.BonA)),
+        "alpha_coeff": np.full(shape, float(s.Medium.AttenuationA)),
+        "alpha_power": float(s.Medium.AttenuationB),
+    }
+    rp = setup.config.run_param()
+    if binary_path is not None:
+        rp["BINARY_PATH"] = str(binary_path)
+    elif rp.get("BINARY_PATH") is None:
+        rp.pop("BINARY_PATH", None)
+    from pyproteus.backends.kwave import binary_path as _binary
+
+    if rp.get("backend") == "cpp" and "BINARY_PATH" not in rp:
+        rp["BINARY_PATH"] = str(_binary(rp.get("device", "cpu")))
+    rp["PML"] = grid.PML
+    rp["record_movie"] = False
+    mask = np.zeros(shape, dtype=bool)
+    mask[shape[0] // 2, shape[1] // 2, shape[2] // 2] = True
+    src = _PointSource(mask, steps[1])
+    sensor = {"mask": mask, "record": ("p",)}
+    times = []
+    with tempfile.TemporaryDirectory() as tmp:
+        rp["DATA_PATH"] = tmp
+        for n in steps:
+            say(f"k-Wave calibration: {n} steps on {grid.full_size} points")
+            src.nt = n
+            t0 = time.perf_counter()
+            run_simulation(
+                rp,
+                KGrid(shape, (grid.dx, grid.dy, grid.dz), grid.dt, n),
+                medium,
+                src.as_dict(),
+                sensor,
+                num_threads=num_threads,
+            )
+            times.append(time.perf_counter() - t0)
+    slope = (times[1] - times[0]) / (steps[1] - steps[0])
+    if slope <= 0:  # noise on a tiny grid: fall back to the average of the longer run
+        slope = times[1] / steps[1]
+    return float(slope)
+
+
+@dataclass
+class _PointSource:
+    mask: np.ndarray
+    nt: int
+
+    def as_dict(self) -> dict[str, Any]:
+        t = np.arange(self.nt) * 1.0
+        return {"p_mask": self.mask.astype(float), "p": np.sin(0.5 * t)[None, :]}
+
+
+def _bubble_stage_time(
+    settings: Settings, q: dict[str, Any], counts: tuple[int, ...], say: Callable[[str], None]
+) -> float:
+    """Seconds of the hybrid bubble stage for one pulse at the real bubble count."""
+    from pyproteus.acoustic import _struct
+    from pyproteus.acoustic.grid import define_grid
+    from pyproteus.acoustic.sensor import define_sensor_MB
+    from pyproteus.acoustic.simulators import hybrid_simulator
+    from pyproteus.acoustic.source import preprocess_transmit
+    from pyproteus.acoustic.transducer_integration import (
+        compute_travel_times,
+        get_transducer_integration_delays,
+        get_transducer_integration_points,
+    )
+    from pyproteus.backends.kwave import KGrid
+
+    setup = _setup(settings)
+    s = setup.settings
+    grid = define_grid(s.SimulationParameters, s.Geometry)
+    T = get_transducer_integration_delays(
+        get_transducer_integration_points(s.Transducer, grid), s.Medium
+    )
+    rp = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)
+    rp["PML"] = grid.PML
+    kgrid = KGrid(grid.shape, (grid.dx, grid.dy, grid.dz), grid.dt, q["steps_first_run"])
+    transmit = preprocess_transmit(s.Transmit, s.Medium, kgrid)
+    c0 = float(s.Medium.SpeedOfSound)
+    one = (1, 1, 1)  # the propagation averages the medium
+    medium = {
+        "sound_speed": np.full(one, c0),
+        "density": np.full(one, float(s.Medium.Density)),
+        "BonA": np.full(one, float(s.Medium.BonA)),
+        "alpha_coeff": np.full(one, float(s.Medium.AttenuationA)),
+        "alpha_power": float(s.Medium.AttenuationB),
+    }
+    rng = np.random.default_rng(0)
+    lo = np.array([grid.x[0], grid.y[0], grid.z[0]])
+    hi = np.array([grid.x[-1], grid.y[-1], grid.z[-1]])
+    nt1 = q["steps_first_run"]
+    mask_idx_trans = np.flatnonzero(_transducer_mask(T, grid).reshape(-1, order="F"))
+    t_axis = np.arange(nt1) * grid.dt
+    f0 = float(_struct.scalar(s.Transmit.CenterFrequency))
+    pulse = 2e5 * np.sin(2 * np.pi * f0 * t_axis) * np.exp(-(((t_axis - 3 / f0) * f0 / 1.5) ** 2))
+    pts: list[tuple[int, float]] = []
+    for n in counts:
+        points = lo + rng.random((n, 3)) * (hi - lo)
+        mb = {"points": points, "radii": np.full(n, 2e-6), "velocities": np.zeros((n, 3))}
+        _, _, mb, max_dist = define_sensor_MB(grid, mb)
+        rpn = dict(rp)
+        rpn["max_dist"] = max_dist
+        sensed = np.tile(pulse.astype(np.float32), (len(mb["points"]), 1))
+        say(f"bubble-stage calibration: {n} bubbles")
+        t0 = time.perf_counter()
+        hybrid_simulator(
+            mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
+        )
+        pts.append((n, time.perf_counter() - t0))
+    (n0, t_a), (n1, t_b) = pts[0], pts[-1]
+    b = max((t_b - t_a) / (n1 - n0), 0.0) if n1 != n0 else t_b / n1
+    a = max(t_b - b * n1, 0.0)
+    return a + b * q["bubbles_per_pulse"]
+
+
+def _transducer_mask(T: Any, grid: Any) -> np.ndarray:
+    from pyproteus.acoustic.sensor import define_sensor_transducer
+
+    sensor, _ = define_sensor_transducer(T, grid)
+    return np.asarray(sensor.mask, dtype=bool)
+
+
+def estimate(
+    settings: Settings,
+    *,
+    ground_truth: str | os.PathLike[str] | None = None,
+    n_bubbles: int | None = None,
+    calibrate: bool = True,
+    progress: Callable[[str], None] | None = None,
+    **kwargs: Any,
+) -> Estimate:
+    """Memory and (unless ``calibrate=False``) time of a run."""
+    est = estimate_memory(settings, ground_truth=ground_truth, n_bubbles=n_bubbles)
+    if calibrate:
+        est.time = calibrate_time(settings, est, progress=progress, **kwargs)
+    return est

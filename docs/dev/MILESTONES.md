@@ -185,9 +185,10 @@ Plan: pyproteus Roadmap §9. Hardware and execution
 - [ ] Thread limits per worker (`OMP_NUM_THREADS`, threadpoolctl); spawn-safe on macOS/Windows
 
 ### CLI
-- [ ] `pyproteus run`
-- [ ] `pyproteus estimate` (field + hybrid sensor memory, time)
-- [ ] `pyproteus import-matlab`
+- [x] `pyproteus run` (calls `pyproteus.jobs.run`; single-process fallback until m5/jobs lands)
+- [x] `pyproteus estimate` (field + hybrid sensor memory, time)
+- [x] `pyproteus import-matlab`
+- [x] `pyproteus streamlines`, `pyproteus settings new|show|validate`, TOML settings (`config.toml_io`), `docs/CLI.md`
 ### Hardware validation
 - [ ] macOS arm64 (CPU), locally
 - [ ] Windows (CPU, CUDA)

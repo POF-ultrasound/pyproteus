@@ -597,3 +597,15 @@ Python-first engine with no PROTEUS counterpart; the PROTEUS path stays `generat
 | outputs | `Frame_N.mat` | `GroundTruth` + `extra["pressure"]` (ambient pressure at each bubble), `extra["cfd_time"]`, `extra["wall_contacts"]` | D-38 |
 | settings derivation | MainGUI/`write_to_file` (domain, sampling rate, grid size, delays) | `config.update_derived_settings` in one call from `default_settings()` | B-260, D-15 |
 | full pipeline | `generate_streamlines` → `main_RF` | same stream: ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4 (`tests/oracle/test_pipeline.py`, B-261) | B-261 |
+
+## Command line, TOML settings, estimate (`pyproteus.cli`, `config.toml_io`, `estimate`; M5-B, D-40, D-15 additions)
+
+No MATLAB counterpart (PROTEUS is driven from MATLAB scripts and the GUI); nothing here changes results.
+
+| Where | PROTEUS | pyproteus | Why |
+|---|---|---|---|
+| settings files | `.mat` written by the GUI / `write_to_file` | TOML (edited), JSON (machines); `.mat` only through `import-matlab`; derived fields filled at run time | D-40, B-260 |
+| ground truth input | `Frame_<m>.mat` folder | `import-matlab` → `ground_truth.h5` | D-38 |
+| run | `main_RF(settings, folder, save)` scripts | `pyproteus run SETTINGS --ground-truth FILE --out RUN_DIR`, resumable run folder | D-40 |
+| time/memory planning | `time-estimation/` fitted model | `estimate`: memory from the settings (k-Wave line measured against the binary), time from a calibration run on the user's machine | D-40, B-281, B-282 |
+

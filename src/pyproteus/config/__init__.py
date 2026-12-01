@@ -31,6 +31,7 @@ from .readers import (
     load_frame,
     load_settings_mat,
 )
+from .toml_io import load_settings_toml, save_settings_toml, settings_from_toml, settings_to_toml
 
 __all__ = [
     "PENDING_FIELDS",
@@ -49,6 +50,7 @@ __all__ = [
     "load_frame",
     "load_settings_json",
     "load_settings_mat",
+    "load_settings_toml",
     "loadmat",
     "reset_acquisition",
     "reset_geometry",
@@ -58,8 +60,11 @@ __all__ = [
     "reset_transducer",
     "reset_transmit",
     "save_settings_json",
+    "save_settings_toml",
     "settings_from_json",
+    "settings_from_toml",
     "settings_to_json",
+    "settings_to_toml",
     "update_derived_settings",
     "whosmat",
 ]

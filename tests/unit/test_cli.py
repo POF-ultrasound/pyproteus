@@ -1,0 +1,303 @@
+"""``pyproteus`` command line (Typer ``CliRunner``)."""
+
+from __future__ import annotations
+
+import sys
+import types
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+import scipy.io
+
+pytest.importorskip("kwave")
+typer_testing = pytest.importorskip("typer.testing")
+
+from pyproteus.cli import app  # noqa: E402
+from pyproteus.config import (  # noqa: E402
+    load_settings_json,
+    load_settings_toml,
+    save_settings_toml,
+)
+from pyproteus.io import read_ground_truth  # noqa: E402
+from tests.unit.test_simulators import _write_ground_truth  # noqa: E402
+
+TINY = Path(__file__).parent / "data" / "main_rf_tiny.json"
+runner = typer_testing.CliRunner()
+
+
+def invoke(*args: object, ok: bool = True):
+    res = runner.invoke(app, [str(a) for a in args])
+    if ok:
+        assert res.exit_code == 0, res.output
+    return res
+
+
+@pytest.fixture(scope="module")
+def tiny(tmp_path_factory):
+    """Tiny settings (TOML), a MATLAB ground-truth folder and its HDF5 import."""
+    root = tmp_path_factory.mktemp("cli")
+    s = load_settings_json(TINY)
+    toml = root / "tiny.toml"
+    save_settings_toml(s, toml)
+    folder = root / "matlab_gt"
+    n_frames, n_mb = int(s.Acquisition.NumberOfFrames), int(s.Microbubble.Number)
+    _write_ground_truth(folder, s, n_frames, n_mb)
+    h5 = root / "imported" / "ground_truth.h5"
+    mat = root / "tiny.mat"
+    scipy.io.savemat(mat, s.to_tree())
+    invoke("import-matlab", mat, "--ground-truth", folder, "--out", h5.parent)
+    return types.SimpleNamespace(root=root, settings=s, toml=toml, folder=folder, h5=h5, mat=mat)
+
+
+# ------------------------------------------------------------------- basics
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        [],
+        ["run"],
+        ["streamlines"],
+        ["estimate"],
+        ["import-matlab"],
+        ["settings"],
+        ["settings", "new"],
+        ["settings", "show"],
+        ["settings", "validate"],
+    ],
+)
+def test_help_everywhere(cmd) -> None:
+    out = invoke(*cmd, "--help").output
+    assert "Usage: pyproteus" in out and "--help" in out
+
+
+def test_version() -> None:
+    assert invoke("--version").output.startswith("pyproteus ")
+
+
+def test_no_args_shows_help() -> None:
+    res = runner.invoke(app, [])
+    assert "Commands" in res.output
+
+
+# ------------------------------------------------------------------ settings
+
+
+def test_settings_new_show_validate(tmp_path: Path) -> None:
+    f = tmp_path / "s.toml"
+    invoke("settings", "new", f)
+    text = f.read_text()
+    assert "# Courant number" in text and "[Transducer]" in text
+    res = invoke("settings", "new", f, ok=False)  # no silent overwrite
+    assert res.exit_code == 1 and "--force" in res.output
+    invoke("settings", "new", f, "--force")
+
+    out = invoke("settings", "show", f, "--group", "Acquisition").output
+    assert "[Acquisition]" in out and "[Transducer]" not in out
+    assert '"Transducer"' in invoke("settings", "show", f, "--format", "json").output
+    derived = invoke("settings", "show", f, "--derived", "--group", "SimulationParameters").output
+    assert "GridSize" in derived
+    assert "GridSize" not in invoke("settings", "show", f, "--group", "SimulationParameters").output
+    assert "unknown group" in invoke("settings", "show", f, "--group", "Nope", ok=False).output
+
+    res = invoke("settings", "validate", f)
+    assert "OK" in res.output and "grid" in res.output
+
+
+def test_settings_errors(tmp_path: Path) -> None:
+    res = invoke("settings", "validate", tmp_path / "missing.toml", ok=False)
+    assert res.exit_code == 1 and "not found" in res.output
+    mat = tmp_path / "a.mat"
+    mat.write_bytes(b"")
+    res = invoke("settings", "show", mat, ok=False)
+    assert "import-matlab" in res.output
+    bad = tmp_path / "bad.toml"
+    bad.write_text("[Transducer\n")
+    res = invoke("settings", "validate", bad, ok=False)
+    assert res.exit_code == 1 and "invalid TOML" in res.output
+    partial = tmp_path / "partial.toml"
+    partial.write_text("[Transducer]\nType = 'P4-1'\n")
+    res = invoke("settings", "validate", partial, ok=False)
+    assert "missing settings groups" in res.output
+    other = tmp_path / "s.txt"
+    other.write_text("x")
+    assert "unknown settings format" in invoke("settings", "show", other, ok=False).output
+
+
+# -------------------------------------------------------------- import-matlab
+
+
+def test_import_matlab(tiny, tmp_path: Path) -> None:
+    out = tiny.h5.parent
+    back = load_settings_toml(out / "settings.toml")
+    ref = tiny.settings
+    for g in ("Transducer", "Transmit", "Microbubble", "Geometry"):
+        a, b = getattr(ref, g).to_tree(), getattr(back, g).to_tree()
+        assert set(a) == set(b), g
+    assert float(back.Transmit.CenterFrequency) == float(ref.Transmit.CenterFrequency)
+    np.testing.assert_array_equal(back.Geometry.Domain.Vertices, ref.Geometry.Domain.Vertices)
+    assert back.Transmit.LateralFocus == np.inf
+
+    gt = read_ground_truth(tiny.h5)
+    n_frames, n_mb = int(ref.Acquisition.NumberOfFrames), int(ref.Microbubble.Number)
+    assert gt.positions.shape == (1, n_frames, n_mb, 3)
+    assert gt.frame_rate == float(ref.Acquisition.FrameRate)
+    # same numbers as the Frame_<m>.mat files
+    for m in range(1, n_frames + 1):
+        mat = scipy.io.loadmat(
+            tiny.folder / f"Frame_{m}.mat", squeeze_me=False, struct_as_record=False
+        )["Frame"][0, 0]
+        pulse = mat.Pulse1[0, 0]
+        np.testing.assert_array_equal(gt.positions[0, m - 1], pulse.Points)
+        np.testing.assert_array_equal(gt.radii[0, m - 1], pulse.Radius.ravel())
+    np.testing.assert_allclose(gt.acquisition_times[0], np.arange(n_frames) / gt.frame_rate)
+    assert gt.size_distribution is not None
+
+    res = invoke("import-matlab", tiny.mat, "--out", out, ok=False)
+    assert res.exit_code == 1 and "exists" in res.output
+    invoke("import-matlab", tiny.mat, "--out", tmp_path / "again")
+    assert not (tmp_path / "again" / "ground_truth.h5").exists()
+
+
+def test_import_matlab_errors(tiny, tmp_path: Path) -> None:
+    res = invoke("import-matlab", tmp_path / "no.mat", "--out", tmp_path, ok=False)
+    assert "not found" in res.output
+    partial = tmp_path / "gt"
+    partial.mkdir()
+    for f in tiny.folder.glob("*.mat"):
+        if f.name != "Frame_2.mat":
+            (partial / f.name).write_bytes(f.read_bytes())
+    res = invoke(
+        "import-matlab", tiny.mat, "--ground-truth", partial, "--out", tmp_path / "o", ok=False
+    )
+    assert res.exit_code == 1 and "Frame_2.mat" in res.output
+
+
+# ----------------------------------------------------------------------- run
+
+
+def test_run_requires_ground_truth(tiny, tmp_path: Path) -> None:
+    res = invoke("run", tiny.toml, "--out", tmp_path / "r", ok=False)
+    assert res.exit_code == 1 and "no ground truth" in res.output
+    res = invoke(
+        "run", tiny.toml, "--ground-truth", tmp_path / "x.h5", "--out", tmp_path / "r", ok=False
+    )
+    assert "not found" in res.output
+    assert "--mode" in invoke("run", tiny.toml, "--mode", "x", ok=False).output
+
+
+def test_run_calls_jobs_contract(tiny, tmp_path: Path, monkeypatch) -> None:
+    calls = []
+
+    def fake_run(settings, run_dir, **kw):
+        calls.append((settings, run_dir, kw))
+        return Path(run_dir) / "rf.h5"
+
+    jobs = types.ModuleType("pyproteus.jobs")
+    jobs.run = fake_run
+    monkeypatch.setitem(sys.modules, "pyproteus.jobs", jobs)
+    run_dir = tmp_path / "r"
+    res = invoke(
+        "run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir, "--workers", "3",
+        "--devices", "0,1", "--no-resume", "--mode", "pressure-field",
+    )  # fmt: skip
+    ((settings, got_dir, kw),) = calls
+    assert got_dir == run_dir and kw == {
+        "ground_truth": tiny.h5, "mode": "pressure_field", "workers": 3, "devices": [0, 1],
+        "resume": False,
+    }  # fmt: skip
+    assert settings.SimulationParameters.GridSize is not None  # derived settings resolved
+    assert load_settings_toml(run_dir / "settings.toml").Transmit.Delays is not None
+    assert str(run_dir / "rf.h5") in res.output
+    assert "--devices" in invoke("run", tiny.toml, "--devices", "a", ok=False).output
+
+
+@pytest.mark.slow
+def test_run_fallback_end_to_end(tiny, tmp_path: Path, monkeypatch) -> None:
+    """Without ``pyproteus.jobs``: single-process ``main_RF`` into the run folder, resumable."""
+    from pyproteus.io.frames import RFFile
+
+    monkeypatch.setitem(sys.modules, "pyproteus.jobs", None)  # ImportError
+    run_dir = tmp_path / "run"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        res = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir)
+    rf = run_dir / "rf.h5"
+    assert rf.is_file() and (run_dir / "settings.toml").is_file() and str(rf) in res.output
+    frames = list(RFFile(rf))
+    assert [f.frame for f in frames] == [1, 2]
+    assert all(np.isfinite(f.rf[0]).all() and np.abs(f.rf[0]).max() > 0 for f in frames)
+    again = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir)
+    assert "already in the RF file" in again.output or str(rf) in again.output
+
+
+# ---------------------------------------------------------------- streamlines
+
+
+def test_streamlines_needs_geometry(tiny, tmp_path: Path) -> None:
+    res = invoke("streamlines", tiny.toml, "--out", tmp_path / "g.h5", ok=False)
+    assert res.exit_code == 1 and "--geometries-path" in res.output
+    res = invoke(
+        "streamlines", tiny.toml, "--out", tmp_path / "g.h5", "--geometries-path", tmp_path,
+        ok=False,
+    )  # fmt: skip
+    assert "geometry folder not found" in res.output
+
+
+def test_streamlines_general_flow(tiny, tmp_path: Path) -> None:
+    meshio = pytest.importorskip("meshio")
+    from tests.unit.flow_cases import pipe_mesh, poiseuille
+
+    pts, cells = pipe_mesh(radius=1e-3, length=4e-3, n=4, nz=6, kind="tetra")
+    mesh = meshio.Mesh(pts, cells, point_data={"u": poiseuille(pts, 1e-3, 0.2)})
+    vtu = tmp_path / "pipe.vtu"
+    meshio.write(vtu, mesh)
+    s = load_settings_json(TINY)
+    s.Microbubble.Number = 12.0
+    s.Acquisition.NumberOfFrames = 3.0
+    s.Acquisition.NumberOfPulses = 2.0
+    s.Acquisition.FrameRate = 100.0
+    s.Acquisition.TimeBetweenPulses = 1e-3
+    # place the pipe where it is (identity placement): no rotation, centre at the origin
+    s.Geometry.Rotation = np.eye(3)
+    s.Geometry.STLunit = 1.0
+    s.Geometry.Center = np.zeros((3, 1))
+    s.Geometry.BoundingBox.Center = np.zeros((3, 1))
+    f = tmp_path / "flow.toml"
+    save_settings_toml(s, f)
+    out = tmp_path / "gt.h5"
+    res = invoke("streamlines", f, "--flow", vtu, "--out", out, "--seed", 3)
+    assert str(out) in res.output
+    gt = read_ground_truth(out)
+    assert gt.positions.shape == (2, 3, 12, 3) and np.isfinite(gt.positions).all()
+    assert gt.size_distribution is not None
+    np.testing.assert_array_equal(
+        read_ground_truth(out).positions,
+        read_ground_truth(_again(f, vtu, tmp_path / "gt2.h5")).positions,
+    )  # same seed, same bubbles
+
+
+def _again(settings: Path, vtu: Path, out: Path) -> Path:
+    invoke("streamlines", settings, "--flow", vtu, "--out", out, "--seed", 3)
+    return out
+
+
+# ------------------------------------------------------------------ estimate
+
+
+def test_estimate_memory_only(tiny) -> None:
+    out = invoke("estimate", tiny.toml, "--no-time", "--workers", "4").output
+    assert "k-Wave grid fields" in out and "total host RAM" in out and "4 workers" in out
+
+
+def test_estimate_with_ground_truth_folder(tiny) -> None:
+    out = invoke("estimate", tiny.toml, "--no-time", "--ground-truth", tiny.folder).output
+    assert "ground truth" in out
+
+
+@pytest.mark.slow
+def test_estimate_time(tiny) -> None:
+    out = invoke("estimate", tiny.toml).output
+    assert "ms/step" in out and "total" in out
