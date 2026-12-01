@@ -47,7 +47,10 @@ def _kwave_binary() -> str | None:
     return None
 
 
-needs_binary = pytest.mark.skipif(_kwave_binary() is None, reason="no runnable k-Wave binary")
+needs_binary = pytest.mark.skipif(
+    _kwave_binary() is None or importlib.util.find_spec("resource") is None,
+    reason="no runnable k-Wave binary, or no `resource` module (Windows) to measure the peak",
+)
 
 
 def _measure_module():
