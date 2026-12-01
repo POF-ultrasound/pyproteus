@@ -3,7 +3,7 @@
 ::
 
     <run_dir>/
-        settings.json         resolved settings (pyproteus JSON; TOML once config.toml_io lands)
+        settings.toml         resolved settings (TOML; older settings.json still read)
         ground_truth.h5       bubble ground truth (D-38), unless a MATLAB folder is used in place
         run.json              mode, seed, options, ground-truth source and fingerprint, versions
         rf_<start>-<end>.h5   RF frames written by one process (D-28)
@@ -79,7 +79,8 @@ class RunFolder:
     def __init__(self, root: str | PathLike[str]) -> None:
         object.__setattr__(self, "root", Path(root))
 
-    settings = property(lambda self: self.root / "settings.json")
+    settings = property(lambda self: self.root / "settings.toml")
+    settings_json = property(lambda self: self.root / "settings.json")
     ground_truth = property(lambda self: self.root / GROUND_TRUTH_FILE)
     manifest = property(lambda self: self.root / "run.json")
     merged = property(lambda self: self.root / RF_MERGED_NAME)
@@ -124,10 +125,20 @@ class RunFolder:
             f.write(line)
 
     def write_settings(self, settings: Settings) -> Path:
-        from pyproteus.config.json_io import settings_to_json
+        from pyproteus.config.toml_io import settings_to_toml
 
-        _write_text(self.settings, settings_to_json(settings))
+        _write_text(self.settings, settings_to_toml(settings))
         return self.settings
+
+    def read_settings(self) -> Settings:
+        """The run's resolved settings (``settings.toml``, or ``settings.json`` of older runs)."""
+        if self.settings.is_file():
+            from pyproteus.config.toml_io import load_settings_toml
+
+            return load_settings_toml(self.settings)
+        from pyproteus.config.json_io import load_settings_json
+
+        return load_settings_json(self.settings_json)
 
     def read_manifest(self) -> dict[str, Any]:
         if not self.manifest.is_file():

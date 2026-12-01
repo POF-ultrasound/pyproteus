@@ -185,7 +185,7 @@ Plan: pyproteus Roadmap §9. Hardware and execution
 - [x] Thread limits per worker (`OMP_NUM_THREADS`, threadpoolctl); spawn-safe on macOS/Windows
 
 ### CLI
-- [x] `pyproteus run` (calls `pyproteus.jobs.run`; single-process fallback until m5/jobs lands)
+- [x] `pyproteus run` (calls `pyproteus.jobs.run`; also `status`, `merge`)
 - [x] `pyproteus estimate` (field + hybrid sensor memory, time)
 - [x] `pyproteus import-matlab`
 - [x] `pyproteus streamlines`, `pyproteus settings new|show|validate`, TOML settings (`config.toml_io`), `docs/CLI.md`

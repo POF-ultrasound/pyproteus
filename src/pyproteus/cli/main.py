@@ -7,7 +7,6 @@ from __future__ import annotations
 import functools
 import math
 import os
-import sys
 import time
 import traceback
 from collections.abc import Callable
@@ -252,91 +251,94 @@ def run(
         str | None, typer.Option(help="GPU indices, one worker each, e.g. 0,1 (default: CPU).")
     ] = None,
     no_resume: Annotated[
-        bool, typer.Option("--no-resume", help="Recompute finished jobs instead of skipping them.")
+        bool,
+        typer.Option("--no-resume", help="Recompute finished frames instead of skipping them."),
+    ] = False,
+    seed: Annotated[int, typer.Option(help="Random seed of the acoustic medium.")] = 0,
+    keep_parts: Annotated[
+        bool, typer.Option("--keep-parts", help="Keep the per-process rf_<a>-<b>.h5 after merging.")
     ] = False,
     geometries_path: _GEOMETRIES = None,
 ) -> None:
-    """Simulate the RF data (or the pressure field) of a settings file into a run folder."""
-    from pyproteus.config.toml_io import save_settings_toml
+    """Simulate the RF data (or the pressure field) of a settings file into a run folder.
+
+    A run folder holds settings.toml, ground_truth.h5, the RF (rf.h5), run.log and timing.json.
+    Frames already in it are skipped on a restart; settings that differ from the stored run are
+    refused (use --no-resume or a new --out).
+    """
+    from pyproteus import jobs
 
     if mode not in ("rf", "pressure-field"):
         raise CliError("--mode must be rf or pressure-field")
-    s = resolved(load_any(settings), geometries_path)
+    s = resolved(load_any(settings))
     run_dir = out if out is not None else Path(f"{settings.stem}_run")
     dev = _devices(devices)
-    gt = ground_truth
+    if dev is not None and any(d < 0 for d in dev):
+        raise CliError("--devices must be non-negative GPU indices")
     if mode == "rf":
-        if gt is None and (run_dir / "ground_truth.h5").is_file():
-            gt = run_dir / "ground_truth.h5"
-        if gt is None:
-            raise CliError(
-                "no ground truth: pass --ground-truth FILE.h5 (make one with `pyproteus streamlines` "
-                "or `pyproteus import-matlab`)"
-            )
+        gt = ground_truth if ground_truth is not None else run_dir / "ground_truth.h5"
         if not gt.exists():
-            raise CliError(f"ground truth not found: {gt}")
-    run_dir.mkdir(parents=True, exist_ok=True)
-    saved = run_dir / "settings.toml"
-    if saved.is_file() and not no_resume:
-        from pyproteus.config import settings_to_toml
-
-        if saved.read_text(encoding="utf-8") != settings_to_toml(s):
             raise CliError(
-                f"{saved} differs from these settings: the run folder holds results of another "
-                "configuration. Use a new --out folder, or --no-resume to recompute everything."
+                f"no ground truth at {gt}: pass --ground-truth FILE.h5 (make one with "
+                "`pyproteus streamlines` or `pyproteus import-matlab`)"
             )
-    save_settings_toml(s, saved)
     info(f"run folder: {run_dir}")
     t0 = time.perf_counter()
-    result = _execute(s, run_dir, gt, mode.replace("-", "_"), workers, dev, resume=not no_resume)
-    info(f"done in {time.perf_counter() - t0:.1f} s")
-    typer.echo(str(result))
-
-
-def _execute(
-    settings: Any,
-    run_dir: Path,
-    ground_truth: Path | None,
-    mode: str,
-    workers: int,
-    devices: list[int] | None,
-    *,
-    resume: bool,
-) -> Any:
-    """``pyproteus.jobs.run`` (m5-jobs), with a single-process fallback until it exists."""
-    import importlib.util
-
-    jobs = sys.modules.get("pyproteus.jobs")
-    if (
-        jobs is None
-        and "pyproteus.jobs" not in sys.modules
-        and importlib.util.find_spec("pyproteus.jobs") is not None
-    ):
-        from pyproteus import jobs  # a broken installed module must fail loudly
-    if jobs is not None and hasattr(jobs, "run"):
-        return jobs.run(
-            settings,
-            run_dir,
-            ground_truth=ground_truth,
-            mode=mode,
-            workers=workers,
-            devices=devices,
-            resume=resume,
+    result = jobs.run(
+        s,
+        run_dir,
+        ground_truth=ground_truth if mode == "rf" else None,
+        mode=mode.replace("-", "_"),
+        workers=workers,
+        devices=dev,
+        resume=not no_resume,
+        seed=seed,
+        keep_parts=keep_parts,
+        geometries_path=geometries_path,
+        verbose=True,
+    )
+    info(
+        f"{len(result.completed)} job(s) computed, {len(result.skipped)} already done, "
+        f"{time.perf_counter() - t0:.1f} s"
+    )
+    out_file = result.pressure_maps if mode == "pressure-field" else result.output
+    if out_file is None:
+        raise CliError(
+            f"not finished: {len(result.jobs) - len(result.completed) - len(result.skipped)} job(s) left"
         )
-    # Fallback: the single-process entry points (same results, no job model).
-    info("note: pyproteus.jobs is not available yet: running in one process")
-    if workers != 1 or (devices and len(devices) > 1):
-        info("note: --workers/--devices beyond the first device are ignored")
-    from pyproteus.acoustic import main_pressure_field, main_RF
+    typer.echo(str(out_file))
 
-    dev = None if not devices else devices[0]
-    if mode == "rf":
-        continue_ = bool(resume and (run_dir / "rf.h5").is_file())
-        return main_RF(
-            settings, ground_truth, run_dir, continue_=continue_, device_number=dev, verbose=False
-        )
-    maps = main_pressure_field(settings, run_dir, device_number=dev)
-    return run_dir / "pressure_maps.h5" if maps is not None else run_dir
+
+@app.command()
+@handled
+def status(
+    run_dir: Annotated[Path, typer.Argument(help="Run folder.")],
+) -> None:
+    """Show which frames of a run folder are finished."""
+    from pyproteus.jobs import RunFolder, plan
+
+    rd = RunFolder(run_dir)
+    if not run_dir.is_dir() or not (rd.settings.is_file() or rd.settings_json.is_file()):
+        raise CliError(f"{run_dir} is not a run folder (no settings.toml)")
+    jobs_ = plan(rd.read_settings())
+    done = rd.completed_frames()
+    todo = [j.frame for j in jobs_ if j.frame not in done]
+    typer.echo(f"{run_dir}: {len(jobs_) - len(todo)}/{len(jobs_)} frame(s) finished")
+    typer.echo(f"RF: {', '.join(p.name for p in rd.rf_files()) or 'none yet'}")
+    if todo:
+        typer.echo(f"to do: frames {todo[0]}..{todo[-1]} ({len(todo)}); `pyproteus run` resumes")
+
+
+@app.command()
+@handled
+def merge(
+    run_dir: Annotated[Path, typer.Argument(help="Run folder.")],
+    keep_parts: Annotated[bool, typer.Option("--keep-parts", help="Keep the part files.")] = False,
+) -> None:
+    """Merge the per-process rf_<a>-<b>.h5 files of a run folder into rf.h5."""
+    from pyproteus.jobs import merge as merge_run
+
+    typer.echo(str(merge_run(run_dir, keep_parts=keep_parts)))
 
 
 # -------------------------------------------------------------- streamlines

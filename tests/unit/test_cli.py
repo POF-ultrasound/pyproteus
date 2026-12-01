@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import types
 import warnings
 from pathlib import Path
@@ -66,6 +65,8 @@ def tiny(tmp_path_factory):
         ["settings", "new"],
         ["settings", "show"],
         ["settings", "validate"],
+        ["status"],
+        ["merge"],
     ],
 )
 def test_help_everywhere(cmd) -> None:
@@ -181,67 +182,84 @@ def test_import_matlab_errors(tiny, tmp_path: Path) -> None:
 def test_run_requires_ground_truth(tiny, tmp_path: Path) -> None:
     res = invoke("run", tiny.toml, "--out", tmp_path / "r", ok=False)
     assert res.exit_code == 1 and "no ground truth" in res.output
+    assert not (tmp_path / "r").exists()
     res = invoke(
         "run", tiny.toml, "--ground-truth", tmp_path / "x.h5", "--out", tmp_path / "r", ok=False
     )
-    assert "not found" in res.output
+    assert "no ground truth" in res.output
     assert "--mode" in invoke("run", tiny.toml, "--mode", "x", ok=False).output
+    assert "--devices" in invoke("run", tiny.toml, "--devices", "a", ok=False).output
+    assert "non-negative" in invoke("run", tiny.toml, "--devices", "-1", ok=False).output
 
 
-def test_run_calls_jobs_contract(tiny, tmp_path: Path, monkeypatch) -> None:
+def test_run_passes_options_to_jobs(tiny, tmp_path: Path, monkeypatch) -> None:
+    import pyproteus.jobs as jobs
+
     calls = []
 
     def fake_run(settings, run_dir, **kw):
         calls.append((settings, run_dir, kw))
-        return Path(run_dir) / "rf.h5"
+        return types.SimpleNamespace(
+            completed=[], skipped=[], jobs=[], output=Path(run_dir) / "rf.h5",
+            pressure_maps=Path(run_dir) / "pressure_maps.h5",
+        )  # fmt: skip
 
-    jobs = types.ModuleType("pyproteus.jobs")
-    jobs.run = fake_run
-    monkeypatch.setitem(sys.modules, "pyproteus.jobs", jobs)
+    monkeypatch.setattr(jobs, "run", fake_run)
     run_dir = tmp_path / "r"
     res = invoke(
         "run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir, "--workers", "3",
-        "--devices", "0,1", "--no-resume", "--mode", "pressure-field",
+        "--devices", "0,1", "--no-resume", "--seed", "4", "--keep-parts",
     )  # fmt: skip
     ((settings, got_dir, kw),) = calls
-    assert got_dir == run_dir and kw == {
-        "ground_truth": tiny.h5, "mode": "pressure_field", "workers": 3, "devices": [0, 1],
-        "resume": False,
+    assert got_dir == run_dir
+    assert kw == {
+        "ground_truth": tiny.h5, "mode": "rf", "workers": 3, "devices": [0, 1], "resume": False,
+        "seed": 4, "keep_parts": True, "geometries_path": None, "verbose": True,
     }  # fmt: skip
     assert settings.SimulationParameters.GridSize is not None  # derived settings resolved
-    assert load_settings_toml(run_dir / "settings.toml").Transmit.Delays is not None
-    assert str(run_dir / "rf.h5") in res.output
-    assert "--devices" in invoke("run", tiny.toml, "--devices", "a", ok=False).output
+    assert res.output.strip().endswith(str(run_dir / "rf.h5"))
+    invoke("run", tiny.toml, "--out", run_dir, "--mode", "pressure-field")
+    assert calls[-1][2]["mode"] == "pressure_field" and calls[-1][2]["ground_truth"] is None
 
 
 @pytest.mark.slow
-def test_run_fallback_end_to_end(tiny, tmp_path: Path, monkeypatch) -> None:
-    """Without ``pyproteus.jobs``: single-process ``main_RF`` into the run folder, resumable."""
+def test_run_status_merge_end_to_end(tiny, tmp_path: Path) -> None:
+    """``run`` → run folder → rf.h5 with the job executor; resume; refuse other settings."""
     from pyproteus.io.frames import RFFile
 
-    monkeypatch.setitem(sys.modules, "pyproteus.jobs", None)  # ImportError
     run_dir = tmp_path / "run"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         res = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir)
     rf = run_dir / "rf.h5"
-    assert rf.is_file() and (run_dir / "settings.toml").is_file() and str(rf) in res.output
+    assert res.output.strip().endswith(str(rf))
+    for name in ("settings.toml", "ground_truth.h5", "run.json", "run.log", "timing.json"):
+        assert (run_dir / name).is_file(), name
+    assert load_settings_toml(run_dir / "settings.toml").Transmit.Delays is not None
     frames = list(RFFile(rf))
     assert [f.frame for f in frames] == [1, 2]
     assert all(np.isfinite(f.rf[0]).all() and np.abs(f.rf[0]).max() > 0 for f in frames)
+
+    st = invoke("status", run_dir).output
+    assert "2/2 frame(s) finished" in st and "rf.h5" in st
+    assert str(rf) in invoke("merge", run_dir).output
+
     before = [f.rf[0].copy() for f in RFFile(rf)]
-    again = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir)
-    assert str(rf) in again.output
-    assert [f.frame for f in RFFile(rf)] == [1, 2]
+    again = invoke("run", tiny.toml, "--out", run_dir)  # ground truth already in the folder
+    assert "0 job(s) computed, 2 already done" in again.output
     for a, f in zip(before, RFFile(rf), strict=True):
-        np.testing.assert_array_equal(a, f.rf[0])  # finished frames are kept, not recomputed
-    # other settings in the same run folder are refused
+        np.testing.assert_array_equal(a, f.rf[0])
+
     other = load_settings_toml(tiny.toml)
     other.Transmit.AcousticPressure = 1e5
     f2 = tiny.root / "other.toml"
     save_settings_toml(other, f2)
-    res = invoke("run", f2, "--ground-truth", tiny.h5, "--out", run_dir, ok=False)
-    assert res.exit_code == 1 and "differs" in res.output
+    res = invoke("run", f2, "--out", run_dir, ok=False)
+    assert res.exit_code == 1 and "differ" in res.output
+
+
+def test_status_errors(tmp_path: Path) -> None:
+    assert "not a run folder" in invoke("status", tmp_path, ok=False).output
 
 
 # ---------------------------------------------------------------- streamlines

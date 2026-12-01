@@ -37,13 +37,13 @@ In Python: `pyproteus.config.load_settings_toml`, `save_settings_toml`, `setting
 
 **Time** from a calibration run on this machine (a few seconds): k-Wave on the real grid for 4 and 12 steps (the slope is the time per step), and the bubble stage at a few synthetic bubble counts, extrapolated to the real step count, pulses, frames and bubbles. For the full simulation only the first k-Wave runs are timed. PROTEUS's fitted time model is not ported (D-40). The calibration runs the k-Wave binary: on macOS point `PYPROTEUS_KWAVE_BINARY` at the D-10 wrapper (`tools/tracer_bullet/bin/kspaceFirstOrder-OMP`) if the bundled binary cannot find its libraries. See B-281/B-282 for what the figures do not cover.
 
-## `run`
+## `run`, `status`, `merge`
 
-`pyproteus run SETTINGS [--ground-truth FILE] [--out RUN_DIR] [--mode rf|pressure-field] [--workers N] [--devices 0,1] [--no-resume]`
+`pyproteus run SETTINGS [--ground-truth FILE] [--out RUN_DIR] [--mode rf|pressure-field] [--workers N] [--devices 0,1] [--no-resume] [--seed N] [--keep-parts]`
 
-Writes one run folder (D-40): `settings.toml` (resolved copy), `ground_truth.h5`, the RF files and the log. `--ground-truth` defaults to `RUN_DIR/ground_truth.h5`; `--out` to `./<settings name>_run`. Finished jobs are skipped on a restart unless `--no-resume`. `--workers` and `--devices` (one worker per listed GPU) are handed to `pyproteus.jobs.run`; until the job executor is installed `run` simulates in one process with `main_RF`.
+Runs `pyproteus.jobs.run` and writes one run folder (D-40): `settings.toml` (resolved copy), `ground_truth.h5`, `run.json`, `run.log`, `timing.json`, the RF in `rf.h5` (per-process `rf_<a>-<b>.h5` are merged at the end; `--keep-parts` keeps them) and `cache/`. `--ground-truth` (HDF5 or a MATLAB folder) defaults to `RUN_DIR/ground_truth.h5`; `--out` to `./<settings name>_run`. With `--workers N` the frames are split over N processes sharing the cores; `--devices 0,1` gives one worker per GPU. Frames already in the folder are skipped on a restart; settings, seed or ground truth that differ from the stored run are refused (use a new `--out`, or `--no-resume` to start over). `--mode pressure-field` writes `pressure_maps.h5`. `--geometries-path` tells the simulation where the vessel STL is. The last line printed is the output file.
 
-`--geometries-path` (as above) tells the simulation where the vessel STL is.
+`pyproteus status RUN_DIR` lists the finished frames; `pyproteus merge RUN_DIR` merges the part files into `rf.h5`.
 
 ## `import-matlab`
 
