@@ -23,9 +23,8 @@ import hashlib
 import threading
 import warnings
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from os import PathLike
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -264,12 +263,13 @@ def _settings(
     if isinstance(filename_parameters, Settings):
         return filename_parameters
     if filename_parameters is None:
-        # pyproteus RF files (D-25) carry their settings.
-        from pyproteus.io.frames import RFFile
+        # pyproteus RF files (D-25, D-28) carry their settings.
+        from .rf_data import _rf_set
 
-        if folder is None or not Path(folder).is_file():
+        rf_set = None if folder is None else _rf_set(folder)
+        if rf_set is None:
             raise ValueError("filename_parameters is required for a MATLAB results folder")
-        return RFFile(folder).settings
+        return rf_set.settings
     return load_settings_mat(filename_parameters)
 
 
@@ -288,7 +288,7 @@ def _peek(frames):
 
 
 def das_reconstruction(
-    folder: str | PathLike[str],
+    folder: str | PathLike[str] | Sequence[str | PathLike[str]],
     filename_parameters: str | PathLike[str] | Settings | None = None,
     *,
     interpolation: str = "nearest",
@@ -299,8 +299,10 @@ def das_reconstruction(
 
     Reference beamformer for a linear array, plane wave without steering or
     diverging wave (``compute_das_matrix``). ``folder`` holds the
-    ``Frame*.mat`` RF files; ``filename_parameters`` is the settings ``.mat``
-    file (or a :class:`~pyproteus.config.models.Settings`).
+    ``Frame*.mat`` RF files, or is a pyproteus RF file, a list of them or a run
+    folder (``rf.h5``/``rf_<start>-<end>.h5``, D-28); ``filename_parameters`` is
+    the settings ``.mat`` file (or a :class:`~pyproteus.config.models.Settings`;
+    default for pyproteus RF files: their stored settings).
 
     Returns the log-compressed image ``IMG`` (``Nx``-by-``Ny``-by-``Nframes``,
     dB, axial-by-lateral) and the axial ``x`` and lateral ``y`` pixel

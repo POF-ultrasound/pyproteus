@@ -74,20 +74,26 @@ __all__ = [
     "MEDIUM_FORMAT",
     "RF_FORMAT",
     "RF_FORMAT_VERSION",
+    "RF_MERGED_NAME",
     "RUN_CONTROL_FIELDS",
     "FlowSimulationParameters",
     "MediumCache",
     "MediumCacheMismatch",
     "RFFile",
+    "RFFileSet",
     "RFFrame",
     "RFWriter",
     "frame_file_name",
     "iter_rf_source",
     "load_medium_cache",
     "medium_fingerprint",
+    "merge_rf_files",
+    "open_rf",
     "read_flow_simulation_parameters",
     "read_ground_truth_pulse",
     "read_matlab_rf_frame",
+    "resolve_rf_sources",
+    "rf_part_files",
     "save_medium_cache",
 ]
 
@@ -415,6 +421,7 @@ class RFWriter:
         flow_simulation_parameters: FlowSimulationParameters | None = None,
         mode: str = "new",
         lock_timeout: float = 600.0,
+        attrs: Mapping[str, Any] | None = None,
     ) -> None:
         self.lock_timeout = float(lock_timeout)
         if mode not in ("new", "overwrite", "resume"):
@@ -451,6 +458,8 @@ class RFWriter:
             f.attrs["num_frames"] = self.num_frames
             f.attrs["pulsing_scheme"] = scheme or ""
             f.attrs["sequence"] = json.dumps(list(self.sequence))
+            for key, value in (attrs or {}).items():
+                f.attrs[key] = _attr(value)
             _write_str(f, "settings", settings_json)
             if flow_simulation_parameters is not None:
                 fsp = json.dumps(tree_to_jsonable(flow_simulation_parameters.to_tree()))
@@ -496,12 +505,15 @@ class RFWriter:
         bubbles: Sequence[Mapping[str, Any]] | None = None,
         *,
         replace: bool = False,
+        attrs: Mapping[str, Any] | None = None,
     ) -> None:
         """Write frame ``frame`` (1-based): ``rf[k]`` and ``bubbles[k]`` per pulse.
 
         All pulses must have the same ``Nelem``-by-``Nt`` size and class
         (NumPy or CuPy arrays). An existing frame raises unless ``replace=True``;
         a replaced frame stays readable until its new version is complete.
+        ``attrs`` are stored as attributes of the frame group (strings, numbers;
+        dicts and lists as JSON), e.g. the job record of :mod:`pyproteus.jobs`.
         """
         frame = int(frame)
         if not 1 <= frame <= self.num_frames:
@@ -531,6 +543,8 @@ class RFWriter:
             g.attrs["frame"] = frame
             g.attrs["dt"] = float(dt)
             g.attrs["written_utc"] = _utc_now()
+            for key, value in (attrs or {}).items():
+                g.attrs[key] = _attr(value)
             g.create_dataset("rf", data=stacked)
             if mbs is not None:
                 bg = g.create_group("bubbles")
@@ -542,6 +556,13 @@ class RFWriter:
                 del frames[name]
             frames.move(tmp, name)
             f.flush()
+
+
+def _attr(value: Any) -> Any:
+    """HDF5 attribute value: dicts, lists and ``None`` as JSON text."""
+    if value is None or isinstance(value, (dict, list, tuple)):
+        return json.dumps(value)
+    return value
 
 
 def _complete_frames(f: h5py.File) -> list[int]:
@@ -617,18 +638,172 @@ class RFFile:
         return len(self.frames)
 
 
-def iter_rf_source(source: str | PathLike[str], *, bubbles: bool = False) -> Iterator[RFFrame]:
-    """RF frames, in frame order, from an :class:`RFWriter` HDF5 file or a MATLAB results folder.
+#: RF files of a run folder (D-28, D-40): the merged file, then one file per process.
+RF_MERGED_NAME = "rf.h5"
+RF_PART_GLOB = "rf_*.h5"
 
-    A folder is read like ``load_RF_data.m`` (``Frame*.mat`` sorted by frame
+
+def _is_rf_h5(path: Path) -> bool:
+    if not (path.is_file() and h5py.is_hdf5(path)):
+        return False
+    with h5py.File(path, "r") as f:
+        return f.attrs.get("format") == RF_FORMAT
+
+
+def rf_part_files(folder: str | PathLike[str]) -> list[Path]:
+    """Per-process RF files ``rf_<start>-<end>.h5`` of a run folder, by start frame."""
+    pattern = re.compile(r"^rf_(\d+)-(\d+)\.h5$")
+    parts = [p for p in Path(folder).glob(RF_PART_GLOB) if pattern.match(p.name)]
+    return sorted(parts, key=lambda p: tuple(int(x) for x in pattern.match(p.name).groups()))
+
+
+def resolve_rf_sources(source: Any) -> list[Path]:
+    """RF HDF5 files of ``source``: a file, a list of files/folders, or a folder (D-28).
+
+    A folder gives its ``rf.h5`` (if any) followed by its ``rf_<start>-<end>.h5``
+    files; an empty list means the folder holds no pyproteus RF file (a MATLAB
+    results folder with ``Frame*.mat``, see :func:`iter_rf_source`).
+    """
+    if isinstance(source, (str, PathLike)):
+        path = Path(source)
+        if path.is_dir():
+            merged = path / RF_MERGED_NAME
+            return ([merged] if _is_rf_h5(merged) else []) + rf_part_files(path)
+        if not path.exists():
+            raise FileNotFoundError(f"{path} does not exist")
+        return [path]
+    out: list[Path] = []
+    for item in source:
+        files = resolve_rf_sources(item)
+        if not files and Path(item).is_dir():
+            raise ValueError(f"{item}: no pyproteus RF file in the folder")
+        out.extend(f for f in files if f not in out)
+    return out
+
+
+class RFFileSet:
+    """Read the frames of several RF files of one run as one (D-28).
+
+    Same interface as :class:`RFFile`. The files must come from the same run:
+    same settings (up to :data:`RUN_CONTROL_FIELDS`), pulse sequence and number
+    of frames, else ``ValueError``. A frame present in several files is read
+    from the first one (``rf.h5`` before the per-process files of a folder).
+    """
+
+    def __init__(self, sources: Any) -> None:
+        paths = resolve_rf_sources(sources)
+        if not paths:
+            raise FileNotFoundError(f"no pyproteus RF file in {sources}")
+        self.files = [RFFile(p) for p in paths]
+        first = self.files[0]
+        ref = _comparable_settings(first.settings)
+        for other in self.files[1:]:
+            problems = []
+            if other.sequence != first.sequence:
+                problems.append("pulse sequence")
+            if other.num_frames != first.num_frames:
+                problems.append("number of frames")
+            if _comparable_settings(other.settings) != ref:
+                problems.append("settings")
+            if problems:
+                raise ValueError(
+                    f"{other.path} and {first.path} are not from the same run: "
+                    f"the {', '.join(problems)} differ"
+                )
+        self.path = first.path
+        self.paths = paths
+        self.num_frames = first.num_frames
+        self.pulsing_scheme = first.pulsing_scheme
+        self.sequence = first.sequence
+        self.attrs = first.attrs
+        self._owner: dict[int, RFFile] = {}
+        for rf_file in self.files:
+            for m in rf_file.frames:
+                self._owner.setdefault(m, rf_file)
+        self.frames = sorted(self._owner)
+
+    @property
+    def settings(self) -> Settings:
+        return self.files[0].settings
+
+    @property
+    def flow_simulation_parameters(self) -> FlowSimulationParameters | None:
+        return self.files[0].flow_simulation_parameters
+
+    def file_of(self, frame: int) -> RFFile:
+        """The file that frame ``frame`` is read from."""
+        if frame not in self._owner:
+            raise KeyError(f"frame {frame} is not in {[str(p) for p in self.paths]}")
+        return self._owner[frame]
+
+    def read_frame(self, frame: int, *, bubbles: bool = True) -> RFFrame:
+        return self.file_of(frame).read_frame(frame, bubbles=bubbles)
+
+    def __iter__(self) -> Iterator[RFFrame]:
+        for m in self.frames:
+            yield self.read_frame(m)
+
+    def __len__(self) -> int:
+        return len(self.frames)
+
+
+def open_rf(source: Any) -> RFFile | RFFileSet:
+    """:class:`RFFile` for one RF file, :class:`RFFileSet` for a list of files or a run folder."""
+    paths = resolve_rf_sources(source)
+    if isinstance(source, (str, PathLike)) and Path(source).is_file():
+        return RFFile(paths[0])
+    return RFFileSet(paths)
+
+
+def merge_rf_files(sources: Any, out: str | PathLike[str]) -> Path:
+    """Copy every frame of ``sources`` (see :class:`RFFileSet`) into one RF file ``out``.
+
+    Frames are copied as stored (bit-equal), in frame order; file attributes,
+    settings and flow parameters come from the first source. ``out`` is written
+    under a temporary name and renamed when complete; it may be one of the
+    sources (a previous merge), which is then replaced.
+    """
+    rf_set = RFFileSet(sources)
+    out = Path(out)
+    tmp = out.with_name(out.name + ".partial")
+    first = rf_set.files[0].path
+    with h5py.File(first, "r") as src, h5py.File(tmp, "w") as dst:
+        for key, value in src.attrs.items():
+            dst.attrs[key] = value
+        dst.attrs["merged_utc"] = _utc_now()
+        dst.attrs["merged_from"] = json.dumps([p.name for p in rf_set.paths])
+        for name in ("settings", "flow_simulation_parameters"):
+            if name in src:
+                src.copy(src[name], dst, name)
+        frames = dst.create_group("frames")
+        by_file: dict[Path, list[int]] = {}
+        for m in rf_set.frames:
+            by_file.setdefault(rf_set.file_of(m).path, []).append(m)
+        for path, ms in by_file.items():
+            rf_file = rf_set.file_of(ms[0])
+            with h5py.File(path, "r") as f:
+                for m in ms:
+                    name = rf_file._names[m]
+                    f.copy(f["frames"][name], frames, name)
+    os.replace(tmp, out)
+    return out
+
+
+def iter_rf_source(source: Any, *, bubbles: bool = False) -> Iterator[RFFrame]:
+    """RF frames, in frame order, from RF HDF5 file(s) or a MATLAB results folder.
+
+    ``source``: an :class:`RFWriter` file, a list of them, a run folder with
+    ``rf.h5``/``rf_<start>-<end>.h5`` (D-28, :class:`RFFileSet`), or a MATLAB
+    results folder, read like ``load_RF_data.m`` (``Frame*.mat`` sorted by frame
     number, see :func:`pyproteus.reconstruction.frame_files`).
     """
-    path = Path(source)
-    if path.is_file() and h5py.is_hdf5(path):
-        rf_file = RFFile(path)
-        for m in rf_file.frames:
-            yield rf_file.read_frame(m, bubbles=bubbles)
+    files = resolve_rf_sources(source)
+    if files:
+        rf = open_rf(source)
+        for m in rf.frames:
+            yield rf.read_frame(m, bubbles=bubbles)
         return
+    path = Path(source)
     if not path.is_dir():
         raise FileNotFoundError(f"{path} is neither an RF HDF5 file nor a results folder")
     from pyproteus.reconstruction.rf_data import frame_files

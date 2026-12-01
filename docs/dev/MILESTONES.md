@@ -179,10 +179,10 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 Plan: pyproteus Roadmap §9. Hardware and execution
 
 ### Job model
-- [ ] Simulation → independent jobs (frame × pulse × variant); one HDF5 per job with settings, seeds, versions
-- [ ] Merge step; readers and DAS accept a list of files or a folder (D-28: one HDF5 per process, `rf_<start>-<end>.h5`)
-- [ ] Local executor: process pool, one worker per GPU (`CUDA_VISIBLE_DEVICES`) or core group
-- [ ] Thread limits per worker (`OMP_NUM_THREADS`, threadpoolctl); spawn-safe on macOS/Windows
+- [x] Simulation → independent jobs (frame × pulse × variant); one HDF5 per job with settings, seeds, versions — `jobs.plan`: one job per frame (all its pulses); one HDF5 per process with settings, seed, versions per file and a job record per frame
+- [x] Merge step; readers and DAS accept a list of files or a folder (D-28: one HDF5 per process, `rf_<start>-<end>.h5`)
+- [x] Local executor: process pool, one worker per GPU (`CUDA_VISIBLE_DEVICES`) or core group
+- [x] Thread limits per worker (`OMP_NUM_THREADS`, threadpoolctl); spawn-safe on macOS/Windows
 
 ### CLI
 - [ ] `pyproteus run`
