@@ -11,6 +11,7 @@ from .defaults import (
     reset_transducer,
     reset_transmit,
 )
+from .derived import update_derived_settings
 from .json_io import load_settings_json, save_settings_json, settings_from_json, settings_to_json
 from .matfile import loadmat, whosmat
 from .models import (
@@ -59,5 +60,6 @@ __all__ = [
     "save_settings_json",
     "settings_from_json",
     "settings_to_json",
+    "update_derived_settings",
     "whosmat",
 ]

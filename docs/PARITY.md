@@ -595,4 +595,5 @@ Python-first engine with no PROTEUS counterpart; the PROTEUS path stays `generat
 | time | steady field | `MeshSeriesField`: per-bubble times, linear (cubic Hermite optional), non-periodic by default, periodic with detected period; `t_cfd = t_acq + offset + phase` | D-36 |
 | integrator | serial `ode23` per bubble | `rk4_cfl` (CFL 0.5, local cell size, step ≤ ½ data step) for all bubbles at once; exit event per bubble (B-240) | D-37 |
 | outputs | `Frame_N.mat` | `GroundTruth` + `extra["pressure"]` (ambient pressure at each bubble), `extra["cfd_time"]`, `extra["wall_contacts"]` | D-38 |
-
+| settings derivation | MainGUI/`write_to_file` (domain, sampling rate, grid size, delays) | `config.update_derived_settings` in one call from `default_settings()` | B-260, D-38 |
+| full pipeline | `generate_streamlines` → `main_RF` | same stream: ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4 (`tests/oracle/test_pipeline.py`, B-261) | M4 done when |

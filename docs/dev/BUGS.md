@@ -462,3 +462,14 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Rule: step 0 vs the last step (cycle stored with its end point) against step 0 vs the quadratic extrapolation of the last three steps (stored without it); the closer wins, a warning when within a factor 2. Coarse series (≲ 10 steps per cycle) or cycles starting in a flat phase can be ambiguous: pass `period=`. Tests: `test_period_detection_tolerates_imperfect_cycles`, `test_periodic_detection_and_series_limits`.
 - Also from the review: open-patch growth now only takes rim triangles between an opening and a surface bend, so a port in a flat wall does not swallow the wall (B-244, `test_port_in_flat_wall_is_not_swallowed`); one-sided overrides warn; SimVascular `GlobalNodeID` bounds checked; OpenFOAM kinematic pressure warned; a passed `Generator`'s state is recorded in `seeds`. Not changed (documented): the CFL length is the start cell's shortest edge per frame interval (graded meshes: `cell_size="min"` or a length); OpenFOAM cell data stay piecewise constant (no cell-to-point averaging yet).
 
+## B-260 — no Python way to derive the run settings (fixed)
+- Where: `config.default_settings()` → `main_RF`. Symptom: the defaults lack `Geometry.Domain` limits, `SimulationParameters.SamplingRate`/`GridSize`, `Transmit.Delays`/`Apodization` (MainGUI `updateParameters` + `write_to_file` computed them); every oracle case got them from MATLAB.
+- Fix: `pyproteus.config.update_derived_settings(settings)` (`compute_simulation_domain`, `update_simulation_parameters`, grid size, delays); `tests/oracle/test_derived_settings.py` compares with MATLAB (domain, vertices, centre, sampling rate, grid size, delays).
+
+## B-261 — pipeline bubble-part error close to the class limit (open, informative)
+- Where: `tests/oracle/test_pipeline.py`. Pulse inversion, 9–10 bubbles, `step_control="shared"`: bubble part (RF − transmit-only RF) differs by 4.2e-4 … 8.8e-4 of its maximum (class 1e-3, D-24); the tiny/small M3 cases gave 1e-4–3e-4. Total RF error 2.6e-7. The test gates at 1e-3; a different box or seed may exceed it (D-22 bubble class is 1e-3·max + 3e-5 per radius, the sum of nine echoes with the pulse-inversion difference concentrates it).
+
+## B-262 — `default_settings()` fails when `pyproteus.medium` is imported first (fixed)
+- Symptom: a fresh process running `from pyproteus.config import default_settings; default_settings()` raised `ImportError: cannot import name 'define_medium' from partially initialized module` (`reset_medium` → `pyproteus.medium` → `define_medium` → `pyproteus.acoustic` → `acoustic.main` → `pyproteus.medium`). Only worked after `import pyproteus.acoustic`.
+- Fix: `medium/define.py` imports `acoustic._struct` inside `define_medium`. Covered by `tests/unit/test_derived_settings.py` (first call in a process).
+

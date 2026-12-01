@@ -167,12 +167,12 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [x] General-flow trajectory engine (W2-G, D-33..D-38): PVD/VTU-list/Gmsh/SimVascular/OpenFOAM readers, field mapping, placement, boundary roles (tags/override/auto), acoustic vessel mask, uniform/bolus seeding, flux-weighted re-entry, wall slide, rk4_cfl, non-periodic/periodic time, pressure per bubble; Poiseuille + Womersley validation, svMultiPhysics sample (2026-11-30, `flow.trajectories`, B-240..B-246)
 
 ### Geometry
-- [ ] Reference geometries (renal tree, mouse brain) from Zenodo via pooch (m1-grid-medium, PR #18)
+- [x] Reference geometries (renal tree, mouse brain) from Zenodo: SHA-256 registry `io/geometry_registry.txt` (STLs, `GeometryProperties`, `inlet`, `vtu`; PR #18) + `tools/fetch_geometries.py [--vtu]` (zip members, not plain pooch downloads), `--check` passes (2026-12-01)
 - [x] Port `VOXELISE` (keep the notice; the licence is BSD-3-Clause) (2026-11-23, moved into M1: `pyproteus.geometry`, also `READ_stl` and the `define_medium` vessel block; 100 % voxel parity)
 
 ### Done when
 - [x] Streamlines: paths agree until the first voxel flip, and the distributions match (D-13) (2026-11-30: synthetic pipe and renal tree, serial `ode23`)
-- [ ] Full pipeline from geometry to RF matches MATLAB on a small case
+- [x] Full pipeline from geometry to RF matches MATLAB on a small case (2026-12-01: renal tree, ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4; `tests/oracle/test_pipeline.py`, `tools/m4/pipeline_case.py`; notebook `examples/end_to_end.ipynb`)
 
 ## M5: execution and hardware
 
