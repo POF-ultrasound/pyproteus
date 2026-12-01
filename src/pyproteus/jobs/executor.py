@@ -144,14 +144,22 @@ def run_workers(specs: list[WorkerSpec]) -> list[dict[str, Any]]:
     """
     ctx = multiprocessing.get_context("spawn")
     procs = []
-    for spec in specs:
-        spec.report.unlink(missing_ok=True)
-        proc = ctx.Process(target=worker_main, args=(spec,), name=f"pyproteus-worker-{spec.index}")
-        with _environ(worker_env(spec.device, spec.threads)):
-            proc.start()
-        procs.append(proc)
-    for proc in procs:
-        proc.join()
+    try:
+        for spec in specs:
+            spec.report.unlink(missing_ok=True)
+            proc = ctx.Process(
+                target=worker_main, args=(spec,), name=f"pyproteus-worker-{spec.index}"
+            )
+            with _environ(worker_env(spec.device, spec.threads)):
+                proc.start()
+            procs.append(proc)
+        for proc in procs:
+            proc.join()
+    finally:  # interrupted (Ctrl-C) or failed to start: stop the workers, keep finished frames
+        for proc in procs:
+            if proc.is_alive():
+                proc.terminate()
+                proc.join()
     reports, failed = [], []
     for spec, proc in zip(specs, procs, strict=True):
         try:

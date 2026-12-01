@@ -291,10 +291,36 @@ def test_resume_refuses_other_ground_truth(case, tmp_path) -> None:
         first = jobs.run(s1, tmp_path / "run", ground_truth=gt)
         assert [j.frame for j in first.completed] == [1] and first.output is not None
         _write_ground_truth(gt, s, 3, int(s.Microbubble.Number), seed=99)  # other bubbles
-        with pytest.raises(ValueError, match="ground truth differs"):
+        with pytest.raises(ValueError, match="ground truth differ"):
             jobs.run(s, tmp_path / "run", ground_truth=gt)
         res = jobs.run(s, tmp_path / "run", ground_truth=gt, resume=False)
     assert res.done and len(res.completed) == 3 and not res.skipped
+
+
+@pytest.mark.slow
+def test_resume_checks_seed_settings_and_unreadable_parts(case, tmp_path) -> None:
+    root, s, ref = case
+    s1 = copy.deepcopy(s)
+    s1.Acquisition.EndFrame = 1.0
+    run_dir = tmp_path / "run"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        jobs.run(s1, run_dir, ground_truth=root / "gt", merge_parts=False)
+        with pytest.raises(ValueError, match="seed"):
+            jobs.run(s, run_dir, ground_truth=root / "gt", seed=1)
+        other = copy.deepcopy(s)
+        other.Medium.Inhomogeneity = 0.5
+        with pytest.raises(ValueError, match="settings"):
+            jobs.run(other, run_dir, ground_truth=root / "gt")
+        with pytest.raises(ValueError, match="options"):
+            jobs.run(s, run_dir, ground_truth=root / "gt", step_control="shared")
+        # a part torn by a killed process: set aside, its frames recomputed
+        (part,) = run_dir.glob("rf_*.h5")
+        part.write_bytes(b"not an HDF5 file")
+        res = jobs.run(s, run_dir, ground_truth=root / "gt", workers=5)  # more workers than frames
+    assert (run_dir / (part.name + ".corrupt")).is_file()
+    assert [j.frame for j in res.completed] == [1, 2, 3]
+    _assert_equal_to_ref(res.output, ref)
 
 
 @pytest.mark.slow

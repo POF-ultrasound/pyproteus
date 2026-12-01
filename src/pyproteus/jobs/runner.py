@@ -105,19 +105,50 @@ def _place_ground_truth(
 # ======================================================================= shared stage
 
 
-def _context_key(setup: Any, seed: int, gt_fp: str, options: dict[str, Any]) -> str:
-    from pyproteus import __version__
+def _hash(doc: Any) -> str:
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _run_identity(settings: Settings, seed: int, gt_fp: str, options: dict[str, Any]) -> dict:
+    """What the RF frames of a run depend on: compared before a resume skips any frame."""
     from pyproteus.io.frames import _comparable_settings
 
-    doc = {
-        "settings": _comparable_settings(setup.settings),
-        "seed": seed,
+    return {
+        "settings": _hash(_comparable_settings(settings)),
+        "seed": int(seed),
         "ground_truth": gt_fp,
         "options": {k: repr(v) for k, v in sorted(options.items())},
-        "version": __version__,
-        "format": _CONTEXT_FORMAT,
     }
-    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
+
+
+_CODE_FP: str | None = None
+
+
+def _code_fingerprint() -> str:
+    """SHA-256 of the pyproteus sources: a cached shared stage is only reused by the same code."""
+    global _CODE_FP
+    if _CODE_FP is None:
+        import pyproteus
+
+        h = hashlib.sha256()
+        root = Path(pyproteus.__file__).parent
+        for f in sorted(root.rglob("*.py")):
+            h.update(str(f.relative_to(root)).encode())
+            h.update(f.read_bytes())
+        _CODE_FP = h.hexdigest()
+    return _CODE_FP
+
+
+def _context_key(rd: RunFolder, identity: dict, gt_path: Path) -> str:
+    return _hash(
+        {
+            "identity": identity,
+            "run_dir": str(rd.root),  # the pickle holds absolute paths
+            "ground_truth_path": str(gt_path),
+            "code": _code_fingerprint(),
+            "format": _CONTEXT_FORMAT,
+        }
+    )
 
 
 def _load_context(rd: RunFolder) -> dict[str, Any] | None:
@@ -136,26 +167,33 @@ def _shared_stage(
     frames: list[int],
     *,
     seed: int,
-    gt_fp: str,
+    key: str,
     options: dict[str, Any],
+    runtime: dict[str, Any],
     say: Any,
 ) -> Any:
     """Run :func:`~pyproteus.acoustic.main.prepare_rf_run` once; cache it in ``cache/context.pkl``.
 
-    The cache is reused when it was built from the same settings, seed, ground
-    truth, options and pyproteus version, for frames that include ``frames``.
+    The cache is reused when it was built for the same run (settings, seed, ground
+    truth, options), run folder and pyproteus sources, for frames that include
+    ``frames``. ``runtime`` options (``binary_env``, ``self_sense_jobs``) do not
+    change results and are set on the loaded state.
     """
     from pyproteus.acoustic.main import prepare_rf_run
     from pyproteus.io.frames import MediumCacheMismatch
     from pyproteus.numerics import MatlabRNG
 
-    key = _context_key(setup, seed, gt_fp, options)
     cached = _load_context(rd)
     if cached and cached.get("key") == key and set(frames) <= set(cached["run"].frames):
         say("shared stage: reusing cache/context.pkl")
-        return cached["run"]
+        run = cached["run"]
+        if any(getattr(run, k) != v for k, v in runtime.items()):
+            for name, value in runtime.items():
+                setattr(run, name, value)
+            _dump_context(rd, key, run)  # workers load the file
+        return run
     say(f"shared stage: grid, medium, transducer, transmit runs for frames {frames}")
-    kw = dict(options)
+    kw = {**options, **runtime}
     try:
         run = prepare_rf_run(
             setup,
@@ -168,11 +206,15 @@ def _shared_stage(
     except MediumCacheMismatch:
         setup.paths.medium_cache.unlink()
         run = prepare_rf_run(setup, frames, rng=MatlabRNG(seed), verbose=False, **kw)
+    _dump_context(rd, key, run)
+    return run
+
+
+def _dump_context(rd: RunFolder, key: str, run: Any) -> None:
     tmp = rd.context.with_name(rd.context.name + ".partial")
     with open(tmp, "wb") as f:
         pickle.dump({"key": key, "run": run}, f, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(tmp, rd.context)
-    return run
 
 
 # ======================================================================= workers
@@ -225,6 +267,21 @@ def run_chunk(spec: WorkerSpec, report: dict[str, float], run: Any = None) -> No
         writer.write_frame(frame, rf, run.prep.grid.dt, mbs, attrs=attrs)
         report[str(frame)] = elapsed
         rd.log(f"worker {spec.index}: frame {frame} done in {elapsed:.2f} s -> {spec.part}")
+
+
+def _quarantine_unreadable(rd: RunFolder, log: Any) -> None:
+    """Rename RF files that cannot be opened (a process killed while writing) to ``*.corrupt``."""
+    from pyproteus.io.frames import RFFile
+
+    for path in rd.rf_files():
+        try:
+            RFFile(path)
+        except (OSError, ValueError, KeyError) as exc:
+            bad = path.with_name(path.name + ".corrupt")
+            os.replace(path, bad)
+            log(
+                f"{path.name} is unreadable ({exc}); moved to {bad.name}, its frames are recomputed"
+            )
 
 
 def _num_frames(settings: Settings) -> int:
@@ -363,28 +420,39 @@ def run(
 
     from pyproteus.acoustic.setup import setup_run
 
+    _quarantine_unreadable(rd, log)
     done = rd.completed_frames()
     gt_path, gt_fp = _place_ground_truth(rd, ground_truth, has_frames=bool(done))
-    stored_fp = rd.read_manifest().get("ground_truth_fingerprint")
-    if done and stored_fp is not None and stored_fp != gt_fp:
-        raise ValueError(
-            f"the ground truth differs from the one the RF frames in {rd.root} were computed "
-            "from; pass resume=False to start over"
-        )
     setup = setup_run(raw, gt_path, rd.cache, **common)
+    options = {
+        "self_sense": self_sense,
+        "step_control": step_control,
+        "gridded_receive": gridded_receive,
+        "pml_rounding": pml_rounding,
+    }
+    runtime = {"binary_env": binary_env, "self_sense_jobs": self_sense_jobs}
+    identity = _run_identity(setup.settings, seed, gt_fp, options)
+    stored = rd.read_manifest().get("identity")
+    if done and stored is not None and stored != identity:
+        what = [k.replace("_", " ") for k in identity if identity[k] != stored.get(k)]
+        raise ValueError(
+            f"the {', '.join(what)} differ(s) from the run whose RF frames are in {rd.root}; "
+            "pass resume=False to start over"
+        )
     rd.write_settings(setup.settings)
-    manifest = {
-        "mode": mode,
-        "seed": seed,
-        "ground_truth": str(gt_path),
-        "ground_truth_fingerprint": gt_fp,
-        "num_frames": _num_frames(setup.settings),
-        "sequence": list(setup.sequence),
-        "versions": _versions(),
-        "options": {"self_sense": self_sense, "step_control": step_control,
-                    "gridded_receive": gridded_receive, "pml_rounding": pml_rounding},
-    }  # fmt: skip
-    rd.write_manifest(manifest)
+    rd.write_manifest(
+        {
+            "mode": mode,
+            "seed": seed,
+            "ground_truth": str(gt_path),
+            "ground_truth_fingerprint": gt_fp,
+            "num_frames": _num_frames(setup.settings),
+            "sequence": list(setup.sequence),
+            "versions": _versions(),
+            "options": options,
+            "identity": identity,
+        }
+    )
 
     skipped = [j for j in jobs if j.frame in done]
     todo = [j for j in jobs if j.frame not in done]
@@ -392,17 +460,12 @@ def run(
         log(f"resume: {len(skipped)} frame(s) already written, {len(todo)} to compute")
     timing: dict[str, Any] = {"workers": n_proc, "devices": devices, "jobs": {}}
     if todo:
-        options = {
-            "self_sense": self_sense,
-            "step_control": step_control,
-            "gridded_receive": gridded_receive,
-            "self_sense_jobs": self_sense_jobs,
-            "pml_rounding": pml_rounding,
-            "binary_env": binary_env,
-        }
         t0 = time.perf_counter()
         frames = [j.frame for j in todo]
-        shared = _shared_stage(rd, setup, frames, seed=seed, gt_fp=gt_fp, options=options, say=log)
+        key = _context_key(rd, identity, gt_path)
+        shared = _shared_stage(
+            rd, setup, frames, seed=seed, key=key, options=options, runtime=runtime, say=log
+        )
         timing["shared_s"] = time.perf_counter() - t0
 
         n_frames = shared.n_frames
