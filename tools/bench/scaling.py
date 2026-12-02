@@ -238,6 +238,12 @@ def stage_kwave(args, settings: Path, gt: Path, cpus: list[int], out: Path) -> l
         )
         line = [x for x in Path(m["log"]).read_text().splitlines() if x.startswith("JSON")]
         res = json.loads(line[-1][4:]) if line else {}
+        if not line:
+            tail = Path(m["log"]).read_text().strip().splitlines()[-8:]
+            print(
+                f"  k-Wave {t} thread(s): FAILED, last log lines:\n    " + "\n    ".join(tail),
+                flush=True,
+            )
         smp = sorted(res.get("samples", []))
         res["s_per_step"] = smp[len(smp) // 2] if smp else float("nan")  # median
         res["min"], res["max"] = (smp[0], smp[-1]) if smp else (float("nan"),) * 2
@@ -280,6 +286,13 @@ def stage_workers(args, settings: Path, gt: Path, cpus: list[int], out: Path) ->
             child_env(),
         )
         row: dict = {"workers": w, **m}
+        if m["rc"] != 0:
+            tail = Path(m["log"]).read_text().strip().splitlines()[-8:]
+            print(
+                f"  workers={w}: FAILED (exit {m['rc']}), last log lines:\n    "
+                + "\n    ".join(tail),
+                flush=True,
+            )
         if m["rc"] == 0:
             tj = json.loads((d / "timing.json").read_text())["runs"][-1]
             row.update(
