@@ -8,7 +8,7 @@ Commands assume you are already on the node, in the `pyproteus` conda env (CuPy 
 ```bash
 git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus     # or: cd pyproteus && git pull
 git fetch origin && git checkout claude/real-data-712d5e                      # until PR #63 is merged, then main
-conda activate pyproteus && pip install -e .
+conda activate pyproteus && pip install -e ".[flow]"          # [flow] = meshio, needed by the smoke test's synthetic VTU
 sh tools/m3/setup_linux_libs.sh                                                # k-Wave Linux libraries (B-188), once
 export PYPROTEUS_KWAVE_BINARY=$PWD/tools/m3/bin     # the wrappers (OMP + CUDA); in every shell that runs `pyproteus run`
 nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv     # 3 GPUs; driver must be >= 580 (CUDA k-Wave binary)
