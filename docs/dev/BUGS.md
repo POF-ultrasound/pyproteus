@@ -557,3 +557,8 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-314 — parity recording: what the report measures (informative)
 - Where: `tests/parity.py`, `tests/conftest.py` (`--parity-json`), `tools/parity_report.py`.
 - Recorded automatically in oracle tests: `np.testing.assert_allclose` (worst element's `|a-d| / (atol + rtol|d|)`), `np.testing.assert_array_equal` (unequal elements), `helpers.assert_rel` (`max|a-e| / max|e|` vs `rel`); explicitly: the tests' own criteria (`parity.record`, `parity.bounded`) in the k-Wave, homogeneous, RF, mass-source, bubble, ODE, DAS-single, transmit, geometry and end-to-end tests. Tests that check structure only (shapes, errors raised, warnings) have no recorded comparison and show "no recorded comparison" in the report. Recording runs before the assertion and never raises.
+
+## B-315 — full oracle run for the parity report (informative)
+- Where: `docs/parity-report.md` (`tools/parity_report.py --run`, then `--merge` of a partial re-run).
+- Full run (MATLAB R2025a, oracle 8d37938, `compat="matlab"`): 1074 passed, 28 skipped, 3 xfailed (B-12), 1 failed in 70 min. The failure was `test_main_rf_full[strict-small-full]`: the k-Wave binary got SIGTERM (-15) from outside the test while another session ran the real-data tests on the same machine. The re-run, with `PYPROTEUS_GEOMETRIES_PATH` set so that the geometry tests run too, passed (75 passed, 1 skipped by design).
+- Merged report: 1096 passed, 0 failed, 10 skipped, 33 725 recorded comparisons; every module ≤ its tolerance (worst ratio 0.91, `test_full_pieces`, k-Wave class).
