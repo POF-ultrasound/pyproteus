@@ -533,3 +533,25 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-303 — `binary_path` never found k-wave-python's Windows binaries (fixed)
 - Where: `backends/kwave.py::binary_path`; k-wave-python 0.6.2 installs `kspaceFirstOrder-omp.exe` / `kspaceFirstOrder-cuda.exe` on Windows, the code looked for `kspaceFirstOrder-OMP` / `-CUDA` (found in the PR review, not yet run on Windows).
 - Fix: a folder or a path without `.exe` also tries `<name>.exe` and the lower-case Windows name. Test `test_binary_path_windows_names`. Other Windows issues (DLLs, `--version`) show up in the developer's Windows run.
+
+## B-310 — `compat` switch: scoping, workers and resume identity (design notes, D-41)
+- Where: `pyproteus.config.compat`, `acoustic.main`, `jobs.runner`, `io.frames`.
+- The mode is a `ContextVar` (per thread/context) over a process default. Code that starts threads (`acoustic.full` self-sense jobs) resolves its options before starting them; spawned job workers get the mode from the pickled `RFRun.compat` (`simulate_frame` runs in it). `Settings.compat` survives `model_copy`, `setup_run` and the run folder's `settings.toml`.
+- Resume and caches: in the default mode the jobs run identity, the RF file's comparable settings and the medium fingerprint are unchanged, so run folders and `rf.h5` files written before the switch resume. A native run adds `compat`/`rng` to the identity, `compat` to the comparable settings and `pml_rounding` to the medium fingerprint (a native and a matlab run never share frames or a medium cache). The DAS matrix cache key includes the Q-102 flag (the Q-100 change is in `t`, already in the key).
+- Test: `tests/unit/test_compat.py`, `tests/unit/test_cli.py::test_run_passes_options_to_jobs`, `test_estimate_compat_native_grid`, `test_settings_new_writes_compat`.
+
+## B-311 — `main_pressure_field` had no end-to-end oracle test (fixed: test added)
+- Where: 1.0 mode audit (`docs/dev/v1-mode-audit.md`, G1). Only the k-Wave sensor setup of the mode was compared (`test_kwave_backend.py[pressure_field]`).
+- Fix: `tests/oracle/test_main_pressure_field.py` runs MATLAB `main_pressure_field.m` unchanged and the port on the same settings (tiny 4-element and small 8-element linear cases): the four maps agree to 2.9e-7 and 8.6e-7 × max (k-Wave class 1e-5).
+
+## B-312 — mode audit: `main_RF` end to end only on linear arrays with Standard/AM (open, reported)
+- Where: `tests/oracle/test_main_rf.py`, `test_pipeline.py` (G2). Curved arrays and Pulse inversion are compared piece by piece (`test_source.py`, `test_sensor.py`, `test_kwave_backend.py`, `test_end_to_end_rf.py` with C1-6D), not through the frame loop. GPU (G3), the standalone microbubble demo (G4) and `write_video`/GUI plots (G5) are listed in the audit.
+- Proposal: a small curved case and a PI case in `main_rf_case` (≈ 10 min of MATLAB each).
+
+## B-313 — CPU gridded receive and nearest-voxel grid velocity do not follow `compat` (open question)
+- Where: `simulators.hybrid_simulator(gridded_receive=)` (D-31) and `flow.GridFlowField(interpolation=)` (D-37). Both MATLAB copies are less precise than the native alternative, which exists as an option.
+- Not switched by `compat="native"`: exact receive distances are slower on the CPU (D-31 kept speed), and `cell_crossing`, the default PROTEUS-grid tracer, assumes a piecewise-constant velocity. Question for the developer; listed in the compat inventory (`docs/PARITY.md`).
+
+## B-314 — parity recording: what the report measures (informative)
+- Where: `tests/parity.py`, `tests/conftest.py` (`--parity-json`), `tools/parity_report.py`.
+- Recorded automatically in oracle tests: `np.testing.assert_allclose` (worst element's `|a-d| / (atol + rtol|d|)`), `np.testing.assert_array_equal` (unequal elements), `helpers.assert_rel` (`max|a-e| / max|e|` vs `rel`); explicitly: the tests' own criteria (`parity.record`, `parity.bounded`) in the k-Wave, homogeneous, RF, mass-source, bubble, ODE, DAS-single, transmit, geometry and end-to-end tests. Tests that check structure only (shapes, errors raised, warnings) have no recorded comparison and show "no recorded comparison" in the report. Recording runs before the assertion and never raises.

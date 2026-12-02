@@ -43,7 +43,8 @@ Read this file instead of the full docs (`CLAUDE.md`, always loaded, has the bin
 - M5 piece A (job model, run folder, local executor, list/folder readers): `pyproteus.jobs` (`plan`, `run`, `merge`), `acoustic.main.prepare_rf_run`/`simulate_frame`; B-270.
 - M5 piece C (single-precision kernel): `DATA_CAST(_RF)` single classes compute float32/complex64 in the propagation and `compute_RF` on CPU and GPU (as MATLAB), linear phase reduced exactly (B-290); float32 vs float64 ≤ 8.1e-7; `benchmarks/single_precision.py`.
 - M5 done in code (#56 CLI, #58 jobs, #59 hardware validation, #60 single kernels); Windows/Linux/cluster validation runs by the developer.
-- Next: 1.0 parity release (D-41).
+- 1.0 piece A (v1/parity-audit): `compat = "matlab" | "native"` switch (`config.compat`, default matlab, oracle tests pin it), small native quirk paths, mode audit `docs/dev/v1-mode-audit.md` (gaps G2–G5), parity report `docs/parity-report.md` (`tools/parity_report.py`, `--parity-json`); B-310..B-314.
+- Next: 1.0 parity release (D-41): pieces B (real data) and the release.
 - Package map: `numerics/`, `config/`, `data/`, `io/`, `transducer/`, `transmit/`, `medium/`, `microbubble/`, `acoustic/` (grid, integration, homogeneous, rf, mass_source, sensor, source, setup, simulation, full, simulators, main), `geometry/`, `reconstruction/` (DAS), `jobs/` (run folder, executor), `backends/kwave.py`.
 - Pipeline case (renal tree, `generate_streamlines` → `main_RF`): `tools/m4/pipeline_case.py`, run by hand with `tools/m4/run_pipeline.py`.
 - Oracle `main_RF` cases: `tests/oracle/main_rf_case.py` (MATLAB settings + ground truth, `PROTEUS_LOCAL_PATHS` into a temp folder); `tools/m3/run_case.py` runs one case against a shared MATLAB session.
