@@ -65,6 +65,19 @@ cd ~/v1 && tar czf results_cluster_ci.tgz bundle_*/run_*/timing.json bundle_*/ru
 ```
 (redirect each `compare_rf.py` to `cmp_<name>.txt` with `| tee`). Expect: Mac CPU takes 4–30 min per case (renal 8, brain 29, pipe 3 with MATLAB); the GPU should be several times faster.
 
+### Overnight on two GPUs, one command
+`tools/v1/cluster_night.sh` runs everything of this section and of section 2 as two lanes (one GPU each, cases in
+sequence, detached): lane 1 = `renal_ci pipe_ci renal_full`, lane 2 = `brain_ci brain_full pipe_full`.
+```bash
+conda activate pyproteus && cd ~/pyproteus && git pull
+export PYPROTEUS_KWAVE_BINARY=$PWD/tools/m3/bin
+GPUS="1 2" CPUS_A=0-15 CPUS_B=16-31 BUNDLES=~/v1 OUT=~/v1_night bash tools/v1/cluster_night.sh start   # then close the terminal
+bash tools/v1/cluster_night.sh status       # any time: summary lines (ok/FAIL, seconds, comparison numbers) + GPU use
+bash tools/v1/cluster_night.sh stop         # kill it; `start` again resumes (finished frames are skipped)
+```
+Results: `~/v1_night/summary.txt` and, when both lanes finish, `~/v1_night/results_cluster.tgz` (logs, comparisons, `timing_*.json`).
+Use the same `GPUS`/`OUT` for `status`/`stop`. A failing step is logged and the lane carries on.
+
 ## 2. Larger cases (`*_full`: 96/128 elements, PPW 6, 10 frames, 100–500 bubbles)
 Not run anywhere yet; they are what to launch to see real GPU gains. MATLAB reference for them would take many hours
 on the Mac and is optional (`python tools/v1/run_case.py renal_full /tmp/v1work`, overnight); without it the check is GPU vs a
