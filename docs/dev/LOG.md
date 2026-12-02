@@ -3,6 +3,9 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-02 — Performance and scaling study (docs/scaling-report)
+- `docs/dev/performance-scaling.md`: cost and memory of hybrid `main_RF` vs bubble count (P4-1, 1000 frames, 100 × 50 × 20 mm), measured with `pyproteus estimate` on the M5 Pro, projected to GPUs. Recording loaded whole into RAM and pickled per worker is the limit (321 GB at 10 000 × 1000); proposed transmit-field cache, bubble blocks, multithreaded FFT, runner and grid presets, validation plan. `tools/perf/` (cost model, random ground truth, case settings).
+
 ## 2026-12-01 — M5 piece C: single-precision kernel (m5/complex64, B-290)
 - MATLAB PROTEUS at single: `calc_scatter_attenuated` (single mass source, distances cast to single) and `compute_RF` (`DATA_CAST_RF` single) compute entirely in single after the casts. pyproteus did float64 inside. Now the single classes (`'single'`, `'gpuArray-single'`) compute float32/complex64 end to end in `propagate_homogeneous`/`calc_scatter_attenuated`/`run_simulation_homogeneous` and `compute_RF`, on NumPy and CuPy, one code path parametrised by dtype (`real_dtype`, `complex_dtype`, `_Kernel`, `_spectral_factor`).
 - Divergence (D-15): the linear phase `k·u` (`u = r·df/c0`, or `τ/(N dt)` for lens delays) is reduced modulo one cycle exactly (`_split_cycles`), so float32 stays at 1.7e-7 of the float64 result (phase factor ≤ 5.8e-7 up to 1e5 bins after the review fix: multi-term split) where a MATLAB-style float32 product gives 5.2e-4 on a 4.5 cm / 62.5 MHz case. Finding: MATLAB's own single kernel is that far from its double at cm distances (B-290).
