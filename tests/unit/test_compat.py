@@ -366,3 +366,14 @@ def test_native_medium_fingerprint_is_separate(monkeypatch) -> None:
             main._medium(setup, None, MatlabRNG(0), False, False, "ceil")
     assert "compat" not in seen[0] and seen[1]["compat"] == "native"
     assert {k: v for k, v in seen[1].items() if k != "compat"} == seen[0]
+
+
+def test_native_cpu_receive_is_exact() -> None:
+    """B-313: ``compat="native"`` uses exact receive distances on the CPU; explicit wins."""
+    from pyproteus.acoustic.simulators import _gridded_receive
+
+    assert _gridded_receive(None, "double") is True  # PROTEUS on the CPU
+    assert _gridded_receive(None, "gpuArray-single") is False
+    with compat_mode("native"):
+        assert _gridded_receive(None, "double") is False
+        assert _gridded_receive(True, "double") is True  # explicit faster path

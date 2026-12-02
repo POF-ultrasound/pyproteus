@@ -548,9 +548,11 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `tests/oracle/test_main_rf.py`, `test_pipeline.py` (G2). Curved arrays and Pulse inversion are compared piece by piece (`test_source.py`, `test_sensor.py`, `test_kwave_backend.py`, `test_end_to_end_rf.py` with C1-6D), not through the frame loop. GPU (G3), the standalone microbubble demo (G4) and `write_video`/GUI plots (G5) are listed in the audit.
 - Proposal: a small curved case and a PI case in `main_rf_case` (≈ 10 min of MATLAB each).
 
-## B-313 — CPU gridded receive and nearest-voxel grid velocity do not follow `compat` (open question)
-- Where: `simulators.hybrid_simulator(gridded_receive=)` (D-31) and `flow.GridFlowField(interpolation=)` (D-37). Both MATLAB copies are less precise than the native alternative, which exists as an option.
-- Not switched by `compat="native"`: exact receive distances are slower on the CPU (D-31 kept speed), and `cell_crossing`, the default PROTEUS-grid tracer, assumes a piecewise-constant velocity. Question for the developer; listed in the compat inventory (`docs/PARITY.md`).
+## B-313 — CPU gridded receive and nearest-voxel grid velocity under `compat="native"` (decided, fixed)
+- Where: `simulators.hybrid_simulator(gridded_receive=)` (D-31) and `flow.GridFlowField(interpolation=)` (D-37). Both MATLAB copies are less precise than the native alternative.
+- Developer decision (2026-12-02): (1) native uses exact receive distances on the CPU (option `exact_cpu_receive`; `gridded_receive=True` / `--gridded-receive` keeps the faster rounded path). (2) Native grid velocity is trilinear + `rk4_cfl` if it costs at most ≈ 2× or the streamline step stays under ≈ 10 % of a run.
+- Benchmark (`benchmarks/streamline_native.py`, renal tree, M-series Mac, CPU shared with an oracle run): geometry load 12 s (both). 100 bubbles × 100 frames: nearest + `cell_crossing` 1.75 s, trilinear + `rk4_cfl` 13.3 s (7.6×). 1000 bubbles × 200 frames at 500 Hz: 6.97 s vs 102.9 s (14.8×). `pyproteus estimate` of `main_RF` on the default renal-tree settings with 1000 bubbles × 200 frames: ≥ 12 h 43 min on one worker (k-Wave 44 min + bubble stage ≥ 12 h, a lower bound). Streamlines incl. load = 115 s = 0.25 % of the run (100 × 100: ≈ 0.4 % of ≈ 80 min).
+- Outcome: the 2× criterion fails, the 10 % criterion holds by a wide margin, so native's default is trilinear + `rk4_cfl` (option `grid_velocity`; `interpolation="nearest"` keeps `cell_crossing`). `resample_to_grid` (general flow) stays nearest explicitly. `pyproteus streamlines --compat` added. Tests: `test_compat.py::test_native_cpu_receive_is_exact`, `test_streamlines.py::test_native_grid_velocity_is_trilinear`.
 
 ## B-314 — parity recording: what the report measures (informative)
 - Where: `tests/parity.py`, `tests/conftest.py` (`--parity-json`), `tools/parity_report.py`.

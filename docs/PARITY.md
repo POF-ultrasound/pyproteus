@@ -618,8 +618,9 @@ on `pyproteus run`/`estimate`, `compat=` on `main_RF`, `main_pressure_field`, `j
 `das_reconstruction(_general)`). Precedence: explicit option > `compat=` / `Settings.compat` > the
 `compat_mode()` block in effect > the process default (`set_compat`, "matlab"). Default "matlab" is
 bit-identical to pyproteus before the switch; the oracle tests pin it (`tests/oracle/conftest.py`).
-Options whose default was already native (`step_control`, `self_sense`, DAS `proteus_compat`, the
-streamline integrator) keep their MATLAB modes as explicit choices only. Cost = what the MATLAB copy
+Options whose default was already native (`step_control`, `self_sense`, DAS `proteus_compat`) keep
+their MATLAB modes as explicit choices only; the streamline integrator follows the grid velocity
+(`cell_crossing` on nearest, `rk4_cfl` on trilinear). Cost = what the MATLAB copy
 costs against the native path. Effort for 1.1 work: S (≤ a day), M (a few days), L (a week or more).
 
 Which switch reaches which item: the run-time items (PML rounding, RNG, DAS, Q-100/102/150/170, medium
@@ -650,8 +651,8 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | self-sense | one k-Wave run per bubble per interaction (`self_sense="strict"`) | speed (N_int × runs) | impulse responses (D-27) | already default; remove in 1.1, S |
 | D-21 | PROTEUS DAS axes, unused `Tx.apod` (`proteus_compat=True`) | precision | domain axes, apodization mask | already default; remove in 1.1, S |
 | streamlines | serial `ode23` on the PROTEUS grid (`integrator="ode23"`) | speed | `cell_crossing` (D-39) | already default; keep `ode23` as a test reference or remove, 1.1, S |
-| hybrid receive | gridded receive distances on the CPU (D-31) | precision (sub-sample rounding) | exact distances (`gridded_receive=False`) | **not switched**: exact is slower on the CPU and D-31 chose speed; open question for the developer |
-| grid velocity | nearest-voxel velocity on the PROTEUS grid | precision | `GridFlowField(interpolation="trilinear")` (D-37) | **not switched**: `cell_crossing` (default) assumes a piecewise-constant field; 1.1, S (choose integrator + interpolation together) |
+| hybrid receive | gridded receive distances on the CPU (D-31) | precision (sub-sample rounding) | exact distances (`gridded_receive=False`) | **native**: exact on the CPU (option `exact_cpu_receive`, developer decision B-313); `gridded_receive=True` keeps the faster rounded path |
+| grid velocity | nearest-voxel velocity on the PROTEUS grid | precision | `GridFlowField(interpolation="trilinear")` (D-37) + `rk4_cfl` | **native** (option `grid_velocity`, B-313): 14.8× slower to integrate (1000 bubbles × 200 frames: 103 s vs 7 s) but 0.2 % of the `main_RF` run (≥ 12.7 h); `interpolation="nearest"` keeps `cell_crossing` |
 | resampling | dense `sinc_interpolation`/`resample_signal` matrices (blocks of 2^22) | speed, memory | FFT or polyphase resampler | 1.1, M (result change to check against the k-Wave class) |
 | Q-132 | spectral derivative of the periodic mass source | precision | pad/taper or finite differences | 1.1, M (accuracy study) |
 | Q-81 | voltage and impulse response assumed at one rate | precision | resample the impulse response | 1.1, S–M |

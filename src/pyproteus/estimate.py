@@ -605,9 +605,10 @@ def _bubble_stage_time(
         sensed = np.tile(pulse.astype(np.float32), (len(mb["points"]), 1))
         say(f"bubble-stage calibration: {n} bubbles")
         t0 = time.perf_counter()
-        hybrid_simulator(
-            mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
-        )
+        with compat_mode(s.compat):  # native: exact receive on the CPU (B-313)
+            hybrid_simulator(
+                mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
+            )
         pts.append((n, time.perf_counter() - t0))
     (n0, t_a), (n1, t_b) = pts[0], pts[-1]
     b = max((t_b - t_a) / (n1 - n0), 0.0) if n1 != n0 else t_b / n1

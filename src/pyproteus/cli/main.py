@@ -284,7 +284,8 @@ def run(
         typer.Option(
             "--gridded-receive/--exact-receive",
             help="Round the receive distances to the time grid (default: on the CPU, off on "
-            "the GPU, D-31). --exact-receive on the CPU gives the GPU's result.",
+            "the GPU and under --compat native, D-31). --exact-receive on the CPU gives the "
+            "GPU's result.",
         ),
     ] = None,
     geometries_path: _GEOMETRIES = None,
@@ -413,13 +414,17 @@ def streamlines(
     outlets: Annotated[str | None, typer.Option(help="Flow: outlet tags, comma separated.")] = None,
     walls: Annotated[str | None, typer.Option(help="Flow: wall tags, comma separated.")] = None,
     warmup: Annotated[float, typer.Option(help="Flow: seconds of tracking before frame 1.")] = 0.0,
+    compat: _COMPAT = None,
 ) -> None:
     """Track the bubbles through the flow and write the ground truth (HDF5)."""
     import numpy as np
 
+    from pyproteus.config.compat import compat_mode
     from pyproteus.io import write_ground_truth
 
     s = resolved(load_any(settings), geometries_path)
+    if compat is not None:
+        s.compat = _check_compat_option(compat)
     mb, acq = s.Microbubble, s.Acquisition
     dist = mb.Distribution
     size_distribution = (
@@ -485,9 +490,10 @@ def streamlines(
         if integrator is not None:
             kw["integrator"] = integrator
         info(f"PROTEUS geometry: {folder}")
-        gt = generate_streamlines_from_folder(
-            folder, n_bubbles=n_bubbles, rng=seed, progress=progress, **common, **kw
-        )
+        with compat_mode(s.compat):  # grid velocity: nearest voxel or trilinear (B-313)
+            gt = generate_streamlines_from_folder(
+                folder, n_bubbles=n_bubbles, rng=seed, progress=progress, **common, **kw
+            )
     out.parent.mkdir(parents=True, exist_ok=True)
     write_ground_truth(out, gt)
     info(

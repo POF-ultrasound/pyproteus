@@ -31,6 +31,7 @@ from typing import Any, Literal
 import numpy as np
 
 from pyproteus.backends.kwave import KGrid
+from pyproteus.config.compat import resolve
 from pyproteus.numerics import ind2sub
 
 from . import _struct
@@ -88,6 +89,14 @@ def _mass_source(
     )
 
 
+def _gridded_receive(gridded_receive: bool | None, data_cast: Any) -> bool:
+    """D-31: exact on the GPU; gridded (PROTEUS) on the CPU unless native (B-313)."""
+    if gridded_receive is not None:
+        return bool(gridded_receive)
+    on_gpu = str(data_cast).startswith("gpuArray")
+    return not (on_gpu or resolve("exact_cpu_receive"))
+
+
 def hybrid_simulator(
     sensor_mask_idx_trans: Any,
     sensed_p_1iter: np.ndarray,
@@ -126,7 +135,7 @@ def hybrid_simulator(
     ``gridded_receive``: distances of the last stage rounded to the time grid
     (``True``, PROTEUS) or exact (``False``); default (``None``) gridded on the
     CPU and exact when ``DATA_CAST`` is ``'gpuArray-*'``, where the exact kernel
-    is faster (D-31).
+    is faster (D-31); exact on the CPU too under ``compat="native"`` (B-313).
     """
     tr = np.asarray(_rp(run_param, "tr"), dtype=float).reshape(-1)
     dt = float(grid.dt)
@@ -170,9 +179,7 @@ def hybrid_simulator(
     sensor_points = np.column_stack(
         [np.asarray(grid.x)[i], np.asarray(grid.y)[j], np.asarray(grid.z)[k]]
     )
-    if gridded_receive is None:  # D-31: exact on the GPU, gridded (PROTEUS) on the CPU
-        gridded_receive = not str(rp.get("DATA_CAST", "")).startswith("gpuArray")
-    rp["gridded"] = bool(gridded_receive)
+    rp["gridded"] = _gridded_receive(gridded_receive, rp.get("DATA_CAST", ""))
     return run_simulation_homogeneous(
         rp,
         receive_grid,

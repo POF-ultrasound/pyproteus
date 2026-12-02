@@ -400,3 +400,18 @@ def test_default_integrator_is_cell_crossing_on_the_grid(pipe, inlet):
     b = _run(pipe, inlet, "cell_crossing", n=6)
     assert a.settings["integrator"] == "cell_crossing"
     np.testing.assert_array_equal(a.positions, b.positions)
+
+
+def test_native_grid_velocity_is_trilinear(pipe) -> None:
+    """B-313: under ``compat="native"`` the PROTEUS grid field is trilinear (+ ``rk4_cfl``)."""
+    from pyproteus.flow import GridFlowField
+    from pyproteus.flow.streamlines import default_integrator
+
+    field = GridFlowField(pipe.vessel, pipe.grid)
+    assert field.interpolation == "nearest" and default_integrator(field) == "cell_crossing"
+    with compat_mode("native"):
+        field = GridFlowField(pipe.vessel, pipe.grid)
+        assert GridFlowField(pipe.vessel, pipe.grid, interpolation="nearest").interpolation == (
+            "nearest"
+        )
+    assert field.interpolation == "trilinear" and default_integrator(field) == "rk4_cfl"

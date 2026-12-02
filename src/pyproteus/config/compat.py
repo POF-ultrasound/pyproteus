@@ -19,8 +19,9 @@ Where the value comes from, first match wins:
 4. the process default, :func:`set_compat` (``"matlab"`` unless changed).
 
 Options whose current default is already the native choice (``step_control``,
-``self_sense``, the DAS ``proteus_compat`` flag, the streamline integrator) do
-not follow the switch: their MATLAB modes stay available explicitly.
+``self_sense``, the DAS ``proteus_compat`` flag) do not follow the switch: their
+MATLAB modes stay available explicitly. The streamline integrator follows the
+grid velocity (``cell_crossing`` on nearest, ``rk4_cfl`` on trilinear).
 """
 
 from __future__ import annotations
@@ -67,6 +68,10 @@ OPTIONS: dict[str, tuple[Any, Any]] = {
     "validate_size_distribution": (False, True),  # Q-84
     "staggered_source": (False, True),  # Q-150
     "local_self_sense_period": (False, True),  # Q-170
+    # hybrid receive distances on the CPU: gridded (PROTEUS) or exact (D-31, B-313)
+    "exact_cpu_receive": (False, True),
+    # PROTEUS-grid velocity: nearest voxel (+ cell_crossing) or trilinear (+ rk4_cfl), D-37, B-313
+    "grid_velocity": ("nearest", "trilinear"),
 }
 
 _process_default: list[str] = ["matlab"]  # a list so tests and workers can swap it in place
