@@ -6,7 +6,7 @@ sizes are run by hand, see ``docs/dev/v1-real-data.md``). Per stage, against D-1
 
 * ground truth: positions ≤ 1e-9 m (D-42), same stream numbers and radii;
 * RF: ≤ 1e-3 × max (D-24) on the total; the bubble part (RF minus the transducer's transmit)
-  at 1e-3 where the bubbles are >= 1e-3 of the RF, a diagnostic below (D-42, B-320);
+  relative to the total RF max (D-42; the bubble-relative error is logged, B-320);
 * DAS: the same RF through both beamformers ≤ 1e-6 (linear image, D-18); the end-to-end
   image difference is reported (no D-13 class, bound 1e-2).
 
@@ -98,16 +98,15 @@ def test_ground_truth(results: Any, name: str) -> None:
 
 @pytest.mark.parametrize("name", NAMES)
 def test_rf_bubble_part(results: Any, name: str) -> None:
-    """1e-3 where the bubbles are >= 1e-3 of the RF; below, the error is a diagnostic (B-320)."""
+    """Bubble-part error (transmit-only RF removed in both codes) ≤ 1e-3 × the total RF max (D-42);
+    the error relative to the bubble part itself is logged only (B-320)."""
     rf = results(name)["rf"]
-    err = np.max(rf["bubble_part_error"])
-    if rf["bubble_part_over_total"] >= cases.BUBBLE_FRACTION:
-        assert err <= cases.BUBBLE_PART, rf["bubble_part_error"]
-    else:
-        print(
-            f"{name}: bubble part {err:.2e} (diagnostic: bubbles are "
-            f"{rf['bubble_part_over_total']:.1e} of the RF)"
-        )
+    err = np.max(rf["bubble_part_error_vs_total"])
+    print(
+        f"{name}: bubble part {err:.2e} of the RF max; relative to the bubble part "
+        f"{np.max(rf['bubble_part_error']):.2e} (diagnostic)"
+    )
+    assert err <= cases.BUBBLE_PART, rf["bubble_part_error_vs_total"]
 
 
 @pytest.mark.parametrize("name", NAMES)

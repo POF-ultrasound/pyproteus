@@ -45,6 +45,9 @@ def main() -> None:
     ap.add_argument("--bubbles", type=int)
     ap.add_argument("--frames", type=int)
     ap.add_argument("--find-center", action="store_true")
+    ap.add_argument(
+        "--prepare-only", action="store_true", help="settings + MATLAB ground truth only"
+    )
     a = ap.parse_args()
     case = prepare(cases.CASES[a.case], a.root)
     if a.bubbles:
@@ -56,6 +59,9 @@ def main() -> None:
         return
     case = cases.with_center(case)
     eng = cases.start_engine(kt)
+    if a.prepare_only:
+        cases.prepare_only(case, a.root / case.name, eng, kt)
+        return
     res = cases.run_case(case, a.root / case.name, eng, kt, das=not a.no_das)
     print(json.dumps({k: v for k, v in res.items() if k != "case"}, indent=1))
     print("verdict:", cases.verdict(res))

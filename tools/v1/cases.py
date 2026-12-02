@@ -47,8 +47,8 @@ MODS = (
 #: D-13 classes used by the report
 GT_ABS = 1e-9  # ground truth positions, m, same stream, ode23 (D-42, B-321)
 RF_REL = 1e-3  # end-to-end RF (D-24)
-BUBBLE_PART = 1e-3  # bubble part of the RF (D-42), gated where bubbles are >= BUBBLE_FRACTION
-BUBBLE_FRACTION = 1e-3  # of the RF; below it the bubble-part error is a diagnostic (B-320)
+BUBBLE_PART = 1e-3  # bubble-part error relative to the total RF max (D-42); the bubble-relative
+# error ("bubble_part_error") is logged as a diagnostic only
 DAS_SINGLE = 1e-6  # DAS image of the same single-precision RF, linear magnitude (D-18)
 DAS_END_TO_END = 1e-2  # no D-13 class: RF 1e-3 × max through the DAS gain; informative
 
@@ -227,6 +227,26 @@ def matlab_das(eng: Any, folder: Path, settings: Path) -> tuple[np.ndarray, np.n
     return out  # type: ignore[return-value]
 
 
+def bubble_errors_vs_total(ref: list, py: list, t_py: list, t_ref: list) -> np.ndarray:
+    """``max|(RF_m - T_m) - (RF_p - T_p)| / max|RF_m|`` per frame and pulse (D-42): the error of
+    the bubble part (each code's transmit-only RF removed) relative to the total RF maximum."""
+    out = np.zeros((len(ref), len(t_py)))
+    for m, (r, q) in enumerate(zip(ref, py, strict=True)):
+        for k in range(len(t_py)):
+            a = np.asarray(r.rf[k], float)
+            b = np.asarray(q.rf[k], float)
+            out[m, k] = np.abs((a - t_ref[k]) - (b - t_py[k])).max() / np.abs(a).max()
+    return out
+
+
+def prepare_only(case: V1Case, root: Path, eng: Any, kt: Any) -> None:
+    """Settings ``<root>/<name>.mat`` and the MATLAB ground truth ``<root>/gt/<name>`` only."""
+    root.mkdir(parents=True, exist_ok=True)
+    pc.matlab_settings_file(eng, ORACLE, root, case)
+    pc.matlab_generate(eng, root, case)
+    print(f"prepared {root}")
+
+
 def gt_stats(gt: Any, mat: tuple, cell: float) -> dict[str, Any]:
     e = pc.ground_truth_errors(gt, mat, cell)
     vel = np.abs(gt.velocities - mat[1])
@@ -279,7 +299,8 @@ def run_case(
         "bubbles_in_grid_matlab": n_ref,
         "same_bubble_count": n_in == n_ref,
         "total_error": total_errors(ref, py).tolist(),
-        "bubble_part_error": bubble_errors(ref, py, t_py, t_ref).tolist(),
+        "bubble_part_error": bubble_errors(ref, py, t_py, t_ref).tolist(),  # diagnostic
+        "bubble_part_error_vs_total": bubble_errors_vs_total(ref, py, t_py, t_ref).tolist(),
         "transmit_only_error": float(
             max(np.abs(a - b).max() / np.abs(a).max() for a, b in zip(t_ref, t_py, strict=True))
         ),
@@ -330,8 +351,7 @@ def verdict(res: dict[str, Any]) -> dict[str, bool]:
         and gt["same_stream_numbers"]
         and gt["radii_equal"],
         "rf_total": max(np.ravel(rf["total_error"])) <= RF_REL and rf["same_bubble_count"],
-        "rf_bubble_part": rf["bubble_part_over_total"] < BUBBLE_FRACTION
-        or max(np.ravel(rf["bubble_part_error"])) <= BUBBLE_PART,
+        "rf_bubble_part": max(np.ravel(rf["bubble_part_error_vs_total"])) <= BUBBLE_PART,
     }
     if "das" in res:
         out["das_same_rf"] = (

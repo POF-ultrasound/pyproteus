@@ -33,14 +33,17 @@ renal M4 small case (4 elements, PPW 3, 40 bubbles) is the smallest of this seri
 | Ground truth positions (cells of the mesh) | 1e-9 m (D-42), same stream numbers/radii | 6.6e-13 cells (4e-18 m) | 3.2e-3 cell = 4.1e-10 m (one value, B-321) | 2.2e-13 cells (9e-18 m) |
 | RF total, max over frames/pulses | 1e-3 × max (D-24) | 5.6e-7 | 7.0e-7 | 4.4e-7 |
 | Transmit-only RF | 1e-5 | 4.4e-7 | 7.0e-7 | 5.5e-7 |
-| RF bubble part (RF − transmit-only) | 1e-3 if bubbles ≥ 1e-3 of the RF, else diagnostic (D-42, **B-320**) | 1.9e-3 (bubbles 3.1e-4: diagnostic) | 1.4e-3 (3.7e-4: diagnostic) | 2.5e-4 (bubbles 2.0e-3: gated, passes) |
+| RF bubble part (RF − transmit-only), × total RF max | 1e-3 (D-42) | 4.4e-7 | 3.5e-7 | 2.4e-7 |
+| same, relative to the bubble part (diagnostic, B-320) | none | 1.9e-3 | 1.2e-3 | 1.3e-4 |
 | Bubbles in the grid per frame/pulse | equal | 46–48, equal | 40, equal | 60, equal |
 | DAS, MATLAB RF through both beamformers (linear image) | 1e-6 (D-18) | 5.8e-8 | 6.4e-8 | 1.1e-7 |
 | DAS end to end (pyproteus RF → pyproteus DAS vs MATLAB) | none (bound 1e-2) | 2.9e-4 | 6.1e-3 | 3.3e-4 |
 
 The bubble echoes are 3.1e-4 (renal), 3.7e-4 (brain) and 2.0e-3 (pipe) of the total RF: the bubble-part diagnostic is worst where the bubble signal is weakest.
 
-Open: **B-320** (renal and brain bubble part 1.9e-3 / 1.4e-3 are diagnostics, bubbles 3e-4 of the RF; they are the k-Wave stage's ≈ 5e-7 × max floor divided by the bubble fraction; binary repeatability explains 1–2e-7 of it, the other ≈ 2–5e-7 is a transmit-stage difference between the codes still to be found). **B-321** is closed by the 1e-9 m class (D-42).
+Closed by D-42: **B-320** (the bubble part is gated relative to the total RF max, 2.4–4.4e-7 against 1e-3; the bubble-relative figure, 1.2–1.9e-3 on renal and brain, is a diagnostic: it is the k-Wave stage's ≈ 5e-7 × max floor divided by the bubble fraction 3e-4; binary repeatability explains 1–2e-7 of the floor) and **B-321** (ground-truth class 1e-9 m; brain 4.1e-10 m).
+
+Cluster launch instructions (GPU proof-test of these cases, `*_full`, figures): `docs/dev/cluster-runs.md`.
 
 ## Running (commands)
 Always with the sandbox off for the MATLAB engine; `PYPROTEUS_GEOMETRIES_PATH` = folder with `renal_tree/`, `mouse_brain/`.

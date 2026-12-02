@@ -5,12 +5,17 @@ The PROTEUS paper is in two parts (IEEE T-UFFC 72(7), July 2025): Part I, *Numer
 Part II, *Imaging Applications* (Heiles et al.,
 [10.1109/TUFFC.2025.3566437](https://doi.org/10.1109/TUFFC.2025.3566437)). The figure list below
 comes from the open-access TU Delft copies of both (figure captions and the text around them; the
-figures themselves were not compared). D-41 asks for **one** figure; the developer picks.
+figures themselves were not compared). D-41 asked for one figure; the developer has since chosen all of the ones below (see "Decision").
 
 Notation: "modes" = pyproteus run modes (hybrid = semi-analytical pipeline, full = numerical
 pipeline, DAS, streamlines). Run times are estimates for this Mac (18 cores, CPU k-Wave) from the
 v1 real-data cases (`docs/dev/v1-real-data.md`) and the paper's own Fig. 9; the paper ran on a
 Quadro RTX 6000.
+
+## Decision (2026-12-02, developer)
+Reproduce all three, on the cluster, in this priority; none is run in PR #63, the figure work is a wave-2 piece:
+1. **Part I Fig. 10** (hybrid vs full pipeline, 1 / 3 / 30 %) and **Part I Fig. 7** (radial response of one bubble), first;
+2. then **Part II Fig. 4** (AM imaging of 10 polydisperse vs monodisperse bubbles, renal branch) and **Part I Fig. 11** (brain arteriole, L22-14v).
 
 ## Part I (numerical methods)
 
