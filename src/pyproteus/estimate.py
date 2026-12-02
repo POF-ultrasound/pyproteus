@@ -65,6 +65,8 @@ PYTHON_BASE_BYTES = 300 * 2**20
 #: memory of the CUDA runtime libraries, on top of the arrays. Measured once on an RTX 6000 (peak
 #: 0.27 GB device, 1.09 GB host for one worker on the pipe case against 0.04 / 0.36 GB without
 #: these items); re-measure with ``tools/bench/scaling.py``.
+#: Minimum extra time (s) the longer k-Wave calibration run must add over the shorter one.
+KWAVE_CALIBRATION_MIN_SPAN_S = 3.0
 CUDA_CONTEXT_BYTES = 250 * 2**20
 CUDA_HOST_BYTES = 500 * 2**20
 #: Bytes per bubble and mass-source sample of the bubble stage (ODE solver, interpolation and
@@ -536,27 +538,37 @@ def _kwave_step_time(
     mask[shape[0] // 2, shape[1] // 2, shape[2] // 2] = True
     src = _PointSource(mask, steps[1])
     sensor = {"mask": mask, "record": ("p",)}
+    max_steps = max(int(q["steps_kwave"]), steps[1])
     slopes = []
+    n_hi = steps[1]
     with tempfile.TemporaryDirectory() as tmp:
         rp["DATA_PATH"] = tmp
+
+        def timed_run(n: int) -> float:
+            say(f"k-Wave calibration: {n} steps on {grid.full_size} points")
+            src.nt = n
+            t0 = time.perf_counter()
+            run_simulation(
+                rp,
+                KGrid(shape, (grid.dx, grid.dy, grid.dz), grid.dt, n),
+                medium,
+                src.as_dict(),
+                sensor,
+                num_threads=num_threads,
+            )
+            return time.perf_counter() - t0
+
         for _ in range(max(1, repeats)):
-            times = []
-            for n in steps:
-                say(f"k-Wave calibration: {n} steps on {grid.full_size} points")
-                src.nt = n
-                t0 = time.perf_counter()
-                run_simulation(
-                    rp,
-                    KGrid(shape, (grid.dx, grid.dy, grid.dz), grid.dt, n),
-                    medium,
-                    src.as_dict(),
-                    sensor,
-                    num_threads=num_threads,
-                )
-                times.append(time.perf_counter() - t0)
-            slope = (times[1] - times[0]) / (steps[1] - steps[0])
+            t_lo = timed_run(steps[0])
+            t_hi = timed_run(n_hi)
+            # a run has about a second of start-up noise: on a fast device (GPU) the step span must
+            # be long enough that the noise is small against the time it adds (first repeat decides)
+            while t_hi - t_lo < KWAVE_CALIBRATION_MIN_SPAN_S and n_hi < max_steps:
+                n_hi = min(max_steps, n_hi * 4)
+                t_hi = timed_run(n_hi)
+            slope = (t_hi - t_lo) / (n_hi - steps[0])
             if slope <= 0:  # noise on a tiny grid: fall back to the average of the longer run
-                slope = times[1] / steps[1]
+                slope = t_hi / n_hi
             slopes.append(slope)
     # best of the repeats: a slow slope is a disturbance (another job, a slow first call), not the machine
     return float(min(slopes))
