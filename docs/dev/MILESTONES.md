@@ -200,18 +200,18 @@ Cluster tooling (Slurm templates, containers) and `pyproteus sweep` moved out of
 
 ## 1.0: parity release
 
+Plan: D-41. Parity confirmed; nothing published yet.
+
 ### Release checklist
-- [ ] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS)
+- [ ] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited
 - [ ] Parity report generated from test output; every module within its comparison class
-- [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks and planned fixes
-- [ ] Notebooks for every MATLAB example script
+- [ ] Full-pipeline runs on real data vs MATLAB: renal tree, rat brain, pipe
+- [ ] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (D-41)
+- [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix
+- [ ] Example notebooks for every run mode and use case (not MATLAB example ports)
 - [ ] One T-UFFC figure reproduced
-- [ ] Reference data published on Zenodo (versioned)
-- [ ] GPU and cluster runs on a university machine
-- [ ] CITATION.cff with software DOI; CHANGELOG
-- [ ] Trusted publishing to PyPI; tag `v1.0.0`
-- [ ] Announce (IUS, k-Wave forum, mailing lists); label good first issues
-- [ ] MATLAB PROTEUS README points to pyproteus; archive mode announced
+- [ ] GPU and cluster runs on a university machine (M5 hardware validation)
+- [ ] CHANGELOG; tag `v1.0.0` on GitHub (no PyPI, no announcement yet)
 
 ## Post-parity improvements (1.x backlog)
 
@@ -222,7 +222,18 @@ Cluster tooling (Slurm templates, containers) and `pyproteus sweep` moved out of
 - [ ] Kramers–Kronig finite reference frequency for all attenuation powers (D-23, Q-130)
 - [ ] Fix ported quirks listed in `docs/QUIRKS.md` (timer, batch-dependent ODEs, parallel randomness, `alpha_mode` Q-1, ...)
 
-## 1.1: GUI
+## 1.1: native release (D-41)
+
+- [ ] Drop MATLAB parity: "native" the only path, parity-only code and MatlabRNG removed, `.mat` export kept as interop only
+- [ ] MATLAB references out of docstrings (short provenance notes only); Pythonic APIs replace pure ports
+- [ ] Phase B CI gating (below); oracle tests archived, non-gating
+- [ ] Documentation site linked from the repo: tutorials and how-tos, full API reference, workflows, behaviours, limitations, quirks
+- [ ] Reference data on Zenodo (versioned); CITATION.cff with software DOI
+- [ ] Trusted publishing to PyPI; tag `v1.1.0`
+- [ ] Short software paper; announce (IUS, k-Wave forum, mailing lists); good first issues
+- [ ] MATLAB PROTEUS README points to pyproteus; archive mode announced
+
+## 1.1: GUI (planned with the native release)
 
 Plan: pyproteus Roadmap §12. GUI. Starts after M4 (D-29): a new design, not a port of the MATLAB apps; every design and style choice is discussed with the developer first.
 
