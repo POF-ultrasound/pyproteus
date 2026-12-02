@@ -69,6 +69,13 @@ def record(
     ``cls``: comparison class (ROADMAP §4, e.g. ``"end-to-end RF"``); ``unit`` a short
     note on what the numbers are (``"× max|RF|"``). No-op outside an oracle test.
     """
+    if _current is None:
+        return
+    with contextlib.suppress(Exception):  # recording must never break a test
+        _record(label, measured, tolerance, cls, unit)
+
+
+def _record(label: str, measured: Any, tolerance: Any, cls: str | None, unit: str) -> None:
     measured, tolerance = float(measured), float(tolerance)
     ratio = measured / tolerance if tolerance > 0 else (0.0 if measured == 0 else np.inf)
     _add({"kind": "custom", "label": label, "measured": measured, "tolerance": tolerance,
@@ -135,6 +142,13 @@ def _isnan(a: np.ndarray) -> np.ndarray:
 
 def rel(err: float, scale: float, rel_tol: float) -> None:
     """Record :func:`tests.oracle.helpers.assert_rel` (``err ≤ rel_tol · scale``)."""
+    if _current is None:
+        return
+    with contextlib.suppress(Exception):
+        _rel(err, scale, rel_tol)
+
+
+def _rel(err: Any, scale: Any, rel_tol: float) -> None:
     scale = max(float(scale), np.finfo(float).tiny)
     measured = float(err) / scale
     ratio = measured / rel_tol if rel_tol > 0 else (0.0 if err == 0 else np.inf)

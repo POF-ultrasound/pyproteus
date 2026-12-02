@@ -142,7 +142,7 @@ def build_report(doc: dict[str, Any]) -> str:
         w = _worst(records)
         outcomes = [c["outcome"] for c in cases]
         n_pass = outcomes.count("passed")
-        n_fail = sum(o == "failed" for o in outcomes)
+        n_fail = sum(o in ("failed", "error") for o in outcomes)
         n_skip = outcomes.count("skipped")
         module, cls = MODULES.get(file, (file.removeprefix("test_"), "—"))
         if w is not None and w.get("cls"):
@@ -170,7 +170,7 @@ def build_report(doc: dict[str, Any]) -> str:
             m["worst"] = max(m["worst"], ratio)
 
     total = len(tests)
-    n_failed = sum(t["outcome"] == "failed" for t in tests)
+    n_failed = sum(t["outcome"] in ("failed", "error") for t in tests)
     n_skipped = sum(t["outcome"] == "skipped" for t in tests)
     n_cmp = sum(len(t["records"]) for t in tests)
     out = [

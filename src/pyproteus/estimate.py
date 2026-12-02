@@ -488,10 +488,12 @@ def _kwave_step_time(
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.simulation import run_simulation
     from pyproteus.backends.kwave import KGrid
+    from pyproteus.config.compat import compat_mode
 
     setup = _setup(settings)
     s = setup.settings
-    grid = define_grid(s.SimulationParameters, s.Geometry)
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry)
     c0 = float(s.Medium.SpeedOfSound)
     shape = grid.shape
     medium = {
@@ -563,10 +565,12 @@ def _bubble_stage_time(
         get_transducer_integration_points,
     )
     from pyproteus.backends.kwave import KGrid
+    from pyproteus.config.compat import compat_mode
 
     setup = _setup(settings)
     s = setup.settings
-    grid = define_grid(s.SimulationParameters, s.Geometry)
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry)
     T = get_transducer_integration_delays(
         get_transducer_integration_points(s.Transducer, grid), s.Medium
     )

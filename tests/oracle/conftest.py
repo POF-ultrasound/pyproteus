@@ -211,7 +211,7 @@ def _pin_compat_matlab():
     """Parity tests compare the MATLAB-compatible behaviour (D-41): ``compat="matlab"``."""
     from pyproteus.config.compat import compat_mode, set_compat
 
-    previous = set_compat("matlab")  # also for threads and workers started by the test
+    previous = set_compat("matlab")  # threads the test starts; workers use RFRun.compat
     try:
         with compat_mode("matlab"):
             yield

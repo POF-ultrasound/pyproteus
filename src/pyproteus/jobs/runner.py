@@ -413,6 +413,8 @@ def run(
     if compat is not None:
         raw.compat = check_compat(compat)
     mode_compat = get_compat(raw.compat)
+    if mode_compat == "native":  # stored with the run's settings, so DAS of the folder follows it
+        raw.compat = "native"
     pml_rounding = resolve("pml_rounding", pml_rounding, mode_compat)
     jobs = plan(raw, mode=mode)
     log(f"run: mode={mode}, {len(jobs)} job(s), workers={n_proc}, devices={devices}")

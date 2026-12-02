@@ -233,6 +233,7 @@ def settings_validate(
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.setup import setup_run
     from pyproteus.config import Settings
+    from pyproteus.config.compat import compat_mode
 
     s = load_any(path)
     missing = [g for g in Settings.GROUPS if getattr(s, g) is None]
@@ -240,7 +241,8 @@ def settings_validate(
         raise CliError(f"missing settings groups: {', '.join(missing)}")
     s = resolved(s, geometries_path)
     setup = setup_run(s, "", "", resolve_binary=False, check_ground_truth=False)
-    grid = define_grid(s.SimulationParameters, s.Geometry)
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry)
     info(
         f"{path}: OK — grid {grid.shape} + PML {tuple(grid.full_size)}, dt = {grid.dt:.3g} s, "
         f"{len(setup.sequence)} pulse(s) per frame, frames {setup.frames()[0]}..{setup.frames()[-1]}, "

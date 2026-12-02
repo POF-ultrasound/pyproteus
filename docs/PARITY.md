@@ -622,6 +622,14 @@ Options whose default was already native (`step_control`, `self_sense`, DAS `pro
 streamline integrator) keep their MATLAB modes as explicit choices only. Cost = what the MATLAB copy
 costs against the native path. Effort for 1.1 work: S (≤ a day), M (a few days), L (a week or more).
 
+Which switch reaches which item: the run-time items (PML rounding, RNG, DAS, Q-100/102/150/170, medium
+cache) follow `Settings.compat`, `--compat` and `compat=`. The settings-construction checks (Q-30, Q-31,
+Q-32 in `default_settings`/`load_transducer_model`, Q-82, Q-84) and the flow preprocessing (Q-230,
+`generate_streamlines`/`get_probability_density`) run before or outside a run: they follow the ambient
+mode only (`with compat_mode("native"):` or `set_compat("native")`). A resolved native mode is written
+into the run's settings (`settings.toml`, the RF file), so DAS of the folder uses it; settings that pin
+`compat = "matlab"` (as `pyproteus settings new` writes) outrank the ambient mode.
+
 | Item | MATLAB-copy behaviour (where) | Cost | Native alternative | Status in 1.0 |
 |---|---|---|---|---|
 | Q-90 | PML `ceil`, drops a grid point (`define_grid`) | precision | `pml_rounding="floor"` | follows `compat` |

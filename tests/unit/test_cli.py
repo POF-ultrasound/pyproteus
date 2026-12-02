@@ -340,7 +340,18 @@ def test_estimate_compat_native_grid(tiny) -> None:
     """``--compat native`` flips the PML rounding (Q-90): the core grid can change size."""
     out = invoke("estimate", tiny.toml, "--no-time", "--compat", "native").output
     assert "total host RAM" in out
+    assert "(42, 18, 20)" in out  # floor PML (Q-1); matlab: (42, 16, 18)
+    assert "(42, 16, 18)" in invoke("estimate", tiny.toml, "--no-time").output
     assert invoke("estimate", tiny.toml, "--no-time", "--compat", "x", ok=False).exit_code == 1
+
+
+def test_validate_follows_settings_compat(tiny, tmp_path: Path) -> None:
+    s = load_settings_toml(tiny.toml)
+    s.compat = "native"
+    f = tmp_path / "native.toml"
+    save_settings_toml(s, f)
+    assert "grid (42, 18, 20)" in invoke("settings", "validate", f).output  # floor PML (Q-1)
+    assert "grid (42, 16, 18)" in invoke("settings", "validate", tiny.toml).output
 
 
 def test_settings_new_writes_compat(tmp_path: Path) -> None:

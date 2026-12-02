@@ -330,3 +330,39 @@ def test_native_rng_allows_an_infinite_cutoff() -> None:
     assert x.shape == (30, 40, 5) and abs(x.std() - 1) < 0.05 and np.abs(x).max() > 3
     with pytest.raises(NotImplementedError):
         random_truncated_normal(np.inf, [3, 3], MatlabRNG(2))
+
+
+def test_run_identity_is_unchanged_in_the_default_mode() -> None:
+    """Old run folders resume: ``compat=None`` and ``"matlab"`` keep the pre-switch identity."""
+    from pyproteus.config import default_settings
+    from pyproteus.jobs.runner import _run_identity
+
+    def ident(c):
+        s = default_settings()
+        s.compat = c
+        return _run_identity(s, 0, "gt", {"pml_rounding": "ceil"})
+
+    assert ident(None) == ident("matlab") != ident("native")
+
+
+def test_native_medium_fingerprint_is_separate(monkeypatch) -> None:
+    """A native medium never reuses a matlab medium cache, even with ceil PML and MatlabRNG."""
+    from pyproteus.acoustic import main
+    from pyproteus.numerics import MatlabRNG
+
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def spy(settings, **extra):
+        seen.append(extra)
+        raise Stop
+
+    monkeypatch.setattr(main, "medium_fingerprint", spy)
+    setup = types.SimpleNamespace(settings=Settings(), paths=None)
+    for mode in ("matlab", "native"):
+        with compat_mode(mode), pytest.raises(Stop):
+            main._medium(setup, None, MatlabRNG(0), False, False, "ceil")
+    assert "compat" not in seen[0] and seen[1]["compat"] == "native"
+    assert {k: v for k, v in seen[1].items() if k != "compat"} == seen[0]

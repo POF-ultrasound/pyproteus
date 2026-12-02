@@ -79,7 +79,6 @@ def _parity_capture(request, monkeypatch):
 def pytest_runtest_makereport(item, call):
     outcome = yield
     rep = outcome.get_result()
-    entry = getattr(item, "_parity_entry", None)
     if item.config.getoption("--parity-json") is None or not item.get_closest_marker("oracle"):
         return
     if rep.when == "setup" and rep.skipped:
@@ -87,6 +86,8 @@ def pytest_runtest_makereport(item, call):
             {"nodeid": item.nodeid, "outcome": "skipped", "records": [],
              "reason": str(rep.longrepr[-1]) if isinstance(rep.longrepr, tuple) else ""}
         )  # fmt: skip
+    elif rep.when == "setup" and rep.failed:  # e.g. the engine did not start: not silent
+        _PARITY_ENTRIES.append({"nodeid": item.nodeid, "outcome": "error", "records": []})
     elif rep.when == "call":
         item._parity_outcome = "skipped" if rep.skipped else rep.outcome
         item._parity_duration = rep.duration

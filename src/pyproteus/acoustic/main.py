@@ -131,6 +131,8 @@ def _medium(
 ) -> dict[str, Any]:
     s = setup.settings
     extra = {} if pml_rounding == "ceil" else {"pml_rounding": pml_rounding}
+    if get_compat() == "native":  # a native medium never reuses a matlab cache (and back)
+        extra["compat"] = "native"
     fp = medium_fingerprint(s, seed=rng.seed, state=_rng_state(rng), **extra)
     path = setup.paths.medium_cache
     if use_cache:
@@ -496,6 +498,8 @@ def main_RF(
     s = setup.settings
     if compat is not None:
         s.compat = compat
+    if get_compat(s.compat) == "native":  # an ambient native mode is stored with the RF file
+        s.compat = "native"
     n_frames = int(_struct.scalar(s.Acquisition.NumberOfFrames))
     say = print if verbose else (lambda *a, **k: None)
     say(f"RF data will be saved in: {setup.paths.rf_file}")
@@ -600,6 +604,8 @@ def main_pressure_field(
     s = setup.settings
     if compat is not None:
         s.compat = compat
+    if get_compat(s.compat) == "native":
+        s.compat = "native"
     if not save:
         s.Medium.Save = False
     with compat_mode(s.compat):

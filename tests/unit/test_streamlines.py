@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from pyproteus.config import load_frame
+from pyproteus.config.compat import compat_mode
 from pyproteus.flow import (
     GridFlowField,
     VesselStruct,
@@ -253,9 +254,12 @@ def test_probability_density_x_component_quirk(pipe):
         v.velocities[sel] = np.array([0.0, 0.01, 0.0])
         proteus = get_probability_density(pts, v, g, [1.0, 0, 0], 5, 1.0)
         anyflow = get_probability_density(pts, v, g, [1.0, 0, 0], 5, 1.0, "any")
+        with compat_mode("native"):  # the default follows the compat mode (D-41)
+            native = get_probability_density(pts, v, g, [1.0, 0, 0], 5, 1.0)
     finally:
         v.velocities[:] = saved
     assert anyflow.points.shape[0] > proteus.points.shape[0] > 0
+    np.testing.assert_array_equal(native.points, anyflow.points)
 
 
 # ------------------------------------------------------------------ ground truth file
