@@ -210,24 +210,41 @@ def stage_kwave(args, settings: Path, gt: Path, cpus: list[int], out: Path) -> l
         "import json,sys;from pyproteus.config import load_settings_toml as load_settings;"
         "from pyproteus import estimate as E;"
         "s=load_settings(sys.argv[1]);q=E.estimate_memory(s,ground_truth=sys.argv[2]).quantities;"
-        "t=E._kwave_step_time(s,q,(4,12),lambda m:None,None,int(sys.argv[3]));"
-        "print('JSON'+json.dumps({'s_per_step':t,'grid':q.get('grid_points')}))"
+        "import os;n0,n1,rep=int(sys.argv[4]),int(sys.argv[5]),int(sys.argv[6]);"
+        "ts=[];l0=os.getloadavg()[0]\n"
+        "for _ in range(rep): ts.append(E._kwave_step_time(s,q,(n0,n1),lambda m:None,None,int(sys.argv[3])))\n"
+        "print('JSON'+json.dumps({'samples':ts,'load_before':l0,'load_after':os.getloadavg()[0]}))"
     )
     rows = []
     for t in args.threads_list:
         if t > len(cpus):
             continue
         m = measure(
-            [sys.executable, "-c", code, str(settings), str(gt), str(t)],
+            [
+                sys.executable,
+                "-c",
+                code,
+                str(settings),
+                str(gt),
+                str(t),
+                str(args.kwave_steps[0]),
+                str(args.kwave_steps[1]),
+                str(args.repeats),
+            ],
             cpus[:t],
             out / f"kwave_t{t}.log",
             args.device,
             child_env(),
         )
         line = [x for x in Path(m["log"]).read_text().splitlines() if x.startswith("JSON")]
-        rows.append({"threads": t, **(json.loads(line[-1][4:]) if line else {}), **m})
+        res = json.loads(line[-1][4:]) if line else {}
+        smp = sorted(res.get("samples", []))
+        res["s_per_step"] = smp[len(smp) // 2] if smp else float("nan")  # median
+        res["min"], res["max"] = (smp[0], smp[-1]) if smp else (float("nan"),) * 2
+        rows.append({"threads": t, **res, **m})
         print(
-            f"  k-Wave {t:>2} thread(s): {rows[-1].get('s_per_step', float('nan')):.4f} s/step",
+            f"  k-Wave {t:>2} thread(s): median {rows[-1]['s_per_step']:.4f} s/step "
+            f"(min {rows[-1]['min']:.4f}, max {rows[-1]['max']:.4f}; load {rows[-1].get('load_before', float('nan')):.1f})",
             flush=True,
         )
     return rows
@@ -296,8 +313,8 @@ def report_md(rep: dict) -> str:
     if rep.get("kwave"):
         L += [
             "## k-Wave time per step vs threads\n",
-            "| threads | s/step | speedup | efficiency |",
-            "|---|---|---|---|",
+            "| threads | median s/step | min | max | load | speedup | efficiency |",
+            "|---|---|---|---|---|---|---|",
         ]
         base = rep["kwave"][0]
         for r in rep["kwave"]:
@@ -307,7 +324,9 @@ def report_md(rep: dict) -> str:
                 else float("nan")
             )
             L.append(
-                f"| {r['threads']} | {r.get('s_per_step', float('nan')):.4f} | {sp:.2f} | {sp / r['threads'] * base['threads']:.2f} |"
+                f"| {r['threads']} | {r.get('s_per_step', float('nan')):.4f} | {r.get('min', float('nan')):.4f} "
+                f"| {r.get('max', float('nan')):.4f} | {r.get('load_before', float('nan')):.1f} | {sp:.2f} "
+                f"| {sp / r['threads'] * base['threads']:.2f} |"
             )
     if rep.get("workers"):
         L += [
@@ -382,9 +401,14 @@ def main() -> int:
     ap.add_argument("--bubbles", type=int, default=40)
     ap.add_argument("--stages", default="estimate,kwave,workers")
     ap.add_argument("--threads-list", default="1,2,4,8,16")
+    ap.add_argument("--kwave-steps", default="20,100", help="steps of the two timing runs (slope)")
+    ap.add_argument(
+        "--repeats", type=int, default=3, help="k-Wave slope measurements per thread count"
+    )
     ap.add_argument("--workers-list", default="1,2,4,8")
     args = ap.parse_args()
     args.threads_list = [int(x) for x in args.threads_list.split(",")]
+    args.kwave_steps = [int(x) for x in args.kwave_steps.split(",")]
     args.workers_list = [int(x) for x in args.workers_list.split(",")]
     cpus = parse_cpus(args.cpus)
     out = args.out.resolve()
