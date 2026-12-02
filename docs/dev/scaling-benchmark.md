@@ -24,3 +24,9 @@ python tools/bench/scaling.py --out bench_real --settings settings_gpu.toml --gr
 Stages: `--stages estimate,kwave,workers` (default all). Output: `report.json`, `report.md`. Run it on an idle
 node (no other job on the pinned CPUs or the GPU), otherwise the numbers measure the neighbours.
 RAM and GPU peaks are only recorded on Linux with `nvidia-smi`; on macOS those columns read n/a.
+
+## Results so far (first node)
+- k-Wave on the real renal grid (2.6 M points): 9.25× at 16 threads (efficiency 0.58; ≈ 1.0 up to 4). The 72×48×50 smoke-test grid does not scale with threads at all (too small).
+- Unpinned runs on a shared 64-CPU node were ~11× slower per step than pinned runs (the binary took all 64 threads): pin with `taskset`.
+- GPU, frame jobs: 4 workers × 4 threads is 5.9× faster than 1 worker × 16 threads (the bubble stage does not use many threads well); per-worker host RAM 0.75–1.1 GB, device 0.25 GB.
+- `estimate` before the fix: time 4–16× too high (4/12-step k-Wave slope and a cold first bubble-stage call), RAM 3× and GPU memory 6.7× too low (no CUDA context). After: k-Wave slope from 10/40 steps, best of 2; bubble stage with a warm-up and a least-squares fit over 4/8/16 bubbles; `CUDA_CONTEXT_BYTES` and `CUDA_HOST_BYTES` added. On the Mac: measured / estimate 1.6 (was 4.7); the node numbers need a rerun of the benchmark.
