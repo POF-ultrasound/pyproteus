@@ -13,6 +13,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
+from pyproteus.config.compat import check_compat, get_compat, resolve
 from pyproteus.config.models import Settings
 from pyproteus.io.groundtruth import GroundTruth, resolve_ground_truth_h5, write_ground_truth
 
@@ -181,7 +182,7 @@ def _shared_stage(
     """
     from pyproteus.acoustic.main import prepare_rf_run
     from pyproteus.io.frames import MediumCacheMismatch
-    from pyproteus.numerics import MatlabRNG
+    from pyproteus.numerics import make_rng
 
     cached = _load_context(rd)
     if cached and cached.get("key") == key and set(frames) <= set(cached["run"].frames):
@@ -193,19 +194,19 @@ def _shared_stage(
             _dump_context(rd, key, run)  # workers load the file
         return run
     say(f"shared stage: grid, medium, transducer, transmit runs for frames {frames}")
-    kw = {**options, **runtime}
+    kw = {k: v for k, v in {**options, **runtime}.items() if k not in ("compat", "rng")}
     try:
         run = prepare_rf_run(
             setup,
             frames,
-            rng=MatlabRNG(seed),
+            rng=make_rng(seed, options["rng"]),
             use_medium_cache=setup.paths.medium_cache.is_file(),
             verbose=False,
             **kw,
         )
     except MediumCacheMismatch:
         setup.paths.medium_cache.unlink()
-        run = prepare_rf_run(setup, frames, rng=MatlabRNG(seed), verbose=False, **kw)
+        run = prepare_rf_run(setup, frames, rng=make_rng(seed, options["rng"]), verbose=False, **kw)
     _dump_context(rd, key, run)
     return run
 
@@ -348,7 +349,8 @@ def run(
     step_control: str = "independent",
     gridded_receive: bool | None = None,
     self_sense_jobs: int = 1,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
+    compat: str | None = None,
     verbose: bool = False,
 ) -> RunResult:
     """Run a simulation as jobs in the run folder ``run_dir`` (D-40); resumable.
@@ -360,7 +362,7 @@ def run(
     contiguous ranges, each computed by one process into ``rf_<start>-<end>.h5``
     (D-28). When every frame is written the parts are merged into ``rf.h5``
     (``merge_parts``; parts deleted unless ``keep_parts``). The RF equals the one
-    of a single-process :func:`~pyproteus.acoustic.main_RF` with ``rng=MatlabRNG(seed)``.
+    of a single-process :func:`~pyproteus.acoustic.main_RF` with ``rng=make_rng(seed)``.
 
     ``mode="pressure_field"`` (``main_pressure_field``): one job, writes
     ``pressure_maps.h5``; ``workers`` is ignored.
@@ -380,7 +382,9 @@ def run(
     parts); ``False`` deletes earlier outputs of the folder first. Each frame
     stores its job record (worker, host, device, threads, seconds); the RF files
     store the settings, seed and package versions. The remaining keywords are
-    those of :func:`~pyproteus.acoustic.main_RF`.
+    those of :func:`~pyproteus.acoustic.main_RF`; ``compat`` (D-41) overrides
+    ``Settings.compat`` and is stored with the run's settings, and the medium
+    stream is the mode's (``MatlabRNG(seed)`` under ``"matlab"``).
     """
     t_start = time.perf_counter()
     if mode not in ("rf", "pressure_field"):
@@ -406,6 +410,10 @@ def run(
         say(msg)
 
     raw = _load_settings(settings)
+    if compat is not None:
+        raw.compat = check_compat(compat)
+    mode_compat = get_compat(raw.compat)
+    pml_rounding = resolve("pml_rounding", pml_rounding, mode_compat)
     jobs = plan(raw, mode=mode)
     log(f"run: mode={mode}, {len(jobs)} job(s), workers={n_proc}, devices={devices}")
     common = {
@@ -429,9 +437,17 @@ def run(
         "step_control": step_control,
         "gridded_receive": gridded_receive,
         "pml_rounding": pml_rounding,
+        "compat": mode_compat,
+        "rng": resolve("rng", None, mode_compat),
     }
     runtime = {"binary_env": binary_env, "self_sense_jobs": self_sense_jobs}
-    identity = _run_identity(setup.settings, seed, gt_fp, options)
+    # runs in the default mode keep the identity they had before the switch existed
+    ident = (
+        options
+        if mode_compat == "native"
+        else {k: v for k, v in options.items() if k not in ("compat", "rng")}
+    )
+    identity = _run_identity(setup.settings, seed, gt_fp, ident)
     stored = rd.read_manifest().get("identity")
     if done and stored is not None and stored != identity:
         what = [k.replace("_", " ") for k in identity if identity[k] != stored.get(k)]
@@ -540,7 +556,7 @@ def _run_pressure_field(
     log: Any,
 ) -> RunResult:
     from pyproteus.acoustic.main import main_pressure_field
-    from pyproteus.numerics import MatlabRNG
+    from pyproteus.numerics import make_rng
 
     if resume and rd.pressure_maps.is_file():
         log("resume: pressure_maps.h5 already written")
@@ -548,7 +564,10 @@ def _run_pressure_field(
     rd.write_settings(settings)
     rd.write_manifest({"mode": "pressure_field", "seed": seed, "versions": _versions()})
     t0 = time.perf_counter()
-    main_pressure_field(settings, rd.root, rng=MatlabRNG(seed), pml_rounding=pml_rounding, **common)
+    main_pressure_field(
+        settings, rd.root, rng=make_rng(seed, resolve("rng", None, get_compat(settings.compat))),
+        pml_rounding=pml_rounding, **common,
+    )  # fmt: skip
     timing = {"jobs": {"pressure_field": time.perf_counter() - t0}}
     timing["total_s"] = time.perf_counter() - t_start
     rd.append_timing({"mode": "pressure_field", **timing})

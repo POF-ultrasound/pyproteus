@@ -22,6 +22,7 @@ from hypothesis import strategies as st
 
 from pyproteus import data
 from pyproteus import microbubble as mb
+from tests import parity
 from tests.oracle.helpers import ORACLE_SETTINGS, from_matlab, put, row, vec
 
 RTOL = 1e-9
@@ -444,6 +445,7 @@ def test_calc_bubble_response(matlab_engine, name: str, step_control: str) -> No
         f"{name}: fraction of the class {err.max():.3f} (of the D-13 bound {d13.max():.1f}); "
         f"max R/R0 {np.max(R_ref / R0[:, None], axis=1)}"
     )
+    parity.bounded(err, 1, "test_microbubble_model:447")
     assert np.all(err <= 1), err
 
 
@@ -471,4 +473,5 @@ def test_matlab_batch_dependence(matlab_engine) -> None:
     d13 = ode_errors(R0[1:2], T1, R_b[1:2], Rd_b[1:2], R_1, Rd_1, 10 * ODE_REL, ODE_ABS)
     print(f"MATLAB batch vs alone: fraction of the class {err.ravel()}, of D-13 {d13.ravel()}")
     assert d13.max() > 1  # documents that D-13 is not met by MATLAB itself
+    parity.bounded(err, 1, "test_microbubble_model:474")
     assert np.all(err <= 1)

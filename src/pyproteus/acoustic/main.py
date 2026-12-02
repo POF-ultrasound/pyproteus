@@ -36,6 +36,7 @@ import h5py
 import numpy as np
 
 from pyproteus.backends.kwave import KGrid
+from pyproteus.config.compat import Compat, compat_mode, get_compat, resolve
 from pyproteus.config.models import Settings
 from pyproteus.io.frames import (
     RFWriter,
@@ -44,7 +45,7 @@ from pyproteus.io.frames import (
     save_medium_cache,
 )
 from pyproteus.medium import define_medium
-from pyproteus.numerics import MatlabRNG
+from pyproteus.numerics import MatlabRNG, NumpyRNG, make_rng
 
 from . import _struct
 from .grid import Grid, define_grid
@@ -106,10 +107,14 @@ class Prepared:
     mask_idx_trans: np.ndarray
 
 
-def _rng_state(rng: MatlabRNG) -> str:
+def _rng_state(rng: MatlabRNG | NumpyRNG) -> str:
     """Hash of the stream position, so an advanced stream gets another fingerprint."""
     import hashlib
+    import json
 
+    if isinstance(rng, NumpyRNG):
+        doc = json.dumps(rng.get_state(), sort_keys=True, default=str)
+        return "numpy-" + hashlib.sha256(doc.encode()).hexdigest()[:16]
     name, keys, pos, has_gauss, cached = rng._rs.get_state()
     h = hashlib.sha256(np.asarray(keys).tobytes())
     h.update(f"{name}{pos}{has_gauss}{cached!r}".encode())
@@ -117,10 +122,16 @@ def _rng_state(rng: MatlabRNG) -> str:
 
 
 def _medium(
-    setup: RunSetup, grid: Grid, rng: MatlabRNG, use_cache: bool, save: bool
+    setup: RunSetup,
+    grid: Grid,
+    rng: MatlabRNG | NumpyRNG,
+    use_cache: bool,
+    save: bool,
+    pml_rounding: str = "ceil",
 ) -> dict[str, Any]:
     s = setup.settings
-    fp = medium_fingerprint(s, seed=rng.seed, state=_rng_state(rng))
+    extra = {} if pml_rounding == "ceil" else {"pml_rounding": pml_rounding}
+    fp = medium_fingerprint(s, seed=rng.seed, state=_rng_state(rng), **extra)
     path = setup.paths.medium_cache
     if use_cache:
         if path.is_file():
@@ -143,21 +154,31 @@ def _medium(
 def prepare_simulation(
     setup: RunSetup,
     *,
-    rng: MatlabRNG | None = None,
+    rng: MatlabRNG | NumpyRNG | None = None,
     use_medium_cache: bool = False,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
 ) -> Prepared:
     """``main_RF.m`` from ``define_grid`` to ``define_sensor_transducer``.
 
     Grid → k-Wave grid → medium (cache) → transducer integration points and
     delays → travel times (``run_param.tr``) → ``preprocess_transmit`` →
-    transducer sensor and weights.
+    transducer sensor and weights. ``rng`` defaults to seed 0 of the compat
+    mode's stream (:func:`~pyproteus.numerics.make_rng`: ``MatlabRNG(0)`` under
+    ``"matlab"``); ``pml_rounding`` to the mode's (``"ceil"`` under ``"matlab"``).
     """
+    with compat_mode(setup.settings.compat):
+        pml = resolve("pml_rounding", pml_rounding)
+        return _prepare_simulation(setup, rng, use_medium_cache, pml)
+
+
+def _prepare_simulation(
+    setup: RunSetup, rng: MatlabRNG | NumpyRNG | None, use_medium_cache: bool, pml_rounding: str
+) -> Prepared:
     s = setup.settings
-    rng = MatlabRNG(0) if rng is None else rng
+    rng = make_rng(0) if rng is None else rng
     grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
     save = bool(_struct.get(s.Medium, "Save", True)) and not use_medium_cache
-    medium = _medium(setup, grid, rng, use_medium_cache, save)
+    medium = _medium(setup, grid, rng, use_medium_cache, save, pml_rounding)
     T = get_transducer_integration_points(s.Transducer, grid)
     T = get_transducer_integration_delays(T, s.Medium)
     run_param = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)
@@ -216,6 +237,7 @@ class RFRun:
     self_sense_jobs: int = 1
     binary_env: Any = None
     num_threads: int | None = None
+    compat: Compat = "matlab"  # mode the run was prepared in; simulate_frame runs in it
 
     @property
     def n_frames(self) -> int:
@@ -226,7 +248,7 @@ def prepare_rf_run(
     setup: RunSetup,
     frames: list[int],
     *,
-    rng: MatlabRNG | None = None,
+    rng: MatlabRNG | NumpyRNG | None = None,
     use_medium_cache: bool = False,
     self_sense: SelfSenseMode = "impulse_response",
     step_control: str = "independent",
@@ -234,7 +256,7 @@ def prepare_rf_run(
     binary_env: Any = None,
     num_threads: int | None = None,
     self_sense_jobs: int = 1,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
     verbose: bool = True,
 ) -> RFRun:
     """``main_RF.m`` up to its frame loop, for the frames ``frames``.
@@ -243,6 +265,30 @@ def prepare_rf_run(
     ``frames`` (plus the transducer in the hybrid simulation) and the first
     k-Wave run of each pulse of the sequence.
     """
+    with compat_mode(setup.settings.compat):
+        return _prepare_rf_run(
+            setup, frames, rng=rng, use_medium_cache=use_medium_cache, self_sense=self_sense,
+            step_control=step_control, gridded_receive=gridded_receive, binary_env=binary_env,
+            num_threads=num_threads, self_sense_jobs=self_sense_jobs,
+            pml_rounding=resolve("pml_rounding", pml_rounding), verbose=verbose,
+        )  # fmt: skip
+
+
+def _prepare_rf_run(
+    setup: RunSetup,
+    frames: list[int],
+    *,
+    rng: MatlabRNG | NumpyRNG | None,
+    use_medium_cache: bool,
+    self_sense: SelfSenseMode,
+    step_control: str,
+    gridded_receive: bool | None,
+    binary_env: Any,
+    num_threads: int | None,
+    self_sense_jobs: int,
+    pml_rounding: str,
+    verbose: bool,
+) -> RFRun:
     s = setup.settings
     say = print if verbose else (lambda *a, **k: None)
     gt = setup.paths.ground_truth
@@ -306,6 +352,7 @@ def prepare_rf_run(
         self_sense_jobs=self_sense_jobs,
         binary_env=binary_env,
         num_threads=num_threads,
+        compat=get_compat(),
     )
 
 
@@ -317,6 +364,11 @@ def simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict[
     """
     if frame not in run.frames:
         raise ValueError(f"frame {frame} was not prepared (frames {run.frames})")
+    with compat_mode(run.compat):
+        return _simulate_frame(run, frame)
+
+
+def _simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict[str, np.ndarray]]]:
     s, prep, grid = run.setup.settings, run.prep, run.prep.grid
     gt = run.setup.paths.ground_truth
     n_frames = run.n_frames
@@ -401,7 +453,8 @@ def main_RF(
     binary_env: Any = None,
     num_threads: int | None = None,
     self_sense_jobs: int = 1,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
+    compat: Compat | None = None,
     verbose: bool = True,
 ) -> Path:
     """Port of ``main_RF.m``: simulate the RF data of frames ``StartFrame..EndFrame``.
@@ -423,6 +476,10 @@ def main_RF(
 
     ``gridded_receive``: see :func:`~pyproteus.acoustic.simulators.hybrid_simulator`
     (default: gridded on the CPU, exact on the GPU, D-31).
+
+    ``compat`` (D-41): ``"matlab"`` or ``"native"`` behaviour of the parity-only
+    choices (:mod:`pyproteus.config.compat`); default ``Settings.compat``, then the
+    mode in effect. Options given explicitly (``pml_rounding``, ``rng``) win.
     """
     setup = setup_run(
         settingsfile,
@@ -437,6 +494,8 @@ def main_RF(
         geometries_path=geometries_path,
     )
     s = setup.settings
+    if compat is not None:
+        s.compat = compat
     n_frames = int(_struct.scalar(s.Acquisition.NumberOfFrames))
     say = print if verbose else (lambda *a, **k: None)
     say(f"RF data will be saved in: {setup.paths.rf_file}")
@@ -516,8 +575,9 @@ def main_pressure_field(
     geometries_path: str | PathLike[str] | None = None,
     binary_env: Any = None,
     num_threads: int | None = None,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
     save: bool = True,
+    compat: Compat | None = None,
 ) -> PressureMaps:
     """Port of ``main_pressure_field.m``: peak pressure maps of the full transmit.
 
@@ -525,6 +585,7 @@ def main_pressure_field(
     ``p_max`` and ``p_min`` in the planes ``z ≈ 0`` and ``y ≈ 0`` (first grid
     index closest to 0). With ``save``, writes ``<savefolder>/pressure_maps.h5``
     (MATLAB ``pressure_maps.mat``) and ``medium.h5`` when ``Medium.Save``.
+    ``compat``: as in :func:`main_RF`.
     """
     setup = setup_run(
         settingsfile,
@@ -537,8 +598,23 @@ def main_pressure_field(
         check_ground_truth=False,
     )
     s = setup.settings
+    if compat is not None:
+        s.compat = compat
     if not save:
         s.Medium.Save = False
+    with compat_mode(s.compat):
+        return _pressure_field(setup, rng, pml_rounding, binary_env, num_threads, save)
+
+
+def _pressure_field(
+    setup: RunSetup,
+    rng: MatlabRNG | NumpyRNG | None,
+    pml_rounding: str | None,
+    binary_env: Any,
+    num_threads: int | None,
+    save: bool,
+) -> PressureMaps:
+    s = setup.settings
     prep = prepare_simulation(setup, rng=rng, pml_rounding=pml_rounding)
     grid = prep.grid
     src = define_source_transducer(

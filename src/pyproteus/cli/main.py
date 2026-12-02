@@ -150,6 +150,24 @@ def _devices(value: str | None) -> list[int] | None:
         ) from None
 
 
+_COMPAT = Annotated[
+    str | None,
+    typer.Option(
+        "--compat",
+        help='"matlab" (MATLAB PROTEUS parity, the 1.0 default) or "native" (Python fixes and '
+        "faster paths, D-41). Default: the settings' compat, else matlab.",
+    ),
+]
+
+
+def _check_compat_option(value: str | None) -> str | None:
+    from pyproteus.config.compat import COMPAT_VALUES
+
+    if value is not None and value not in COMPAT_VALUES:
+        raise CliError(f"--compat must be one of {', '.join(COMPAT_VALUES)}, got {value!r}")
+    return value
+
+
 # ----------------------------------------------------------------- settings
 
 
@@ -168,6 +186,7 @@ def settings_new(
 
     _check_overwrite(path, force)
     s = default_settings(geometry)
+    s.compat = "matlab"
     header = (
         "# pyproteus settings: one table per settings group, MATLAB field names.\n"
         "# Derived values (domain, sampling rate, grid size, delays) are filled in by `pyproteus run`.\n"
@@ -267,6 +286,7 @@ def run(
         ),
     ] = None,
     geometries_path: _GEOMETRIES = None,
+    compat: _COMPAT = None,
 ) -> None:
     """Simulate the RF data (or the pressure field) of a settings file into a run folder.
 
@@ -309,6 +329,7 @@ def run(
         keep_parts=keep_parts,
         gridded_receive=gridded_receive,
         geometries_path=geometries_path,
+        compat=_check_compat_option(compat),
         verbose=True,
     )
     info(
@@ -490,11 +511,14 @@ def estimate(
         bool, typer.Option("--time/--no-time", help="Calibrate the time with a short run.")
     ] = True,
     geometries_path: _GEOMETRIES = None,
+    compat: _COMPAT = None,
 ) -> None:
     """Memory per worker (exact) and run time (from a short calibration run on this machine)."""
     from pyproteus.estimate import calibrate_time, estimate_memory, format_bytes
 
     s = resolved(load_any(settings), geometries_path)
+    if compat is not None:
+        s.compat = _check_compat_option(compat)
     est = estimate_memory(s, ground_truth=ground_truth)
     q = est.quantities
     typer.echo(

@@ -30,6 +30,7 @@ import numpy as np
 import pytest
 
 from pyproteus.acoustic import homogeneous as hom
+from tests import parity
 from tests.oracle.helpers import col, get, put
 
 KWAVE_MATLAB = Path(
@@ -164,6 +165,9 @@ def compare_without_wrap(actual: np.ndarray, expected: np.ndarray, rel: float) -
     strict class is checked on the same cases without the far sources.
     """
     keep = np.setdiff1d(np.arange(actual.shape[0]), FAR_ROWS)
+    parity.record(
+        "test_homogeneous:167", rel_err(actual[keep], expected[keep]), max(rel, LONG_FFT_REL)
+    )
     assert rel_err(actual[keep], expected[keep]) <= max(rel, LONG_FFT_REL)
     scale = np.max(np.abs(expected[keep]))
     # band-limited leakage of the abrupt source onset only (measured ≤ 4e-7 × max)
@@ -235,6 +239,7 @@ def test_calc_scatter_attenuated_single(keng: Any) -> None:
     exp_single = matlab_scatter(keng, ms.astype(np.float32), med, DT, nt, near.astype(np.float32))
     exp_double = matlab_scatter(keng, ms, med, DT, nt, near)
     actual = hom.calc_scatter_attenuated(ms.astype(np.float32), med, {"dt": DT, "Nt": nt}, near)
+    parity.record("test_homogeneous:238", rel_err(actual, exp_single), SINGLE_REL)
     assert rel_err(actual, exp_single) <= SINGLE_REL
     assert rel_err(actual, exp_double) <= rel_err(exp_single, exp_double)
 
@@ -429,6 +434,7 @@ def test_run_simulation_homogeneous_bubbles_no_dispersion(
     source = {"points": pts, "mass_source": ms}
     expected = matlab_run(keng, run_param, kgrid, medium, source, {"points": pts})
     actual = hom.run_simulation_homogeneous(run_param, kgrid, medium, source, {"points": pts})["p"]
+    parity.record("test_homogeneous:432", rel_err(actual, expected), REL)
     assert rel_err(actual, expected) <= REL
 
 
@@ -467,4 +473,5 @@ def test_average_medium(keng: Any) -> None:
     actual = hom.run_simulation_homogeneous(
         run_param, {"dt": DT, "Nt": 128}, medium, source, {"points": sen}
     )["p"]
+    parity.record("test_homogeneous:470", rel_err(actual, expected), REL)
     assert rel_err(actual, expected) <= REL

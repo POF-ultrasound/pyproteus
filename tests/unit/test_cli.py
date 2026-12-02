@@ -225,12 +225,16 @@ def test_run_passes_options_to_jobs(tiny, tmp_path: Path, monkeypatch) -> None:
     assert kw == {
         "ground_truth": tiny.h5, "mode": "rf", "workers": 3, "devices": [0, 1], "resume": False,
         "seed": 4, "keep_parts": True, "gridded_receive": False, "geometries_path": None,
-        "verbose": True,
+        "compat": None, "verbose": True,
     }  # fmt: skip
     assert settings.SimulationParameters.GridSize is not None  # derived settings resolved
     assert res.output.strip().endswith(str(run_dir / "rf.h5"))
     invoke("run", tiny.toml, "--out", run_dir, "--mode", "pressure-field")
     assert calls[-1][2]["mode"] == "pressure_field" and calls[-1][2]["ground_truth"] is None
+    invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir, "--compat", "native")
+    assert calls[-1][2]["compat"] == "native"
+    res = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--compat", "fast", ok=False)
+    assert res.exit_code == 1 and "--compat must be one of matlab, native" in res.output
 
 
 @pytest.mark.slow
@@ -330,6 +334,21 @@ def _again(settings: Path, vtu: Path, out: Path) -> Path:
 def test_estimate_memory_only(tiny) -> None:
     out = invoke("estimate", tiny.toml, "--no-time", "--workers", "4").output
     assert "k-Wave grid fields" in out and "total host RAM" in out and "4 workers" in out
+
+
+def test_estimate_compat_native_grid(tiny) -> None:
+    """``--compat native`` flips the PML rounding (Q-90): the core grid can change size."""
+    out = invoke("estimate", tiny.toml, "--no-time", "--compat", "native").output
+    assert "total host RAM" in out
+    assert invoke("estimate", tiny.toml, "--no-time", "--compat", "x", ok=False).exit_code == 1
+
+
+def test_settings_new_writes_compat(tmp_path: Path) -> None:
+    f = tmp_path / "s.toml"
+    invoke("settings", "new", f)
+    text = f.read_text()
+    assert text.splitlines()[text.splitlines().index('compat = "matlab"') - 1].startswith("# ")
+    assert load_settings_toml(f).compat == "matlab"
 
 
 def test_estimate_with_ground_truth_folder(tiny) -> None:

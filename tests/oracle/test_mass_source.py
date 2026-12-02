@@ -22,6 +22,7 @@ import pytest
 
 from pyproteus import config, data
 from pyproteus.acoustic import mass_source as ms
+from tests import parity
 from tests.oracle.helpers import from_matlab, put, row, vec
 from tests.oracle.test_microbubble_model import CLASS_ABS, CLASS_REL, g17
 
@@ -185,6 +186,7 @@ def test_compute_bubble_mass_source(keng, tmp_path, name: str, step_control: str
     assert got.shape == ref.shape and got.dtype == np.float64
     err = mass_errors(got, ref, radii)
     print(f"{name} [{step_control}]: worst fraction of the class {err.max():.3f}")
+    parity.bounded(err, 1, "test_mass_source:188")
     assert np.all(err <= 1), err
 
 
@@ -201,6 +203,7 @@ def test_mass_source_single_precision(keng, tmp_path) -> None:
     assert got.dtype == np.float32 and ref.dtype == np.float32
     err = mass_errors(got.astype(float), ref.astype(float), radii)
     print(f"single: worst fraction of the class {err.max():.3f}")
+    parity.bounded(err, 1, "test_mass_source:204")
     assert np.all(err <= 1), err
 
 
@@ -224,5 +227,7 @@ def test_batch_size_sensitivity(keng, tmp_path) -> None:
     print(f"MATLAB 1 vs 7: {rel(m7, m1)}")
     print(f"pyproteus shared 1 vs 7: {rel(g7, g1)}")
     print(f"pyproteus vs MATLAB, batch 1: {rel(g1, m1)}; batch 7: {rel(g7, m7)}")
+    parity.bounded(mass_errors(m7, m1, radii), 1, "test_mass_source:227")
     assert np.all(mass_errors(m7, m1, radii) <= 1)
+    parity.bounded(mass_errors(g7, g1, radii), 1, "test_mass_source:228")
     assert np.all(mass_errors(g7, g1, radii) <= 1)

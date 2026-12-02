@@ -42,6 +42,7 @@ from pyproteus.reconstruction import (
     load_rf_data,
     time_gain_compensation,
 )
+from tests import parity
 from tests.oracle.helpers import ORACLE_SETTINGS, from_matlab, put, row, to_matlab, vec
 
 FLOAT_REL = 1e-9
@@ -581,6 +582,7 @@ def test_das_reconstruction(matlab_engine, tmp_path, case) -> None:
     if dtype == np.float64:
         np.testing.assert_allclose(lin, lin_m, rtol=FLOAT_REL, atol=1e-12)
     else:
+        parity.record("test_das:584", err, SINGLE_IMAGE_ATOL)
         assert err <= SINGLE_IMAGE_ATOL
     # Peaks at the same pixels:
     for f in range(IMG.shape[2]):
@@ -890,6 +892,7 @@ def test_das_reconstruction_general(
     if dtype == np.float64:
         np.testing.assert_allclose(lin, lin_m, rtol=FLOAT_REL, atol=1e-12)
     else:
+        parity.record("test_das:893", err, SINGLE_IMAGE_ATOL)
         assert err <= SINGLE_IMAGE_ATOL
     for f in range(IMG.shape[2]):
         assert np.argmax(IMG[:, :, f]) == np.argmax(IMG_m[:, :, f])

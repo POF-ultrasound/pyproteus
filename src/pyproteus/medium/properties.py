@@ -30,8 +30,11 @@ def assign_medium_properties(medium: Medium | Vessel) -> Medium | Vessel:
     other name takes the **first** row of ``tissue_properties.mat`` whose name
     *contains* ``Tissue`` (MATLAB ``strfind``; quirk Q-30: ``'Muscle'`` selects
     ``'Muscle (along the fibers)'``). Unknown names raise ``ValueError('Tissue
-    not found')``.
+    not found')``. Under ``compat="native"`` (D-41) the name must match exactly.
     """
+    from pyproteus.config.compat import is_native
+
+    exact = is_native("exact_tissue_names")
     M = medium.copy_struct()
     if M.Tissue == "General tissue":
         M.SpeedOfSound = 1540.0
@@ -46,7 +49,10 @@ def assign_medium_properties(medium: Medium | Vessel) -> Medium | Vessel:
         names = tissues["tissue_names"]
         props = tissues["tissue_properties"]
         flat = names.reshape(-1, order="F")
-        matches = [k for k, name in enumerate(flat) if _strfind_nonempty(name, M.Tissue)]
+        if exact:
+            matches = [k for k, name in enumerate(flat) if str(name) == M.Tissue]
+        else:
+            matches = [k for k, name in enumerate(flat) if _strfind_nonempty(name, M.Tissue)]
         if not matches:
             raise ValueError("Tissue not found")
         i = matches[0]
@@ -79,7 +85,15 @@ _LIQUIDS: dict[str, dict[str, float]] = {
 
 
 def assign_liquid_properties(liquid: Vessel, liquid_type: str) -> Vessel:
-    """Port of ``assign_liquid_properties.m``; other types leave ``liquid`` unchanged."""
+    """Port of ``assign_liquid_properties.m``; other types leave ``liquid`` unchanged.
+
+    Under ``compat="native"`` (D-41, Q-31) a type other than ``'Blood'``, ``'Water'``
+    or ``'Custom'`` raises ``ValueError``.
+    """
+    from pyproteus.config.compat import is_native
+
+    if is_native("strict_catalogue_keys") and liquid_type not in (*_LIQUIDS, "Custom"):
+        raise ValueError(f"Liquid not found: {liquid_type!r}")
     L = liquid.copy_struct()
     for k, v in _LIQUIDS.get(liquid_type, {}).items():
         setattr(L, k, v)

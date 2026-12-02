@@ -207,7 +207,7 @@ def estimate_memory(
     *,
     ground_truth: str | os.PathLike[str] | None = None,
     n_bubbles: int | None = None,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
 ) -> Estimate:
     """Memory per worker for a run of ``settings`` (see the module docstring).
 
@@ -227,7 +227,10 @@ def estimate_memory(
     settings = resolve_settings(settings)
     setup = _setup(settings)
     s = setup.settings
-    grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
+    from pyproteus.config.compat import compat_mode
+
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
     T = get_transducer_integration_points(s.Transducer, grid)
     T = get_transducer_integration_delays(T, s.Medium)
     rp = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)

@@ -201,6 +201,9 @@ def assert_rel(actual: Any, expected: Any, rel: float = 1e-12, err_msg: str = ""
         return
     scale = np.max(np.abs(e[ok]))
     err = np.max(np.abs(a[ok] - e[ok]))
+    from tests import parity
+
+    parity.rel(err, scale, rel)
     assert err <= rel * max(scale, np.finfo(float).tiny), (
         f"max abs error {err:.3g} > {rel:g} * {scale:.3g} {err_msg}"
     )

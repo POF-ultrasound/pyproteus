@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 
 from pyproteus import microbubble as pmb
 from pyproteus.config.models import Distribution, Microbubble
+from tests import parity
 from tests.oracle.helpers import ORACLE_SETTINGS, from_matlab
 
 
@@ -29,6 +30,7 @@ def assert_float(actual: Any, expected: Any, err_msg: str) -> None:
     err = np.abs(a[fin] - e[fin])
     assert np.array_equal(a[fin] == 0, e[fin] == 0), f"zero positions differ {err_msg}"
     bound = 1e-9 * np.abs(e[fin]) + 1e-300
+    parity.bounded(err, bound, "test_microbubble_distribution:32")
     assert np.all(err <= bound), f"max excess {np.max(err - bound):.3g} {err_msg}"
 
 

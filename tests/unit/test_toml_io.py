@@ -140,6 +140,7 @@ def test_comments_and_valid_toml() -> None:
     assert "Domain" in doc["Geometry"]
     # comments name real fields
     s = default_settings()
+    s.compat = "matlab"  # top-level key, written by `pyproteus settings new`
     for path in default_comments():
         node: object = s
         for part in path.split("."):

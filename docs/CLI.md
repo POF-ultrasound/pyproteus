@@ -82,6 +82,19 @@ PulsingScheme = "Pulse inversion"
 
 The solver decides where the simulation runs (`3DG` is the only GPU solver); `run --devices` needs it.
 
+### `compat`: MATLAB parity or native behaviour
+
+A top-level `compat = "matlab"` (written by `settings new`; the default when absent) keeps every
+behaviour pyproteus copies from MATLAB PROTEUS v1.1.0, so results match MATLAB within the parity
+classes (`docs/parity-report.md`). `compat = "native"` uses the native alternatives instead: the PML
+keeps the last grid point (Q-90), DAS samples linearly and times the pulse peak from 0 (Q-100, Q-102),
+the medium draws use a NumPy generator, the transducer source gets its staggered-grid shift (Q-150),
+the self-sense uses the local grid's period (Q-170), and inputs MATLAB accepts silently (unknown
+tissue, transducer or liquid names, pulses without amplitude, `PDI = 0`) raise. Results change by
+these fixes; the full list with costs is in `docs/PARITY.md` ("compat inventory"). `run --compat` and
+`estimate --compat` override the file; options given explicitly in Python win over both. 1.1 drops
+the MATLAB modes ("native" only).
+
 ### Commands
 
 | Command | What it does |
@@ -127,7 +140,7 @@ the run time. `--no-time` skips the calibration run.
 
 ## `run`, `status`, `merge`
 
-`pyproteus run SETTINGS [--ground-truth FILE] [--out RUN_DIR] [--mode rf|pressure-field] [--workers N] [--devices 0,1] [--no-resume] [--seed N] [--keep-parts]`
+`pyproteus run SETTINGS [--ground-truth FILE] [--out RUN_DIR] [--mode rf|pressure-field] [--workers N] [--devices 0,1] [--no-resume] [--seed N] [--keep-parts] [--compat matlab|native]`
 
 Runs `pyproteus.jobs.run` and writes one run folder (D-40): `settings.toml` (resolved copy), `ground_truth.h5`, `run.json`, `run.log`, `timing.json`, the RF in `rf.h5` (per-process `rf_<a>-<b>.h5` are merged at the end; `--keep-parts` keeps them) and `cache/`. `--ground-truth` (HDF5 or a MATLAB folder) defaults to `RUN_DIR/ground_truth.h5`; `--out` to `./<settings name>_run`. With `--workers N` the frames are split over N processes sharing the cores; `--devices 0,1` gives one worker per GPU. Frames already in the folder are skipped on a restart; settings, seed or ground truth that differ from the stored run are refused (use a new `--out`, or `--no-resume` to start over). `--mode pressure-field` writes `pressure_maps.h5`. `--geometries-path` tells the simulation where the vessel STL is. The last line printed is the output file.
 

@@ -28,6 +28,7 @@ import scipy.sparse as sp
 from pyproteus.acoustic.full import compute_self_sense_pressure, update_source
 from pyproteus.acoustic.simulation import run_simulation
 from pyproteus.backends.kwave import KGrid
+from tests import parity
 from tests.oracle.helpers import col as _col
 from tests.oracle.helpers import to_matlab
 
@@ -302,7 +303,9 @@ def test_run_simulation_full_source_matches_matlab(full_run, solver) -> None:
     p = out[solver]
     assert p.dtype == np.float32 and p.shape == ref.shape == (int(c["sensor_mask"].sum()), c["Nt"])
     assert np.abs(ref).max() > 100  # the waves reached the sensors
+    parity.record("test_full_pieces:305", rel_err(p, ref), KWAVE_TOL)
     assert rel_err(p, ref) <= KWAVE_TOL
+    parity.record("test_full_pieces:306", rel_err_rows(p, ref), ROW_TOL)
     assert rel_err_rows(p, ref) <= ROW_TOL
 
 
@@ -376,7 +379,9 @@ def test_self_sense_matches_matlab(self_sense, solver) -> None:
     assert p.shape == ref.shape == (4, c["Nt"])
     assert np.all(np.abs(ref).max(axis=1) > 1.0)  # every bubble senses itself
     assert np.array_equal(p.astype(np.float32).astype(np.float64), p)  # float32-rounded
+    parity.record("test_full_pieces:379", rel_err(p, ref), KWAVE_TOL)
     assert rel_err(p, ref) <= KWAVE_TOL
+    parity.record("test_full_pieces:380", rel_err_rows(p, ref), ROW_TOL)
     assert rel_err_rows(p, ref) <= ROW_TOL
 
 

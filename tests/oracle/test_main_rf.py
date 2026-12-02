@@ -35,6 +35,7 @@ import pytest
 
 from pyproteus.io.frames import RFFile
 from pyproteus.numerics import MatlabRNG
+from tests import parity
 from tests.oracle.main_rf_case import (
     Case,
     bubble_errors,
@@ -135,10 +136,13 @@ def check(ref: list, py: list, t_ref: list, t_py: list, case: Case) -> tuple[flo
         ]
     # the transmit-only references agree at the k-Wave class
     t_err = max(np.abs(a - b).max() / np.abs(a).max() for a, b in zip(t_ref, t_py, strict=True))
+    parity.record("transmit-only RF vs MATLAB (k-Wave class)", t_err, 1e-5)
     assert t_err <= 1e-5
     tot = float(total_errors(ref, py).max())
     bub = float(bubble_errors(ref, py, t_py, t_ref).max())
+    parity.record("end-to-end RF, × max|RF| (D-24)", tot, RF_REL)
     assert tot <= RF_REL
+    parity.record("bubble echoes in the RF, × max (D-24)", bub, RF_REL)
     assert bub <= RF_REL
     return tot, bub
 
@@ -197,4 +201,5 @@ def test_jobs_equal_main_rf(keng: Any, oracle: Any, tmp_path: Path, key: str) ->
     for a, b in zip(got, ref, strict=True):
         for x, y in zip(a.rf, b.rf, strict=True):
             x, y = x.astype(np.float64), y.astype(np.float64)
+            parity.record("jobs vs main_RF", np.abs(x - y).max(), 1e-5 * np.abs(y).max())
             assert np.abs(x - y).max() <= 1e-5 * np.abs(y).max()
