@@ -61,6 +61,15 @@ class PipelineCase:
     start_depth: float = 3e-3
     hybrid: bool = True
     n_interactions: int = 1
+    #: folder holding ``<geometry>/`` (None: ``PYPROTEUS_GEOMETRIES_PATH``)
+    geometries_path: Path | None = None
+    transducer: str | None = None
+
+    @property
+    def gp(self) -> Path:
+        root = self.geometries_path or geometries_root()
+        assert root is not None, "set PYPROTEUS_GEOMETRIES_PATH"
+        return Path(root)
 
     @property
     def n_seq(self) -> int:
@@ -80,6 +89,7 @@ class PipelineCase:
             n_frames=self.n_frames,
             n_mb=self.n_bubbles,
             seed=self.seed,
+            transducer=self.transducer,
         )
 
 
@@ -98,11 +108,15 @@ def have_geometry(name: str = "renal_tree") -> bool:
 
 def matlab_settings_file(eng: Any, oracle: Path, root: Path, case: PipelineCase) -> Path:
     """MATLAB settings struct of ``case`` saved as ``<root>/<name>.mat``."""
-    gp = geometries_root()
+    gp = case.gp
     matlab_settings(eng, oracle, case.acoustic_case())
     c = case.box_center
+    d = (case.box,) * 3
     eng.eval(
         textwrap.dedent(f"""
+        S.Geometry = reset_geometry(struct('Folder','{case.geometry}'), struct('GeometriesPath','{gp}'));
+        S.Geometry.BoundingBox.Diagonal = [{d[0]!r}; {d[1]!r}; {d[2]!r}];
+        S.Geometry.startDepth = {case.start_depth!r};
         S.Geometry.Rotation = load(fullfile('{gp}','{case.geometry}','GeometryProperties.mat'),'Rotation').Rotation;
         S.Geometry.EmbedVessel = {str(case.embed_vessel).lower()};
         S.Geometry.BoundingBox.Center = [{c[0]!r}; {c[1]!r}; {c[2]!r}];
@@ -120,7 +134,7 @@ def matlab_settings_file(eng: Any, oracle: Path, root: Path, case: PipelineCase)
 
 def matlab_generate(eng: Any, root: Path, case: PipelineCase) -> Path:
     """MATLAB ``generate_streamlines`` on the settings in the workspace (``S``): the folder."""
-    gp = geometries_root()
+    gp = case.gp
     out = root / "gt" / case.name
     out.parent.mkdir(parents=True, exist_ok=True)
     eng.eval(
@@ -164,7 +178,7 @@ def python_generate(
     else:
         rng = case.flow_seed if seed is None else seed
     return generate_streamlines_from_folder(
-        geometries_root() / case.geometry,  # type: ignore[operator]
+        case.gp / case.geometry,
         n_bubbles=case.n_bubbles,
         n_pulses=case.n_seq,
         n_frames=case.n_frames,
@@ -185,10 +199,11 @@ def ground_truth_errors(gt: Any, mat: tuple, cell: float = 6e-6) -> dict[str, An
     return {"err": per, "same_stream": same_sn, "radii_equal": np.array_equal(gt.radii, mrad)}
 
 
-def local_paths_file(root: Path, oracle: Path, kt: Any) -> Path:
+def local_paths_file(root: Path, oracle: Path, kt: Any, geometries: Path | None = None) -> Path:
     """``PROTEUS_LOCAL_PATHS`` as for the M3 cases but with the real geometries folder."""
     f = write_local_paths(root, kt.KWAVE_MATLAB, kt.WRAPPER_DIR, oracle)
-    f.write_text(f.read_text().replace(str(oracle / "geometry_data"), str(geometries_root())))
+    gp = geometries or geometries_root()
+    f.write_text(f.read_text().replace(str(oracle / "geometry_data"), str(gp)))
     return f
 
 
@@ -213,7 +228,7 @@ def python_rf(
             rng=MatlabRNG(case.seed),
             binary_path=kt.WRAPPER,
             binary_env=kt.binary_env(),
-            geometries_path=geometries_root(),
+            geometries_path=case.gp,
             verbose=False,
             **kw,
         )

@@ -46,6 +46,7 @@ class Case:
     alpha_power: float | None = None  # None: default (1.5)
     points: np.ndarray | None = None  # fixed bubble positions (N x 3, bounding-box frame)
     radii: np.ndarray | None = None
+    transducer: str | None = None  # transducer type of ``get_transducer_properties`` (None: P4-1)
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -57,7 +58,18 @@ def matlab_settings(eng: Any, oracle_path: Path, case: Case, var: str = "S") -> 
     """Build the settings struct ``var`` of ``case`` in the MATLAB workspace."""
     build_settings(eng, oracle_path, var)
     d = case.diagonal
-    code = f"""
+    code = ""
+    if case.transducer:  # as reset_transducer/reset_transmit with another type
+        code += f"""
+        {var}.Transducer = struct('Type', '{case.transducer}');
+        {var}.Transducer = get_transducer_properties({var}.Transducer);
+        if strcmp({var}.Transducer.ImpulseResponseType,'Estimate')
+            {var}.Transducer.SamplingRate = 250e6;
+            {var}.Transducer = estimate_impulse_response({var}.Transducer);
+        end
+        {var}.Transmit = reset_transmit({var}.Transducer);
+        """
+    code += f"""
     {var}.Transducer.NumberOfElements = {case.n_el};
     {var}.Transducer.ElementHeight = {case.element_height!r};
     {var}.Geometry.EmbedVessel = false;
