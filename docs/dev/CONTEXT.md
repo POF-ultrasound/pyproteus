@@ -32,6 +32,7 @@ Read this file instead of the full docs (`CLAUDE.md`, always loaded, has the bin
 - D-33 Flow inputs: any ParaView-readable velocity (+ optional pressure as ambient) on a fixed mesh; XDMF+HDF5, VTU(s), PVD, Gmsh, OpenFOAM, SimVascular; P1/P2 tets, hex, wedge, pyramid; field mapping + auto-detect; placement transform; VTK optional. D-34 Domain from mesh/wall flags (v≠0 parity only), acoustic mask from mesh boundary, inlets/outlets by tags/auto/override, wall slide, outlet re-entry constant N (random delay later). D-35 Uniform start, warm-up/bolus option, flux-weighted re-entry, N or concentration. D-36 Non-periodic by default, offset mapping, linear time interpolation. D-37 `rk4_cfl` default for meshes; PROTEUS grid ode23 then best of ode23/`cell_crossing`; trilinear option; tracers, resolved turbulence only. D-38 Ground truth HDF5 (+ .mat export for comparison), trajectories a separate reusable step, caches hidden, Python-first: drop MATLAB copies after parity.
 - D-39 Non-periodic series start at series start + warm-up; hand-given inlets/outlets make other untagged faces walls; `cell_crossing` default on the PROTEUS grid (`ode23` = parity, explicit); CFD pressure → bubble `P0` later, opt-in.
 - D-40 M5: TOML settings (JSON for machines, .mat via import-matlab), Typer CLI, one resumable run folder (settings.toml, ground_truth.h5, rf_<a>-<b>.h5 → rf.h5, log), estimate = exact memory + calibration-run time.
+- D-41 1.0 = parity confirmed (report from tests, real-data pipelines, one T-UFFC figure, notebooks per run mode); parity-only costly choices behind `compat="matlab"|"native"` (default matlab), tagged "drop in 1.1". 1.1 = native release: parity dropped, docs site, PyPI, paper.
 
 ## Current state (update when a milestone moves)
 - M0, M1, M2 done (M2 CuPy check passed on the cluster, PR #32).
@@ -41,7 +42,8 @@ Read this file instead of the full docs (`CLAUDE.md`, always loaded, has the bin
 - M4 done (wave 3, 2026-12-01): geometry → streamlines → `main_RF` matches MATLAB on a small renal-tree case (`tests/oracle/test_pipeline.py`, `tools/m4/pipeline_case.py`; ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4, B-261); `config.update_derived_settings` (B-260); notebook `examples/end_to_end.ipynb`.
 - M5 piece A (job model, run folder, local executor, list/folder readers): `pyproteus.jobs` (`plan`, `run`, `merge`), `acoustic.main.prepare_rf_run`/`simulate_frame`; B-270.
 - M5 piece C (single-precision kernel): `DATA_CAST(_RF)` single classes compute float32/complex64 in the propagation and `compute_RF` on CPU and GPU (as MATLAB), linear phase reduced exactly (B-290); float32 vs float64 ≤ 8.1e-7; `benchmarks/single_precision.py`.
-- Next: M5 (CLI, hardware).
+- M5 done in code (#56 CLI, #58 jobs, #59 hardware validation, #60 single kernels); Windows/Linux/cluster validation runs by the developer.
+- Next: 1.0 parity release (D-41).
 - Package map: `numerics/`, `config/`, `data/`, `io/`, `transducer/`, `transmit/`, `medium/`, `microbubble/`, `acoustic/` (grid, integration, homogeneous, rf, mass_source, sensor, source, setup, simulation, full, simulators, main), `geometry/`, `reconstruction/` (DAS), `jobs/` (run folder, executor), `backends/kwave.py`.
 - Pipeline case (renal tree, `generate_streamlines` → `main_RF`): `tools/m4/pipeline_case.py`, run by hand with `tools/m4/run_pipeline.py`.
 - Oracle `main_RF` cases: `tests/oracle/main_rf_case.py` (MATLAB settings + ground truth, `PROTEUS_LOCAL_PATHS` into a temp folder); `tools/m3/run_case.py` runs one case against a shared MATLAB session.
