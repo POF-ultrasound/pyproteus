@@ -205,7 +205,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 ### Release checklist
 - [ ] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited
 - [ ] Parity report generated from test output; every module within its comparison class
-- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain, generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 (bubble-part diagnostic 1.4–1.9e-3) and B-321 (one brain position 4e-10 m) await a class decision; `*_full` sizes are for the cluster
+- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 (bubble-part diagnostic 1.4–1.9e-3) and B-321 (one brain position 4e-10 m) await a class decision; `*_full` sizes are for the cluster
 - [ ] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (D-41)
 - [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix
 - [ ] Example notebooks for every run mode and use case (not MATLAB example ports)
