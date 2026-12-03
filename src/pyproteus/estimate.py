@@ -444,6 +444,7 @@ def calibrate_time(
     *,
     steps: tuple[int, int] = (10, 40),
     bubble_counts: tuple[int, ...] = (4, 8, 16),
+    ground_truth: str | os.PathLike[str] | None = None,
     repeats: int = 2,
     progress: Callable[[str], None] | None = None,
     binary_path: str | os.PathLike[str] | None = None,
@@ -475,7 +476,7 @@ def calibrate_time(
     per_pulse = 0.0
     bubble_total = 0.0
     if q["hybrid"]:
-        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say)
+        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say, ground_truth)
         bubble_total = per_pulse * q["frames"] * q["pulses_per_frame"]
         if q["bubbles_per_pulse"] > 4 * max(bubble_counts):
             notes.append(
@@ -584,10 +585,45 @@ class _PointSource:
         return {"p_mask": self.mask.astype(float), "p": np.sin(0.5 * t)[None, :]}
 
 
+def _real_bubble_cluster(
+    setup: Any, ground_truth: Any, n: int, lo: np.ndarray, hi: np.ndarray
+) -> dict[str, np.ndarray] | None:
+    """The ``n`` bubbles of frame 1, pulse 1 nearest to its first bubble (local density kept)."""
+    from pyproteus.acoustic.setup import check_ground_truth_data, load_microbubbles, read_frame_tree
+
+    s = setup.settings
+    n_frames = int(s.Acquisition.NumberOfFrames)
+    check_ground_truth_data(ground_truth, s.Acquisition, s.Microbubble)
+    frame = setup.frames()[0]
+    tree = read_frame_tree(ground_truth, frame, n_frames)
+    mb = load_microbubbles(ground_truth, frame, 1, s.Geometry, n_frames, frame_tree=tree)
+    pts = np.asarray(mb["points"], dtype=float)
+    inside = np.flatnonzero(
+        np.all((pts >= lo) & (pts <= hi), axis=1)
+    )  # bubbles outside the grid are dropped
+    if len(inside) == 0:
+        return None
+    order = inside[
+        np.argsort(np.linalg.norm(pts[inside] - pts[inside[0]], axis=1), kind="stable")[:n]
+    ]
+    return {k: np.asarray(mb[k])[order] for k in ("points", "radii", "velocities")}
+
+
 def _bubble_stage_time(
-    settings: Settings, q: dict[str, Any], counts: tuple[int, ...], say: Callable[[str], None]
+    settings: Settings,
+    q: dict[str, Any],
+    counts: tuple[int, ...],
+    say: Callable[[str], None],
+    ground_truth: Any = None,
 ) -> float:
-    """Seconds of the hybrid bubble stage for one pulse at the real bubble count."""
+    """Seconds of the hybrid bubble stage for one pulse at the real bubble count.
+
+    Without a ground truth: random bubbles in the domain, linear fit in the count (a lower bound,
+    since random bubbles are far apart). With a ground truth: clusters of the real frame-1 bubbles
+    (local density kept) at 4x ``counts``, a power-law fit ``t ~ n^p`` with ``1 <= p <= 2``
+    extrapolated to the real count: the bubble-to-bubble propagation makes the cost grow faster
+    than linearly.
+    """
     from pyproteus.acoustic import _struct
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.sensor import define_sensor_MB
@@ -628,11 +664,16 @@ def _bubble_stage_time(
     f0 = float(_struct.scalar(s.Transmit.CenterFrequency))
     pulse = 2e5 * np.sin(2 * np.pi * f0 * t_axis) * np.exp(-(((t_axis - 3 / f0) * f0 / 1.5) ** 2))
     pts: list[tuple[int, float]] = []
-    for k, n in enumerate(
-        (counts[0], *counts)
-    ):  # the first call is a warm-up (imports, first-use setup), not timed
-        points = lo + rng.random((n, 3)) * (hi - lo)
-        mb = {"points": points, "radii": np.full(n, 2e-6), "velocities": np.zeros((n, 3))}
+    real = bool(ground_truth is not None and q["bubbles_per_pulse"] > max(counts))
+    if real:
+        counts = tuple(sorted({min(4 * c, q["bubbles_per_pulse"]) for c in counts}))  # 16, 32, 64
+    # the first call is a warm-up (imports, first-use setup), not timed
+    for k, n in enumerate((counts[0], *counts)):
+        mb = _real_bubble_cluster(setup, ground_truth, n, lo, hi) if real else None
+        if mb is None:
+            points = lo + rng.random((n, 3)) * (hi - lo)
+            mb = {"points": points, "radii": np.full(n, 2e-6), "velocities": np.zeros((n, 3))}
+        n = len(mb["points"])
         _, _, mb, max_dist = define_sensor_MB(grid, mb)
         rpn = dict(rp)
         rpn["max_dist"] = max_dist
@@ -648,6 +689,9 @@ def _bubble_stage_time(
     ts = np.array([p[1] for p in pts])
     if len(set(ns)) < 2:
         return float(ts.mean() / ns[0] * q["bubbles_per_pulse"])
+    if real and (ts > 0).all():
+        p_exp = float(np.clip(np.polyfit(np.log(ns), np.log(ts), 1)[0], 1.0, 2.0))
+        return float(ts[-1] * (q["bubbles_per_pulse"] / ns[-1]) ** p_exp)
     b, a = np.polyfit(ns, ts, 1)
     b = max(float(b), 0.0)
     a = max(float(a), 0.0)
@@ -673,5 +717,7 @@ def estimate(
     """Memory and (unless ``calibrate=False``) time of a run."""
     est = estimate_memory(settings, ground_truth=ground_truth, n_bubbles=n_bubbles)
     if calibrate:
-        est.time = calibrate_time(settings, est, progress=progress, **kwargs)
+        est.time = calibrate_time(
+            settings, est, progress=progress, ground_truth=ground_truth, **kwargs
+        )
     return est
