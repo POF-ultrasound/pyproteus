@@ -544,9 +544,14 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: 1.0 mode audit (`docs/dev/v1-mode-audit.md`, G1). Only the k-Wave sensor setup of the mode was compared (`test_kwave_backend.py[pressure_field]`).
 - Fix: `tests/oracle/test_main_pressure_field.py` runs MATLAB `main_pressure_field.m` unchanged and the port on the same settings (tiny 4-element and small 8-element linear cases): the four maps agree to 2.9e-7 and 8.6e-7 × max (k-Wave class 1e-5).
 
-## B-312 — mode audit: `main_RF` end to end only on linear arrays with Standard/AM (open, reported)
+## B-312 — mode audit: `main_RF` end to end only on linear arrays with Standard/AM (fixed)
 - Where: `tests/oracle/test_main_rf.py`, `test_pipeline.py` (G2). Curved arrays and Pulse inversion are compared piece by piece (`test_source.py`, `test_sensor.py`, `test_kwave_backend.py`, `test_end_to_end_rf.py` with C1-6D), not through the frame loop. GPU (G3), the standalone microbubble demo (G4) and `write_video`/GUI plots (G5) are listed in the audit.
-- Proposal: a small curved case and a PI case in `main_rf_case` (≈ 10 min of MATLAB each).
+- Fixed (2026-12-03): `test_main_rf.py::test_main_rf_curved_and_pulse_inversion`:
+  - Cases: C1-6D with 5 elements, hybrid; P4-1 pulse inversion, hybrid; C1-6D + pulse inversion, full path.
+  - Result: total RF ≤ 3.7e-7 × max, bubble part ≤ 2.6e-4 (class 1e-3).
+  - `main_rf_case.Case` gained `transducer`.
+  - G3: waits for the developer's GPU benchmarks (maroilles).
+  - G4: Python redesign proposed in the audit.
 
 ## B-313 — CPU gridded receive and nearest-voxel grid velocity under `compat="native"` (decided, fixed)
 - Where: `simulators.hybrid_simulator(gridded_receive=)` (D-31) and `flow.GridFlowField(interpolation=)` (D-37). Both MATLAB copies are less precise than the native alternative.

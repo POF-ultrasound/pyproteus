@@ -69,6 +69,17 @@ CASES = {
     "tiny-full": replace(TINY, name="tiny_full", hybrid=False),
     "small-hybrid": replace(SMALL, name="small_hybrid", hybrid=True),
     "small-full": replace(SMALL, name="small_full", hybrid=False),
+    # 1.0 mode audit G2 (B-312): curved array and pulse inversion through main_RF
+    "curved-hybrid": replace(TINY, name="curved_hybrid", transducer="C1-6D", n_el=5),
+    "pi-hybrid": replace(TINY, name="pi_hybrid", scheme="Pulse inversion", n_mb=7),
+    "curved-pi-full": replace(
+        TINY,
+        name="curved_pi_full",
+        transducer="C1-6D",
+        n_el=5,
+        scheme="Pulse inversion",
+        hybrid=False,
+    ),
 }
 
 
@@ -174,6 +185,19 @@ def test_main_rf_full(runs: Any, key: str, self_sense: str) -> None:
     )
     tot, bub = check(ref, py, t_ref, t_py, case)
     print(f"{key} {self_sense}: total {tot:.2e}, bubble part {bub:.2e}")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("key", ["curved-hybrid", "pi-hybrid", "curved-pi-full"])
+def test_main_rf_curved_and_pulse_inversion(runs: Any, key: str) -> None:
+    """G2 (B-312): the curved C1-6D (odd element count) and pulse inversion end to end."""
+    root, case, sfile, gt, ref, t_ref, t_py = runs(key)
+    py = run_python(root, case, sfile, gt, "default", step_control="shared", self_sense_jobs=4)
+    tot, bub = check(ref, py, t_ref, t_py, case)
+    if case.scheme == "Pulse inversion":  # the two pulses are inverted transmits
+        for f in py:
+            assert len(f.rf) == 2
+    print(f"{key}: total {tot:.2e}, bubble part {bub:.2e}")
 
 
 @pytest.mark.parametrize("key", ["tiny-hybrid", "small-full"])

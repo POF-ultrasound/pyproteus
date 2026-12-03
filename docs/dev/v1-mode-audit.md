@@ -10,12 +10,46 @@
 | # | Gap | Effect | Proposal |
 |---|---|---|---|
 | G1 | `main_pressure_field` had no end-to-end oracle test (only its k-Wave sensor setup in `test_kwave_backend.py`). | Mode unverified end to end. | **Closed here**: `tests/oracle/test_main_pressure_field.py` (tiny and small linear cases, maps ≤ 8.6e-7 × max, k-Wave class). |
-| G2 | `main_RF` end to end vs MATLAB covers linear arrays with `Standard` and `Amplitude modulation` only (`test_main_rf.py`, `test_pipeline.py`). Curved arrays (`uy` source, curved sensor) and `Pulse inversion` are oracle-tested piece by piece (`test_source.py`, `test_sensor.py`, `test_kwave_backend.py`, `test_end_to_end_rf.py` with C1-6D on the M2 path), not through `main_RF`. | A wiring error specific to curved arrays or PI in the frame loop would not be caught. | Add a curved (C1-6D-like, small) and a PI case to `main_rf_case.CASES` (~10 min of MATLAB per case). Small; can go into piece B's real-data runs or a follow-up. |
-| G3 | GPU solver (`3DG`, CuPy paths) is not compared with MATLAB here (no NVIDIA GPU on the development Mac). | CPU vs GPU class (1e-9 double / 1e-6 single) checked only by the developer's cluster runs (`tools/m3/gpu_medium_case.py`, M5 hardware validation). | Keep as a hardware-validation item of 1.0 (already in M3/M5). |
-| G4 | Standalone microbubble simulator (`microbubble-simulator/main.m`, `calc_scatter.m`, `getPulse*.m`, `calcBubbleResponseLinear.m`, `plot_results.m`) is not ported. | None for the simulation pipeline (`main_RF` uses `calcBubbleResponse` through `compute_bubble_mass_source`, ported). Users of the single-bubble demo have no Python counterpart. | 1.1 example notebook on `pyproteus.microbubble.calc_bubble_response` (scattered pressure = 2 lines); port `calcBubbleResponseLinear` only on request. |
+| G2 | `main_RF` end to end vs MATLAB covered linear arrays with `Standard` and `Amplitude modulation` only; curved arrays and `Pulse inversion` were oracle-tested piece by piece. | — | **Closed (2026-12-03)**: `test_main_rf.py::test_main_rf_curved_and_pulse_inversion`: C1-6D with 5 elements (odd) hybrid, P4-1 pulse inversion hybrid, C1-6D + pulse inversion full path. Total RF ≤ 3.7e-7 × max, bubble part ≤ 2.6e-4 (D-24 class 1e-3), 2 min. Added after the parity report run; the next full run includes them. |
+| G3 | GPU solver (`3DG`, CuPy paths) is not compared with MATLAB here (no NVIDIA GPU on the development Mac). | CPU vs GPU class (1e-9 double / 1e-6 single) checked only by the developer's cluster runs (`tools/m3/gpu_medium_case.py`, M5 hardware validation). | In progress: the developer's GPU benchmarks on maroilles will give the MATLAB vs GPU audit once the results are in. |
+| G4 | Standalone microbubble simulator (`microbubble-simulator/main.m`, `calc_scatter.m`, `getPulse*.m`, `calcBubbleResponseLinear.m`, `plot_results.m`) is not ported. | None for the simulation pipeline. The physics it drives (`calcBubbleResponse`, shell models, thermal damping, `getEqParam`) is ported and oracle-tested. Only the demo driver and four small helpers are missing. | Redesign in Python (see "G4: standalone microbubble simulator" below), not a line-by-line port. |
 | G5 | `write_video` (DAS movie) and the GUI plotting helpers (`show_microbubble_positions`, `stlread_gui`, `sparsify`, `compute_surface_tension`) are not ported. | Visualisation only. | GUI/plotting in 1.1 (D-29); notebooks (wave 2, C) cover images. |
 
 No other entry point lacks a port or an oracle test.
+
+### G4: standalone microbubble simulator
+
+MATLAB's `main.m` is a one-bubble script with these steps:
+1. Build a P4-1 pulse with `getPulse`. This takes a three-level drive signal through the measured transmit transfer function `TransmitTransferFunctionFit.mat`, giving 1 cycle at 1.7 MHz and 200 kPa. `getPulseHann`, `getPulseRect` and `getPulseTukey` give windowed sine pulses instead.
+2. Solve the Marmottant/Segers Rayleigh–Plesset equation with `calcBubbleResponse`.
+3. Compute the far-field echo with `calc_scatter`, the Keller–Kolodner formula `p_s = rho R/r (2 Rdot^2 + R Rddot)` (Rddot by central differences).
+4. Plot with `plot_results`.
+
+`calcBubbleResponseLinear` is the small-amplitude alternative: a linear oscillator with resonance `omega_0` and damping `delta` from `getEqParam`, applied in the frequency domain.
+
+What already exists in pyproteus:
+- `pyproteus.microbubble`: `calc_bubble_response` (batched, many bubbles at once), `get_shell_properties`, `get_material_properties`, `get_eq_param`, `simple_rp`, `calc_thermal_damp`, `calc_surface_tension`.
+- The transfer-function data (`TransmitTransferFunctionFit`, also `.npz`).
+
+What is missing is about 100 lines:
+- the pulse builders;
+- the scattered pressure;
+- the linear model;
+- the plot.
+
+Proposal: a Python redesign rather than a port.
+- **Module:** `pyproteus.microbubble.single` (name open) with the following functions.
+  - `drive_pulse(kind="transducer"|"hann"|"rect"|"tukey", f, cycles, amplitude, fs, ...) -> Pulse`.
+  - `scattered_pressure(response, liquid, r, nearfield=False)`.
+  - `linear_response(liquid, gas, shell, R0, pulse)`.
+  - `simulate_bubble(...)`, a one-call wrapper that returns a small dataclass of t, R, Rdot, p_s.
+- **Batched:** all of it works on arrays of radii and shells, so a sweep over radius, amplitude or shell model is one call instead of a MATLAB loop.
+- **Plotting:** `plot()` goes in the 1.1 visual layer.
+- **Notebook:** an example notebook replaces `main.m`.
+- **Tests:**
+  - Oracle tests for `calc_scatter`, `calcBubbleResponseLinear` and `getPulse*` (pure functions, quick).
+  - A linear vs nonlinear check at low amplitude.
+- **Effort:** S–M, about 1–2 days. It is not needed for 1.0 parity, so it fits 1.1 unless someone uses the demo now.
 
 ## Simulation modes and entry points
 
