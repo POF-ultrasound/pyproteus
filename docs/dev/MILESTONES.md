@@ -232,6 +232,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 - [ ] Trusted publishing to PyPI; tag `v1.1.0`
 - [ ] Short software paper; announce (IUS, k-Wave forum, mailing lists); good first issues
 - [ ] MATLAB PROTEUS README points to pyproteus; archive mode announced
+- [ ] Single-bubble simulator redesigned in Python (`pyproteus.microbubble.single`: pulse builders, scattered pressure, linear model, batched sweeps, notebook replacing `main.m`; mode audit G4, about 1–2 days)
 
 ## 1.1: GUI (planned with the native release)
 

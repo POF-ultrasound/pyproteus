@@ -49,7 +49,7 @@ Proposal: a Python redesign rather than a port.
 - **Tests:**
   - Oracle tests for `calc_scatter`, `calcBubbleResponseLinear` and `getPulse*` (pure functions, quick).
   - A linear vs nonlinear check at low amplitude.
-- **Effort:** S–M, about 1–2 days. It is not needed for 1.0 parity, so it fits 1.1 unless someone uses the demo now.
+- **Effort:** S–M, about 1–2 days. It is not needed for 1.0 parity. **Decision (2026-12-03): 1.1** (`docs/dev/MILESTONES.md`, 1.1 native release).
 
 ## Simulation modes and entry points
 
