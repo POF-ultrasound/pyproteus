@@ -62,3 +62,6 @@ Same checks, different defaults: detect cores, RAM, GPU memory; CPU-only path fu
 - Acceptable estimate error bands (suggest memory ±30 %, time ±50 % on an idle machine) and the calibration time budget.
 - Which speed options may become named profiles, and whether `balanced` may change results at all.
 - Whether `run` should refuse (hard error) or only warn when the estimate says it will not fit.
+
+## Addendum: load must be recorded with every timing
+Two runs of the same renal case on the same GPU 1 gave totals of 64 s and 186 s, and estimate/measured ratios of 0.1 and 6 (other users' jobs). `tools/bench/scaling.py` therefore samples the pinned CPUs (from /proc/stat) and the GPU (utilisation, memory) for two seconds before every measured command, warns when busy, and flags the rows in the report. The same fields (load average, per-CPU busy, GPU utilisation and memory used by others) belong in `timing.json` per stage (item 2), so a slow run can be explained afterwards and the running ETA can say whether our job or the machine is slow.

@@ -110,6 +110,13 @@ def _gpu_used(device: int) -> int | None:
 def measure(cmd: list[str], cpus: list[int], log: Path, device: int | None, env=None) -> dict:
     """Run ``cmd`` pinned to ``cpus``; wall time, peak RSS and peak GPU memory (above idle)."""
     full = ["taskset", "-c", cpu_arg(cpus), *cmd] if shutil.which("taskset") else cmd
+    state = machine_state(cpus, device)
+    if state["busy"]:
+        print(
+            f"  WARNING: machine busy before start (CPU {100 * (state['cpu_busy'] or 0):.0f} %, "
+            f"GPU util {state.get('gpu_util')}): timings include other users' load",
+            flush=True,
+        )
     base_gpu = _gpu_used(device) if device is not None else None
     peak = {"rss": 0, "gpu": base_gpu or 0}
     stop = threading.Event()
@@ -139,7 +146,53 @@ def measure(cmd: list[str], cpus: list[int], log: Path, device: int | None, env=
         "peak_rss_bytes": peak["rss"],
         "peak_gpu_bytes": max(0, peak["gpu"] - (base_gpu or 0)) if device is not None else None,
         "log": str(log),
+        "state_before": state,
     }
+
+
+def _cpu_times() -> dict[int, tuple[int, int]]:
+    """Per-CPU (busy, total) jiffies from /proc/stat (Linux; empty elsewhere)."""
+    out = {}
+    try:
+        for line in Path("/proc/stat").read_text().splitlines():
+            f = line.split()
+            if f[0].startswith("cpu") and f[0] != "cpu":
+                v = list(map(int, f[1:9]))
+                out[int(f[0][3:])] = (sum(v) - v[3] - v[4], sum(v))  # minus idle, iowait
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def machine_state(cpus: list[int], device: int | None, seconds: float = 2.0) -> dict:
+    """How busy the pinned CPUs and the GPU are right now (other users' load, not ours)."""
+    a = _cpu_times()
+    time.sleep(seconds)
+    b = _cpu_times()
+    busy = [(b[c][0] - a[c][0]) / max(b[c][1] - a[c][1], 1) for c in cpus if c in a and c in b]
+    st: dict = {
+        "cpu_busy": sum(busy) / len(busy) if busy else None,
+        "load1": os.getloadavg()[0],
+    }
+    if device is not None:
+        try:
+            out = subprocess.run(
+                [
+                    "nvidia-smi",
+                    f"--id={device}",
+                    "--query-gpu=utilization.gpu,memory.used",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            ).stdout.split(",")
+            st["gpu_util"], st["gpu_mem_mb"] = float(out[0]), float(out[1])
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            pass
+    st["busy"] = bool((st["cpu_busy"] or 0) > 0.15 or (st.get("gpu_util") or 0) > 10)
+    return st
 
 
 def pyproteus(*args) -> list[str]:
@@ -389,6 +442,30 @@ def report_md(rep: dict) -> str:
         L.append(f"\nCalibration itself took {e.get('calibration_s', float('nan')):.1f} s.")
         L.append(
             "The shared stage also includes grid/medium setup, so measured > estimate there is expected; large ratios are findings."
+        )
+    busy = [
+        f"{stage} {r.get('workers') or r.get('threads')}"
+        for stage in ("kwave", "workers")
+        for r in rep.get(stage, [])
+        if isinstance(r, dict) and r.get("state_before", {}).get("busy")
+    ]
+    if busy:
+        L.append(
+            "\n**Warning:** the machine was busy (other users' CPU or GPU load) before: "
+            + ", ".join(busy)
+            + ". Those rows include that load; rerun on an idle node before drawing conclusions."
+        )
+    else:
+        measured = any(
+            r.get("state_before", {}).get("cpu_busy") is not None
+            for stage in ("kwave", "workers")
+            for r in rep.get(stage, [])
+            if isinstance(r, dict)
+        )
+        L.append(
+            "\nThe pinned CPUs and the GPU were idle before every measured run."
+            if measured
+            else "\nMachine load could not be measured on this OS (needs Linux /proc)."
         )
     return "\n".join(L) + "\n"
 
