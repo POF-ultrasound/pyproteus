@@ -534,6 +534,15 @@ def estimate(
             f"; bubble stage {_hms(t.bubble_seconds)}; "
             f"{'total' if q['hybrid'] else 'LOWER BOUND (first runs only)'} {_hms(t.total_seconds)} on 1 worker{scaled}"
         )
+        if q["hybrid"] and q["frames"] > 1:
+            from pyproteus.estimate import worker_speedup
+
+            for w in (2, 4):
+                if w <= q["frames"]:
+                    total = t.kwave_seconds + t.bubble_seconds / worker_speedup(q["frames"], w)
+                    typer.echo(
+                        f"  with {w} workers: ~{_hms(total)} (frame jobs ×{worker_speedup(q['frames'], w):.1f})"
+                    )
         for n in t.notes:
             typer.echo(f"note: {n}")
 

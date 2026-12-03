@@ -479,9 +479,13 @@ def calibrate_time(
         per_pulse = _bubble_stage_time(settings, q, bubble_counts, say, ground_truth)
         bubble_total = per_pulse * q["frames"] * q["pulses_per_frame"]
         if q["bubbles_per_pulse"] > 4 * max(bubble_counts):
+            how = (
+                "from clusters of the real bubbles with a power law"
+                if ground_truth is not None
+                else "linearly: a lower bound (bubble-to-bubble propagation grows faster)"
+            )
             notes.append(
-                f"bubble stage extrapolated from {bubble_counts} to {q['bubbles_per_pulse']} bubbles "
-                "linearly: a lower bound (bubble-to-bubble propagation grows faster)"
+                f"bubble stage extrapolated from {bubble_counts} to {q['bubbles_per_pulse']} bubbles {how}"
             )
     else:
         notes.append(
@@ -721,3 +725,16 @@ def estimate(
             settings, est, progress=progress, ground_truth=ground_truth, **kwargs
         )
     return est
+
+
+# Measured on a shared GPU node (pipe_full, 10 frames, one GPU, 16 CPUs): frame-job speedup was
+# 1.64 at 2 workers and 2.43 at 4, i.e. about 0.75 of the ideal frames / ceil(frames / workers).
+WORKER_EFFICIENCY = 0.75
+
+
+def worker_speedup(frames: int, workers: int) -> float:
+    """Expected speedup of the frame jobs with ``workers`` workers (shared stage not included)."""
+    if workers <= 1 or frames <= 1:
+        return 1.0
+    n = min(workers, frames)
+    return max(1.0, WORKER_EFFICIENCY * frames / -(-frames // n))

@@ -34,3 +34,11 @@ RAM and GPU peaks are only recorded on Linux with `nvidia-smi`; on macOS those c
 Bundle cases need the geometry folder: `export PYPROTEUS_GEOMETRIES_PATH=<bundle>/geometries` before running the benchmark on `--settings` of a bundle. A failing run now prints the last log lines instead of reporting nan.
 
 First GPU benchmark on the node (renal_ci, synthetic) was polluted by other jobs on the same GPU; only these held: memory (host 1.2–1.6×, device within 0.9–1.7× of the estimate) and k-Wave stage estimate 10× too high on the GPU (a run has ~1 s of start-up noise; with a 30-step span at ~6 ms/step that is a 5× error). `estimate` now lengthens the longer calibration run (×4 until it adds ≥ 3 s, capped at the real step count). Rerun on an idle GPU pending.
+
+## Results on the shared GPU node (final, idle-flagged runs)
+The node is shared, so run-to-run variation of 1.3-3x is normal; these are the best available numbers.
+- Estimate vs measured, idle node, 16 CPUs, 1 GPU (measured / estimate): pipe_full total 1.18 (1 interaction) and 1.75 (0 interactions); renal_ci 1.58; host RAM 1.3-1.7; GPU memory 1.3-1.7. Estimates are low: use them as a floor.
+- GPU k-Wave does not scale with CPU threads (renal_ci: 3 ms/step at 1, 4 and 16 threads); CPU k-Wave on the real renal grid reaches 9.25x at 16 threads.
+- Workers (pipe_full, 405 bubbles, 10 frames, 16 CPUs): frame jobs 1.64x at 2 workers, 2.43x at 4 (total 1.60 / 2.36); RF identical for every worker count. Memory grows linearly (4 workers: 15.7 GB RAM, 8.6 GB GPU). `estimate` prints the expected time for 2 and 4 workers with `WORKER_EFFICIENCY = 0.75` of the ideal split.
+- Bubble-bubble interactions (`NumberOfInteractions` 1 -> 0) cut pipe_full's frame jobs by 19%; the bubble stage is ~95% of the run, so it is the cost to work on. The 0-interaction bubble-stage estimate is 1.77x low (open).
+- The shared stage (k-Wave first runs) varied 103-186 s for the same work depending on node load.
