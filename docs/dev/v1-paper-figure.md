@@ -29,12 +29,15 @@ below come from this file's figure list and PROTEUS's defaults; open questions a
 | Fig. | State | Runs | Grid (with PML) | `estimate` per run (GPU / host) | Expected GPU time per run |
 |---|---|---|---|---|---|
 | I-7 | **done** (local, 0.1 s): R from 2.14 to 3.37 / 0.94 µm, echo spectrum peak 2.1 MHz; MATLAB `main.m` chain on the same pulse: 0.08 (R) / 0.27 (Rdot) of the bubble class | – | – | – | – |
-| I-10 | bundle and plot script ready, runs pending (developer, GPU node) | 6 | 640 × 432 × 270 (74.6 M) | 7.8 GB / 15.6 GB hybrid, 7.8 GB / 8.1 GB full | see below |
-| I-11 brain | draft bundle ready, runs pending | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | see below |
-| II-4 | draft bundle ready, runs pending | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | see below |
+| I-10 | bundle and plot script ready, runs pending (developer, GPU node) | 6 | 640 × 432 × 270 (74.6 M) | 7.8 GB / 15.6 GB hybrid, 7.8 GB / 8.1 GB full | hybrid ~25 min (3 × 5272 steps), full ~30 min (3 × 3028 first-run steps + the bubble runs); budget 1 h each, ~2 h for all six on 3 GPUs |
+| I-11 brain | draft bundle ready, runs pending | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | ~20 min (2 × 7057 steps + 500 bubbles); budget 45 min |
+| II-4 | draft bundle ready, runs pending | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | ~20 min (3 × 5619 steps); budget 40 min |
 
 `estimate`'s memory was 1.3–1.7× low on the GPU node (`docs/dev/scaling-benchmark.md`): plan for up to
-13 GB of device memory (fits one 24 GB RTX per run).
+13 GB of device memory (fits one 24 GB RTX per run). GPU times: grid points × steps × ~1.2 ns (the node's
+measured k-Wave rate on renal_ci, 3 ms/step on 2.6 M points), ×2 as budget; `estimate` on the node gives the
+calibrated figure (for the full pipeline it times only the first runs). For comparison, this Mac (18 cores):
+Fig. 10 hybrid 3 h 57 min per run.
 
 **Fig. 7** (`python tools/v1/figures/fig07.py [--matlab]`): `microbubble-simulator/main.m` ported
 (`pyproteus.microbubble.single_bubble_response`, `get_pulse`, `calc_scatter`, `spectrum`; oracle test
