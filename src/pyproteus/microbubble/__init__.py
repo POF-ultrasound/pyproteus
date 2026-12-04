@@ -30,6 +30,14 @@ from .properties import (
     get_gas_properties,
     linspace,
 )
+from .single import (
+    SingleBubbleResult,
+    calc_scatter,
+    get_pulse,
+    single_bubble_response,
+    spectrum,
+    transmit_transfer_function,
+)
 
 __all__ = [
     "BubbleIntegrationError",
@@ -40,7 +48,9 @@ __all__ = [
     "PchipBatch",
     "Pulse",
     "Shell",
+    "SingleBubbleResult",
     "calc_bubble_response",
+    "calc_scatter",
     "calc_surface_tension",
     "calc_thermal_damp",
     "compress_bubble",
@@ -52,8 +62,12 @@ __all__ = [
     "get_eq_param",
     "get_gas_properties",
     "get_material_properties",
+    "get_pulse",
     "get_shell_properties",
     "linspace",
     "simple_rp",
+    "single_bubble_response",
+    "spectrum",
     "stack_shells",
+    "transmit_transfer_function",
 ]

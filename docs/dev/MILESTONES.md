@@ -209,7 +209,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 - [ ] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (D-41)
 - [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix
 - [ ] Example notebooks for every run mode and use case (not MATLAB example ports)
-- [ ] One T-UFFC figure reproduced
+- [ ] One T-UFFC figure reproduced (piece C, 2026-12-04: Part I Fig. 7 done locally; Fig. 10, Fig. 11 brain, Part II Fig. 4 bundles and plot scripts in `tools/v1/figures/`, GPU runs pending; `docs/dev/v1-paper-figure.md`)
 - [ ] GPU and cluster runs on a university machine (M5 hardware validation)
 - [ ] CHANGELOG; tag `v1.0.0` on GitHub (no PyPI, no announcement yet)
 
