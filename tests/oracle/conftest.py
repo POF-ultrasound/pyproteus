@@ -204,3 +204,16 @@ def mrng(matlab_engine: Any):
     matlab_engine.eval("rng(0,'twister');", nargout=0)
     yield matlab_engine
     matlab_engine.eval("rng(0,'twister');", nargout=0)
+
+
+@pytest.fixture(autouse=True)
+def _pin_compat_matlab():
+    """Parity tests compare the MATLAB-compatible behaviour (D-41): ``compat="matlab"``."""
+    from pyproteus.config.compat import compat_mode, set_compat
+
+    previous = set_compat("matlab")  # threads the test starts; workers use RFRun.compat
+    try:
+        with compat_mode("matlab"):
+            yield
+    finally:
+        set_compat(previous)

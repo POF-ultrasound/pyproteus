@@ -30,6 +30,7 @@ class Case:
     """Settings of one tiny ``main_RF`` case (MATLAB field values)."""
 
     name: str
+    transducer: str = "P4-1"  # catalogue type (C1-6D: curved array)
     n_el: int = 4
     element_height: float = 1.5e-3
     ppw: float = 3.0
@@ -57,6 +58,16 @@ class Case:
 def matlab_settings(eng: Any, oracle_path: Path, case: Case, var: str = "S") -> None:
     """Build the settings struct ``var`` of ``case`` in the MATLAB workspace."""
     build_settings(eng, oracle_path, var)
+    if case.transducer != "P4-1":  # as MainGUI on a type change (test_end_to_end_rf)
+        eng.eval(
+            f"{var}.Transducer = struct('Type', '{case.transducer}');"
+            f"{var}.Transducer = get_transducer_properties({var}.Transducer);"
+            f"if strcmp({var}.Transducer.ImpulseResponseType,'Estimate'),"
+            f" {var}.Transducer.SamplingRate = 250e6;"
+            f" {var}.Transducer = estimate_impulse_response({var}.Transducer); end;"
+            f"{var}.Transmit = reset_transmit({var}.Transducer);",
+            nargout=0,
+        )
     d = case.diagonal
     code = ""
     if case.transducer:  # as reset_transducer/reset_transmit with another type

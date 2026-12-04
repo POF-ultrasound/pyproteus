@@ -35,6 +35,7 @@ import numpy as np
 import scipy.sparse as sp
 from numpy.typing import ArrayLike
 
+from pyproteus.config.compat import resolve
 from pyproteus.numerics import matlab_round
 
 __all__ = [
@@ -278,8 +279,9 @@ def compute_das_matrix(
     Fs: float,
     focus: float,
     *,
-    interpolation: str = "nearest",
+    interpolation: str | None = None,
     block_size: int = DEFAULT_BLOCK_SIZE,
+    abs_depth_angle: bool | None = None,
 ) -> sp.csr_array:
     """Reference delay-and-sum matrix for a linear array (``compute_das_matrix.m``).
 
@@ -294,10 +296,17 @@ def compute_das_matrix(
     is not above the threshold) and pixels at ``X < 0`` keep every element
     (negative angle) — see ``docs/QUIRKS.md``.
 
-    ``interpolation``: ``'nearest'`` (default, MATLAB) or ``'linear'``
-    (D-20: weights split between the two samples around the delay; the
-    default becomes ``'linear'`` in 1.x).
+    ``abs_depth_angle`` (Q-102 fix; default from the compat mode, D-41: off
+    under ``"matlab"``): the angle is ``atan2(|y_el - Y|, X)``, as the general
+    beamformer's, so pixels above the array face (``X < 0``) keep no element and
+    a pixel on it (``X = 0``) only the element below it.
+
+    ``interpolation``: ``'nearest'`` (MATLAB) or ``'linear'`` (D-20: weights
+    split between the two samples around the delay); default from the compat
+    mode (``'nearest'`` under ``"matlab"``, ``'linear'`` under ``"native"``).
     """
+    interpolation = resolve("interpolation", interpolation)
+    abs_depth_angle = resolve("das_abs_depth_angle", abs_depth_angle)
     t = _row(t)
     y = _row(y)
     x = _row(x)
@@ -329,7 +338,10 @@ def compute_das_matrix(
             else:
                 t_del = np.sqrt((Y - y_el) ** 2 + X**2) / c + X / c
             s = (t_del - t[0]) * Fs  # fractional 0-based sample position
-            alpha = np.arctan(np.abs(y_el - Y) / X)
+            if abs_depth_angle:
+                alpha = np.arctan2(np.abs(y_el - Y), X)
+            else:
+                alpha = np.arctan(np.abs(y_el - Y) / X)
         v = (~(alpha > alpha_th)).astype(np.float64)
         r, cidx, val = _block_entries(p, s, v, Nt, interpolation)
         rows.append(r)
@@ -343,7 +355,7 @@ def compute_das_matrix_general(
     transducer: Any,
     transmit: Any,
     *,
-    interpolation: str = "nearest",
+    interpolation: str | None = None,
     proteus_compat: bool = False,
     block_size: int = DEFAULT_BLOCK_SIZE,
 ) -> sp.csr_array:
@@ -358,8 +370,8 @@ def compute_das_matrix_general(
     ``azimuth``, ``center``/``radius`` (default ``-Inf``/``Inf``: linear).
     ``transmit``: ``focus`` (default ``Inf``), ``steer`` (default 0),
     ``axis_delay`` (default 0). Dataclasses from this module or mappings with
-    MATLAB field names. ``interpolation``: ``'nearest'`` (default, MATLAB) or
-    ``'linear'`` (D-20), as in :func:`compute_das_matrix`.
+    MATLAB field names. ``interpolation``: ``'nearest'`` (MATLAB) or ``'linear'``
+    (D-20), default from the compat mode, as in :func:`compute_das_matrix`.
 
     The transmit apodization ``transmit.apod`` (if present) masks the pixels
     insonified only by switched-off elements (:func:`transmit_apodization_weight`,
@@ -372,6 +384,7 @@ def compute_das_matrix_general(
     t = _row(_field(recon, "t"))
     Fs = float(_field(recon, "Fs"))
     alpha_th = float(_field(recon, "alpha_th"))
+    interpolation = resolve("interpolation", interpolation)
     _check_interpolation(interpolation)
     apodization = _field(recon, "apodization", "cosine")
     if apodization not in ("cosine", "binary"):

@@ -30,6 +30,7 @@ from typing import Any
 import numpy as np
 import scipy.sparse as sp
 
+from pyproteus.config.compat import Compat, compat_mode, resolve
 from pyproteus.config.models import Settings
 from pyproteus.config.readers import load_settings_mat
 from pyproteus.numerics import colon, conv, hilbert
@@ -47,13 +48,14 @@ __all__ = [
 ]
 
 
-def time_to_peak(transmit: Any, transducer: Any) -> float:
+def time_to_peak(transmit: Any, transducer: Any, *, zero_based: bool | None = None) -> float:
     """Time to peak of the two-way pulse, as in ``DAS_reconstruction.m``.
 
     ``I/Transmit.SamplingRate`` with ``I`` the 1-based index of the maximum of
     ``|hilbert(conv(PressureSignal, ReceiveImpulseResponse))|`` (first one on
     ties). MATLAB uses the 1-based index, i.e. one sample later than the peak
-    time ``(I-1)/Fs`` (quirk, ``docs/QUIRKS.md``).
+    time ``(I-1)/Fs`` (Q-100, ``docs/QUIRKS.md``). ``zero_based`` (default from
+    the compat mode, D-41: off under ``"matlab"``) gives the peak time ``(I-1)/Fs``.
     """
     pulse = _field(transmit, "PressureSignal")
     ir = _field(transducer, "ReceiveImpulseResponse")
@@ -61,6 +63,8 @@ def time_to_peak(transmit: Any, transducer: Any) -> float:
     env = np.abs(hilbert(V_ref))
     # MATLAB max ignores NaN and returns the first maximum (index 1 if all NaN).
     I = 1 if np.isnan(env).all() else int(np.nanargmax(env)) + 1
+    if resolve("zero_based_time_to_peak", zero_based):
+        I -= 1
     return I / float(_field(transmit, "SamplingRate"))
 
 
@@ -291,9 +295,10 @@ def das_reconstruction(
     folder: str | PathLike[str] | Sequence[str | PathLike[str]],
     filename_parameters: str | PathLike[str] | Settings | None = None,
     *,
-    interpolation: str = "nearest",
+    interpolation: str | None = None,
     proteus_compat: bool = False,
     cache: bool = True,
+    compat: Compat | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``[IMG, x, y] = DAS_reconstruction(folder, filename_parameters)``.
 
@@ -309,10 +314,23 @@ def das_reconstruction(
     coordinates [m]. Pixel size ``lambda/5``; axes ``max(Xmin, 0):d:Xmax`` and
     ``Ymin:d:Ymax`` (D-21 (amended)), or with ``proteus_compat=True`` PROTEUS's
     ``0:d:Xmax`` and ``-width/2:d:width/2`` (PARITY D-21 (amended)). ``interpolation``:
-    ``'nearest'`` (default, MATLAB) or ``'linear'`` (D-20). ``cache``: reuse
+    ``'nearest'`` (MATLAB) or ``'linear'`` (D-20). ``cache``: reuse
     the DAS matrix of an identical previous call (no result change).
+
+    ``compat`` (D-41; default ``Settings.compat``, then the mode in effect):
+    ``"matlab"`` keeps nearest sampling, MATLAB's time to peak ``I/Fs`` (Q-100)
+    and its apodization at ``X ≤ 0`` (Q-102); ``"native"`` uses linear sampling,
+    ``(I-1)/Fs`` and ``atan2``. An explicit ``interpolation`` wins.
     """
     S = _settings(filename_parameters, folder)
+    with compat_mode(compat if compat is not None else S.compat):
+        return _das_reconstruction(folder, S, resolve("interpolation", interpolation),
+                                   proteus_compat, cache)  # fmt: skip
+
+
+def _das_reconstruction(
+    folder: Any, S: Settings, interpolation: str, proteus_compat: bool, cache: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     frames = (rf for _, rf in iter_rf_frames(folder, S.Acquisition.PulsingScheme))
     first, frames = _peek(frames)
     if first is None:
@@ -331,10 +349,13 @@ def das_reconstruction(
 
     t = das_time_axis(Nt, S.SimulationParameters, S.Transducer, S.Transmit, c)
     tgc = time_gain_compensation(t, S.Medium, f0, c)
-    key = _cache_key("reference", t, y, x, y_el, c, Fs, focus, interpolation)
+    abs_angle = resolve("das_abs_depth_angle")
+    key = _cache_key("reference", t, y, x, y_el, c, Fs, focus, interpolation, abs_angle)
     M = cached_das_matrix(
         key,
-        lambda: compute_das_matrix(t, y, x, y_el, c, Fs, focus, interpolation=interpolation),
+        lambda: compute_das_matrix(
+            t, y, x, y_el, c, Fs, focus, interpolation=interpolation, abs_depth_angle=abs_angle
+        ),
         cache,
     )
 

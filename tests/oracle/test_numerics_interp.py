@@ -18,6 +18,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from pyproteus import numerics as nm
+from tests import parity
 from tests.oracle.helpers import ORACLE_SETTINGS, batch, col, get, put, row, vec
 
 ORACLE = ORACLE_SETTINGS
@@ -41,6 +42,7 @@ def assert_float_class(actual, expected, err_msg: str = "", rel: float = REL) ->
     err = np.abs(a[fin] - e[fin])
     bound = rel * np.abs(e[fin]) + atol
     worst = int(np.argmax(err - bound))
+    parity.bounded(err, bound, "test_numerics_interp:44")
     assert np.all(err <= bound), (
         f"error {err[worst]:.3g} > bound {bound[worst]:.3g} at {e[fin][worst]!r} {err_msg}"
     )

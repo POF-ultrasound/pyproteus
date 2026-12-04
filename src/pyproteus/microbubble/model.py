@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from pyproteus.config.compat import is_native
 from pyproteus.numerics import GriddedInterpolant, gridded_interpolant, interp1
 
 from .properties import linspace
@@ -224,7 +225,8 @@ def calc_surface_tension(R: ArrayLike, shell: Shell) -> np.ndarray:
 
     ``R`` broadcasts against the shell's per-bubble fields. Behaviour kept from
     PROTEUS: NaN radii give NaN; in the ``'SegersTable'`` model a normalised
-    area exactly equal to ``A_m1`` or ``A_m2`` gives 0 (Q-120).
+    area exactly equal to ``A_m1`` or ``A_m2`` gives 0 (Q-120; ``A_m2`` gives
+    ``sig_l`` under ``compat="native"``, D-41).
     """
     R = np.asarray(R, dtype=np.float64)
     if shell.model == "Marmottant":
@@ -242,7 +244,9 @@ def calc_surface_tension(R: ArrayLike, shell: Shell) -> np.ndarray:
         A_m = 4 * np.pi * R**2 / shell.A_N
         A_m, A_m1, A_m2, sig_l = np.broadcast_arrays(A_m, shell.A_m1, shell.A_m2, shell.sig_l)
         sig = A_m * 0  # buckling (NaN stays NaN)
-        sig = np.where(A_m > A_m2, sig_l, sig)
+        # Q-120: MATLAB gives 0 at exactly A_m2; compat="native" (D-41) gives sig_l
+        ruptured = A_m >= A_m2 if is_native("segers_table_closed_ends") else A_m > A_m2
+        sig = np.where(ruptured, sig_l, sig)
         elastic = (A_m > A_m1) & (A_m < A_m2)
         if elastic.any():
             sig = np.array(sig, dtype=np.float64)

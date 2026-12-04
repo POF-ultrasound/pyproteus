@@ -24,6 +24,7 @@ from pyproteus import transducer as ptr
 from pyproteus import transmit as ptx
 from pyproteus.config.models import Transducer, Transmit
 from pyproteus.numerics import matlab_round
+from tests import parity
 from tests.oracle.helpers import ORACLE_SETTINGS, from_matlab, to_matlab
 
 REL = 1e-9
@@ -53,6 +54,7 @@ def assert_float(
         return
     err = np.abs(a[fin] - e[fin])
     bound = rel * np.abs(e[fin]) + atol_fraction * np.max(np.abs(e[fin]))
+    parity.bounded(err, bound, "test_transmit_signals:56")
     assert np.all(err <= bound), f"max excess {np.max(err - bound):.3g} {err_msg}"
 
 
@@ -317,6 +319,7 @@ def test_impulse_response_vs_reference(low: float, high: float, fs: float) -> No
     h = reference_ir(low, high, fs)
     assert a.shape == h.shape
     bound = IR_VS_REFERENCE_NARROW if (low, high, fs) in NARROW else IR_VS_REFERENCE
+    parity.record("test_transmit_signals:320", np.max(np.abs(a - h)), bound * np.max(np.abs(h)))
     assert np.max(np.abs(a - h)) <= bound * np.max(np.abs(h))
 
 
@@ -339,6 +342,7 @@ def test_impulse_response_vs_matlab(matlab_engine: Any) -> None:
                 f"@ {case.SamplingRate / 1e6} MHz: {err:.2e}"
             )
             if (case.BandwidthLow, case.BandwidthHigh, case.SamplingRate) not in NARROW:
+                parity.record("test_transmit_signals:342", err, IR_VS_MATLAB)
                 assert err <= IR_VS_MATLAB, report[-1]
     print("IR vs MATLAB (rel. to max):", "; ".join(report[::2]))
 
@@ -360,4 +364,5 @@ def test_impulse_response_vs_matlab_zpk_sos(matlab_engine: Any) -> None:
         eng.eval("clear pyp_z__ pyp_p__ pyp_k__ pyp_h__", nargout=0)
         a = ptr.butterworth_impulse_response(low, high, fs)
         bound = IR_VS_REFERENCE_NARROW if (low, high, fs) in NARROW else IR_VS_REFERENCE
+        parity.record("test_transmit_signals:363", np.max(np.abs(a - e)), bound * np.max(np.abs(e)))
         assert np.max(np.abs(a - e)) <= bound * np.max(np.abs(e)), (low, high, fs)

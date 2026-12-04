@@ -88,4 +88,4 @@ def resample_to_grid(
         cellsize=np.full(3, float(h)),
         velocities=np.concatenate(velocities),
     )
-    return GridFlowField(vessel, grid, inside_mask=mask)
+    return GridFlowField(vessel, grid, inside_mask=mask, interpolation="nearest")
