@@ -50,6 +50,23 @@ def test_calc_scatter_matches_formula() -> None:
     assert np.abs(ps_near - ps).max() < 1e-9 * np.abs(ps).max()  # r^-3 term negligible at 1 cm
 
 
+def test_calc_scatter_rows_are_independent_bubbles() -> None:
+    t = np.arange(300) / 100e6
+    R = np.vstack([2e-6 * (1 + a * np.sin(2 * np.pi * 2e6 * t)) for a in (0.1, 0.3)])
+    Rd = np.gradient(R, t, axis=1)
+    liquid, _ = mb.get_material_properties()
+    _, both = mb.calc_scatter(mb.BubbleResponse(R=R, Rdot=Rd, t=t, T=np.ones(2)), liquid, 0.01)
+    for i in range(2):
+        resp = mb.BubbleResponse(R=R[i : i + 1], Rdot=Rd[i : i + 1], t=t, T=np.ones(1))
+        np.testing.assert_array_equal(both[i], mb.calc_scatter(resp, liquid, 0.01)[1][0])
+
+
+def test_get_pulse_rejects_too_short_transfer() -> None:
+    tf = np.ones(500, complex)
+    with pytest.raises(ValueError, match="longer than the transfer function"):
+        mb.get_pulse(1.7e6, 1, 1e5, transfer=tf)
+
+
 def test_spectrum_zero_padding_keeps_common_bins() -> None:
     rng = np.random.default_rng(1)
     x = rng.standard_normal(100)

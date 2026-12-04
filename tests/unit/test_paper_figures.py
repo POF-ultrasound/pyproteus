@@ -50,6 +50,19 @@ def test_fig10_runs(figmods) -> None:
         assert s.Microbubble.Number == 10 and s.Geometry.startDepth == 25e-3
 
 
+def test_fig10_pairs_differ_only_in_pipeline(figmods) -> None:
+    """Hybrid and full at one inhomogeneity: identical settings apart from HybridSimulation."""
+    from pyproteus.config import settings_to_toml
+
+    cases, _ = figmods
+    fig = cases.FIGURES["fig10"]
+    runs = {r.name: r for r in fig.runs}
+    for h in ("00", "02", "05"):
+        hyb, full = (cases.build_settings(fig, runs[f"{m}_inh{h}"]) for m in ("hybrid", "full"))
+        full.SimulationParameters.HybridSimulation = hyb.SimulationParameters.HybridSimulation
+        assert settings_to_toml(hyb) == settings_to_toml(full)
+
+
 def test_other_figures_build(figmods) -> None:
     cases, _ = figmods
     s = cases.build_settings(cases.FIGURES["fig11_brain"], cases.FIGURES["fig11_brain"].runs[0])

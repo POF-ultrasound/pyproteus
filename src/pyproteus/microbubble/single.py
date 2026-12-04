@@ -53,7 +53,8 @@ def transmit_transfer_function() -> tuple[np.ndarray, float]:
 
 def _bandwidth(tfit: np.ndarray, fs: float) -> float:
     """-6 dB bandwidth (Hz) of the transfer function (``compute_bandwidth``)."""
-    y = 20 * np.log10(np.abs(tfit) / np.abs(tfit).max())
+    with np.errstate(divide="ignore"):  # zero bins → -Inf, as MATLAB
+        y = 20 * np.log10(np.abs(tfit) / np.abs(tfit).max())
     n = y.size
     half = y[: int(matlab_round(n / 2))]
     idx = np.flatnonzero(half > -6)
@@ -68,6 +69,8 @@ def _drive_signal(n_cycles: int, f: float, fs: float, n: int) -> np.ndarray:
     v = np.zeros(n)
     for k in range(1, n_cycles + 1):
         start = 1 + int(matlab_round((k - 1) * nt))  # 1-based, as in MATLAB
+        if start + nt_half + nt_on > n:  # MATLAB would grow V past the transfer function
+            raise ValueError(f"{n_cycles} cycles at {f:g} Hz do not fit in {n} samples")
         v[start - 1 : start + nt_on] = 1.0
         start += nt_half
         v[start - 1 : start + nt_on] = -1.0
@@ -79,6 +82,10 @@ def _pressure(v: np.ndarray, tfit: np.ndarray, fs: float, m: int) -> tuple[np.nd
     if fs != TRANSFER_FS:
         raise ValueError(
             "Sampling rate of pulse should be the same as sampling rate of transfer function."
+        )
+    if m > v.size:  # MATLAB p(1:M) errors here
+        raise ValueError(
+            f"pulse of {m} samples is longer than the transfer function ({v.size} samples)"
         )
     pfft = tfit * np.fft.fft(v)
     p = np.real(np.fft.ifft(pfft))
@@ -152,7 +159,9 @@ def calc_scatter(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Port of ``calc_scatter.m``: scattered pressure at distance ``r0`` (Keller–Kolodner).
 
-    Returns ``(t_s, ps)``: ``t_s = t + r0/c`` and ``ps`` with one row per bubble. The radial
+    Returns ``(t_s, ps)``: ``t_s = t + r0/c`` and ``ps`` with one row per bubble (each row is
+    the single-bubble result; MATLAB's ``diff`` on a bubbles-by-time matrix would act across
+    bubbles, ``docs/PARITY.md``). The radial
     acceleration is the mean of the left and right differences (one-sided at the ends, halved,
     as in PROTEUS). With ``nearfield`` the ``r^-3`` term is kept.
     """

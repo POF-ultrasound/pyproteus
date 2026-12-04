@@ -47,7 +47,7 @@ cycles and shell against the paper's Fig. 7 text.
 
 **Fig. 10** (`bundle.py fig10`, then `fig10.py <bundle>`): MainGUI defaults (renal tree at 25 mm, P4-1 96
 elements, 2.5 MHz 2-cycle three-level 200 kPa, 10 SonoVue bubbles, 0 bubble interactions) with PPW 8, AMPI
-(3 pulses), 1 frame, inhomogeneity 0 / 2 / 5 %; one ground truth (`streamlines --seed 10`) and one medium seed
+(3 pulses), 1 frame (default 10), inhomogeneity 0 / 2 / 5 %; one ground truth (`streamlines --seed 10`) and one medium seed
 (7) for all six. Metric: RMS(hybrid − full)/max|full| over elements, samples and pulses, on the raw pulses, on
 the AMPI sum (pulse 1 + 2 + 3, as the beamformer combines them) and, as the headline, on the AMPI sum from
 0.8 × the two-way time to the vessel box on (the sum still holds the transmit's AMPI residue at the start,
@@ -57,13 +57,19 @@ Mac CPU, inhomogeneity 0: raw pulses 8.5e-7, AMPI 1.8 %, gated 7 % — a λ/2 gr
 full pipeline's bubble sources, so these numbers only show that the tools work, not the figure. Open: (1) the paper's grid is
 1024 × 432 × 270; ours has the same lateral and elevation size but 640 deep (the derived domain ends 2λ below
 the vessel box): did the paper extend the domain in depth (`Domain.Manual`)? (2) which signal the 1/3/30 %
-refer to (raw RF, AMPI-combined, bubble part only); (3) number of frames.
+refer to (raw RF, AMPI-combined, bubble part only); (3) number of frames; (4) the runs use gridded receive
+(`--gridded-receive`, MATLAB's rounding, which only the hybrid path has) and 0 bubble interactions (MainGUI
+default), so the hybrid − full difference also holds the receive rounding and the bubble–bubble scattering the
+full pipeline includes; an exact-receive hybrid run (the GPU default, D-31) is the cheap extra that separates
+the first (launch notes).
 
 **Fig. 11 brain, Part II Fig. 4** (`bundle.py fig11_brain | p2_fig4`, then `images.py <bundle>`): draft
 parameters. Brain: L22-14v, 500 bubbles, pulse inversion, PPW 6, 1 frame, 3 mm start depth. Part II Fig. 4:
 9L-D with 96 of its 192 elements stands in for the L12-3-class probe (not in PROTEUS's catalogue; all 192
 elements give 113 M points), amplitude modulation, PPW 6, 10 mm depth; the monodisperse run uses the
-polydisperse ground truth with every radius set to 2.14 µm (same positions). Open: transducer, scheme, frames
+polydisperse ground truth with every radius set to 2.14 µm (same positions). `images.py` overlays the frame's
+bubble positions (`points[:, 0]` axial, `[:, 1]` lateral) on the DAS image; that they land on the vessels is
+checked on the first real run. Open: transducer, scheme, frames
 and depths from the papers.
 
 Results go here when the developer reports them.

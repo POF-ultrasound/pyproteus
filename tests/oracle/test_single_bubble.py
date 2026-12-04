@@ -46,10 +46,12 @@ def assert_rel_max(a: Any, e: Any, rel: float = RTOL, msg: str = "") -> None:
     assert err <= rel, f"{msg}: {err:.3e} > {rel:g}"
 
 
-# f values: Fs/(2f) = 73.5 (half-cycle tie), 0.67·Fs/(2f) = 49.5 (on-time tie), main.m 1.7 MHz,
-# P4-1 2.5 MHz, an odd 3.3 MHz; 1-3 cycles; non-round receive times
+# f values: Fs/(2f) = 73.5 (half-cycle tie), 0.67·Fs/(2f) = 49.5 (on-time tie), Fs/f = 147.5
+# (cycle-start tie round((k-1)·NT) at k = 2), main.m 1.7 MHz, P4-1 2.5 MHz, an odd 3.3 MHz;
+# 1-3 cycles; non-round receive times
 PULSES = [
     (FS / 147, 1, 200e3, 4e-6),
+    (FS / 147.5, 3, 150e3, 4e-6),
     (0.67 * FS / 99, 2, 250e3, 3.3e-6),
     (1.7e6, 1, 250e3, 4e-6),
     (2.5e6, 2, 200e3, 2e-6),
@@ -66,6 +68,27 @@ def test_get_pulse(matlab_engine, f: float, ncy: int, pa: float, tresp: float) -
     assert_rel_max(pulse.p, ref["p"], msg="p")
     assert_rel_max(pulse.dp, ref["dp"], msg="dp")
     assert pulse.w == 2 * np.pi * f and pulse.p.shape == (1, ref["t"].size)
+
+
+def synthetic_transfer(n: int) -> np.ndarray:
+    """Band-pass transfer function (2.5 MHz, Hermitian, delayed) of ``n`` FFT bins at FS."""
+    f = np.fft.fftfreq(n, 1 / FS)
+    mag = np.exp(-(((np.abs(f) - 2.5e6) / 1e6) ** 2))
+    return mag * np.exp(-2j * np.pi * f * 0.4e-6)
+
+
+@pytest.mark.parametrize("n", [40001, 40000])
+def test_get_pulse_custom_transfer(matlab_engine, n: int) -> None:
+    """Odd and even transfer-function lengths (``round(N/2)`` tie, odd omega mirror)."""
+    eng = matlab_engine
+    tf = synthetic_transfer(n)
+    put(eng, pyp_tf=row(tf))
+    eng.eval("pulse = getPulse(2.5e6, 2, 1e5, 250e6, 3e-6, false, pyp_tf);", nargout=0)
+    ref = {k: vec(eng.eval(f"pulse.{k}")) for k in ("t", "p", "dp")}
+    pulse = mb.get_pulse(2.5e6, 2, 1e5, FS, 3e-6, transfer=tf)
+    np.testing.assert_allclose(pulse.t, ref["t"], rtol=RTOL, atol=1e-20)
+    assert_rel_max(pulse.p, ref["p"], msg="p")
+    assert_rel_max(pulse.dp, ref["dp"], msg="dp")
 
 
 def test_get_pulse_rejects_other_rates() -> None:
@@ -125,9 +148,12 @@ def test_main_m_chain(matlab_engine, pa: float) -> None:
     )
     ps_ref = vec(eng.eval("pyp_s.ps"))
     assert_rel_max(res.p_scatter, ps_ref, rel=1e-3, msg="scattered pressure")
-    # spectrum peak (the figure's quantity) at the same frequency bin
+    # spectrum (plot_results.m) of MATLAB's echo through both FFTs: float class
+    eng.eval("pyp_S = abs(fft(pyp_s.ps))*mean(diff(pyp_t));", nargout=0)
+    _, S_same = mb.spectrum(ps_ref, float(np.mean(np.diff(t_ref))))
+    assert_rel_max(S_same, vec(eng.eval("pyp_S")), msg="spectrum")
+    # and the figure's quantity, the spectrum peak, at the same bin for both chains
     f, S = res.spectrum()
-    S_ref = np.abs(np.fft.fft(ps_ref))
     half = f.size // 2
-    assert np.argmax(S[:half]) == np.argmax(S_ref[:half])
+    assert np.argmax(S[:half]) == np.argmax(S_same[:half])
     assert from_matlab(eng.eval("numel(pyp_s.t)")).item() == res.t_scatter.size

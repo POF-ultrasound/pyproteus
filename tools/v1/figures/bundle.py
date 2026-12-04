@@ -9,7 +9,8 @@ No MATLAB needed. The bundle (copy it to the GPU node as a whole)::
     <out>/runs.json                    figure, runs, seeds, the commands to run each
     <out>/<run>.toml                   settings of each run (solver --solver, default 3DG)
     <out>/ground_truth*.h5             bubble tracks (``pyproteus streamlines``, --seed flow_seed)
-    <out>/geometries/<geometry>/       vessel STL + GeometryProperties.mat (+ vtu.mat, inlet.mat)
+    <out>/geometries/<geometry>/       vessel STL + GeometryProperties.mat (the flow field is
+                                       used for the tracks, not copied)
 
 Every run then is ``pyproteus run <run>.toml --ground-truth <gt> --geometries-path geometries
 --seed <seed> --out run_<run> --devices <gpu>`` (``runs.json`` holds the exact lines).
@@ -19,6 +20,7 @@ Every run then is ``pyproteus run <run>.toml --ground-truth <gt> --geometries-pa
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -28,7 +30,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cases
 
-GEOMETRY_FILES = ("GeometryProperties.mat", "vtu.mat", "inlet.mat")
+#: kept in the bundle (what ``pyproteus run`` reads) / used only to track the bubbles
+GEOMETRY_FILES = ("GeometryProperties.mat",)
+FLOW_FILES = ("vtu.mat", "inlet.mat")
 
 
 def run_command(fig: cases.Figure, run: cases.Run, gridded: bool = True) -> str:
@@ -60,7 +64,7 @@ def main(argv: list[str] | None = None) -> Path:
         raise SystemExit(f"{out} is not empty (use --force)")
     out.mkdir(parents=True, exist_ok=True)
     if a.frames:
-        fig.base["Acquisition.NumberOfFrames"] = float(a.frames)
+        fig = dataclasses.replace(fig, base={**fig.base, "Acquisition.NumberOfFrames": a.frames})
 
     src = a.geometries_path / fig.geometry
     dst = out / "geometries" / fig.geometry
@@ -73,6 +77,9 @@ def main(argv: list[str] | None = None) -> Path:
     stl = s.Geometry.STLfile
     for f in (*GEOMETRY_FILES, stl):
         shutil.copy2(src / f, dst / f)
+    flow = [f for f in FLOW_FILES if (src / f).is_file()]
+    for f in flow:  # the flow field (large) only for the streamlines below
+        shutil.copy2(src / f, dst / f)
 
     first = fig.runs[0]
     gt_path = out / first.ground_truth
@@ -84,6 +91,8 @@ def main(argv: list[str] | None = None) -> Path:
         ],
         check=True,
     )  # fmt: skip
+    for f in flow:
+        (dst / f).unlink()
     for name, derive in fig.derived_ground_truths.items():
         write_ground_truth(out / name, derive(read_ground_truth(gt_path)))
 
