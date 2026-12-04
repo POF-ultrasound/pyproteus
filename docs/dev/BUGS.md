@@ -550,7 +550,7 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
   - Cases: C1-6D with 5 elements, hybrid; P4-1 pulse inversion, hybrid; C1-6D + pulse inversion, full path.
   - Result: total RF ≤ 3.7e-7 × max, bubble part ≤ 2.6e-4 (class 1e-3).
   - `main_rf_case.Case` gained `transducer`.
-  - G3: waits for the developer's GPU benchmarks (maroilles).
+  - G3: waits for the developer's GPU benchmarks on the cluster.
   - G4: Python redesign proposed in the audit.
 
 ## B-313 — CPU gridded receive and nearest-voxel grid velocity under `compat="native"` (decided, fixed)

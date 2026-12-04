@@ -5,7 +5,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 
 ## 2026-12-03 — 1.0 piece A: G2 closed, G4 redesign proposal (v1/parity-audit)
 - G2 (B-312): new `main_RF` oracle cases with the curved C1-6D (5 elements), pulse inversion, and both on the full path: total RF ≤ 3.7e-7 × max, bubble part ≤ 2.6e-4.
-- G4: the standalone microbubble demo needs only about 100 lines on top of the ported physics. The proposal is a Python redesign (`pyproteus.microbubble.single`), written up in `docs/dev/v1-mode-audit.md`. G3 waits for the developer's GPU benchmarks on maroilles.
+- G4: the standalone microbubble demo needs only about 100 lines on top of the ported physics. The proposal is a Python redesign (`pyproteus.microbubble.single`), written up in `docs/dev/v1-mode-audit.md`. G3 waits for the developer's GPU benchmarks on the cluster.
 
 ## 2026-12-02 — 1.0 piece A: compat switch, native quirk paths, mode audit, parity recorder (v1/parity-audit, D-41)
 - Mode audit `docs/dev/v1-mode-audit.md`: every MATLAB v1.1.0 entry point and mode → pyproteus function → oracle test. Gap G1 closed (`main_pressure_field` end to end, new `tests/oracle/test_main_pressure_field.py`, maps ≤ 8.6e-7 × max, B-311); G2 (curved/PI through `main_RF`), G3 (GPU vs MATLAB), G4 (standalone bubble demo), G5 (write_video/GUI) reported (B-312).
