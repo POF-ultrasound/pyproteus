@@ -30,6 +30,8 @@ jobs:
         run: ruff format --check .
       - name: MATLAB-semantics bans
         run: python tools/check_bans.py
+      - name: No personal paths in tracked files
+        run: python tools/check_personal_paths.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

@@ -38,7 +38,7 @@ DATA = ROOT / "src" / "pyproteus" / "data"
 DEFAULT_ORACLE = Path(
     os.environ.get(
         "PYPROTEUS_ORACLE",
-        "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle",
+        str(Path(__file__).resolve().parents[1].parent / "PROTEUS-cleaning" / "PROTEUS-oracle"),
     )
 )
 

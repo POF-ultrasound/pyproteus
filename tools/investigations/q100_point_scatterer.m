@@ -32,7 +32,8 @@ function R = q100_point_scatterer(oracle_copy, kwave_path, binary_dir, cases, ou
 %
 % Investigation only (tools/investigations/); not part of the package.
 
-oracle = '/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle';
+oracle = getenv('PYPROTEUS_ORACLE');
+assert(~isempty(oracle), 'Set PYPROTEUS_ORACLE to the PROTEUS oracle checkout.');
 assert(~strcmp(char(java.io.File(oracle_copy).getCanonicalPath()), ...
     char(java.io.File(oracle).getCanonicalPath())), ...
     'Pass a COPY of the oracle, never the oracle itself.');

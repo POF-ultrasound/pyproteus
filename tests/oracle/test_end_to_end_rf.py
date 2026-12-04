@@ -52,7 +52,14 @@ pytest.importorskip("kwave")
 KWAVE_MATLAB = Path(
     os.environ.get(
         "KWAVE_MATLAB_PATH",
-        "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave",
+        str(
+            Path(__file__).resolve().parents[2].parent
+            / "PROTEUS-cleaning"
+            / "PROTEUS"
+            / "external"
+            / "k-wave"
+            / "k-Wave"
+        ),
     )
 )
 RF_REL = 1e-3  # D-24 end-to-end RF class (= the D-22 bubble class; was 1e-4, B-130)
