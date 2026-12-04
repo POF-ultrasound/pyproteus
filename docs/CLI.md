@@ -59,7 +59,7 @@ responses). The groups, with the fields people edit most:
 | Group | Fields (MATLAB names) |
 |---|---|
 | `[Microbubble]` (`.Gas`, `.Distribution`, `.Shell`) | `Number` (bubbles per pulse), `Type`, size distribution (`MeanRadius`, `PDI`, `Radii`, `Probabilities`) |
-| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber` |
+| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber`, optional `BubbleBlockSize` (bubbles whose mass sources are computed at once; 0 or absent = sized from the available RAM; results do not depend on it) |
 | `[Geometry]` (`.Domain`, `.BoundingBox`) | `Folder`, `STLfile`, `STLunit`, `Rotation`, `startDepth`, `BoundingBox.Center/Diagonal` (the simulated box) |
 | `[Transducer]` | `Type` (e.g. `P4-1`), `Configuration`, `NumberOfElements`, `Pitch`, `ElementWidth/Height`, `CenterFrequency`, `BandwidthLow/High`, impulse responses |
 | `[Acquisition]` | `FrameRate` [Hz], `NumberOfFrames`, `PulsingScheme` (`Standard`, `Pulse inversion`, `Amplitude modulation`, ...), `TimeBetweenPulses`, `NumberOfPulses` |
@@ -134,7 +134,7 @@ the run time. `--no-time` skips the calibration run.
 
 `pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time]`.
 
-**Memory** per worker, from the settings: the k-Wave grid with PML (108 B/point + 20 MB, single precision; on the GPU for solver `3DG`), temporary k-Wave files, medium arrays, sensor masks and weights, the first-run sensor data (pulses × sensor voxels × time steps), the bubble stage and the RF. With `--ground-truth` the bubble count and sensor voxels are exact, otherwise an upper bound from `Microbubble.Number`. The constants were measured on this code (`tools/m5/measure_kwave_memory.py`; `tests/unit/test_estimate.py` compares the estimate with the measured peak of the k-Wave binary and of a whole tiny run). The output also says how many workers fit in this machine's RAM.
+**Memory** per worker, from the settings: the k-Wave grid with PML (108 B/point + 20 MB, single precision; on the GPU for solver `3DG`), temporary k-Wave files, medium arrays, sensor masks and weights, the first-run recording (on disk: bubble voxels × one-way steps + transducer voxels × round-trip steps; in RAM only the rows of one frame), the bubble stage (one bubble block) and the RF. With `--ground-truth` the bubble count and sensor voxels are exact, otherwise an upper bound from `Microbubble.Number`. The constants were measured on this code (`tools/m5/measure_kwave_memory.py`; `tests/unit/test_estimate.py` compares the estimate with the measured peak of the k-Wave binary and of a whole tiny run). The output also says how many workers fit in this machine's RAM.
 
 **Time** from a calibration run on this machine (a few seconds): k-Wave on the real grid for 4 and 12 steps (the slope is the time per step), and the bubble stage at a few synthetic bubble counts, extrapolated to the real step count, pulses, frames and bubbles. For the full simulation only the first k-Wave runs are timed. PROTEUS's fitted time model is not ported (D-40). The calibration runs the k-Wave binary: on macOS point `PYPROTEUS_KWAVE_BINARY` at the D-10 wrapper (`tools/tracer_bullet/bin/kspaceFirstOrder-OMP`) if the bundled binary cannot find its libraries. See B-281/B-282 for what the figures do not cover.
 
@@ -182,7 +182,7 @@ a killed process is moved to `*.corrupt` and its frames are recomputed.
 ### Workers and devices
 
 - `--workers N` splits the frames over N processes (contiguous ranges, one part file each). The shared
-  stage runs once; each worker gets `cores // N` threads (k-Wave `-t`, OpenMP, BLAS). The RF is the same
+  stage runs once; each worker gets `cores // N` threads (k-Wave `-t`, OpenMP, BLAS, the receive propagation). The first k-Wave run is kept in `cache/recording/` and each worker reads only the rows of its frames. The RF is the same
   for any N. Use `estimate --workers N` to check N copies fit in the RAM. With `--workers 1` the frames run in
   the command's own process.
 - `--devices 0,1` runs one worker per listed GPU (`CUDA_VISIBLE_DEVICES`, the worker sees one device); the

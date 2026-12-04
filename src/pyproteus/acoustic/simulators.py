@@ -37,7 +37,7 @@ from pyproteus.numerics import ind2sub
 from . import _struct
 from .full import SelfSenseCache, compute_self_sense_pressure, update_source
 from .homogeneous import run_simulation_homogeneous, to_numpy
-from .mass_source import compute_bubble_mass_source
+from .mass_source import compute_bubble_mass_source, resolve_block_size
 from .simulation import run_simulation
 
 __all__ = ["SELF_SENSE_MODES", "full_simulator", "hybrid_simulator", "self_sense_support"]
@@ -77,7 +77,9 @@ def _mass_source(
     microbubble: Any,
     transmit: Any,
     step_control: str,
+    run_param: Any = None,
 ) -> np.ndarray:
+    block = None if run_param is None else _struct.get(run_param, "BubbleBlockSize")
     return compute_bubble_mass_source(
         sensed_p,
         _struct.get(mb, "radii"),
@@ -86,6 +88,7 @@ def _mass_source(
         microbubble,
         transmit,
         step_control=step_control,  # type: ignore[arg-type]
+        block_size=resolve_block_size(block),
     )
 
 
@@ -153,7 +156,9 @@ def hybrid_simulator(
     for _ in range(n_interactions):
         nt2 = _nt(_t_end_2(rp, c0), dt)
         bubble_grid = SimpleNamespace(dt=dt, k_max=k_max, Nt=nt2)
-        ms = _mass_source(sensed_p, mb, bubble_grid, Medium, Microbubble, Transmit, step_control)
+        ms = _mass_source(
+            sensed_p, mb, bubble_grid, Medium, Microbubble, Transmit, step_control, rp
+        )
         rp["gridded"] = False
         sd = run_simulation_homogeneous(
             rp,
@@ -173,7 +178,7 @@ def hybrid_simulator(
 
     nt3 = _nt(tr[2], dt)
     receive_grid = SimpleNamespace(dt=dt, k_max=k_max, Nt=nt3)
-    ms = _mass_source(sensed_p, mb, receive_grid, Medium, Microbubble, Transmit, step_control)
+    ms = _mass_source(sensed_p, mb, receive_grid, Medium, Microbubble, Transmit, step_control, rp)
     idx = np.asarray(sensor_mask_idx_trans, dtype=np.int64).reshape(-1)
     i, j, k = ind2sub((grid.Nx, grid.Ny, grid.Nz), idx)
     sensor_points = np.column_stack(
@@ -261,7 +266,9 @@ def full_simulator(
     sensed_p = np.asarray(sensed_p)
     for _ in range(n_interactions):
         kgrid = dataclasses.replace(kgrid, Nt=_nt(_t_end_2(run_param, c0), kgrid.dt))
-        ms = _mass_source(sensed_p, mb, kgrid, Medium, Microbubble, Transmit, step_control)
+        ms = _mass_source(
+            sensed_p, mb, kgrid, Medium, Microbubble, Transmit, step_control, run_param
+        )
         source = update_source(
             source_transducer, ms, weights_t, sensor_mask_idx_frame, grid, medium
         )
@@ -288,7 +295,7 @@ def full_simulator(
         sensed_p = sensed - ss.astype(sensed.dtype)
 
     kgrid = dataclasses.replace(kgrid, Nt=_nt(tr[2], kgrid.dt))
-    ms = _mass_source(sensed_p, mb, kgrid, Medium, Microbubble, Transmit, step_control)
+    ms = _mass_source(sensed_p, mb, kgrid, Medium, Microbubble, Transmit, step_control, run_param)
     source = update_source(source_transducer, ms, weights_t, sensor_mask_idx_frame, grid, medium)
     return run_simulation(run_param, kgrid, medium, source, sensor_transducer, **kw)
 

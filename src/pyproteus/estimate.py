@@ -6,7 +6,9 @@ the settings: the k-Wave grid (``define_grid``), the transducer integration poin
 one bubble (``define_sensor_MB`` on a probe bubble) and, when a ground truth is given, the exact
 union of bubble sensor voxels over all frames. Every array that lives for the whole run or for one
 frame gets one line (:class:`MemoryItem`), on the CPU (host RAM), the GPU or the disk (temporary
-k-Wave files). The k-Wave binary's own working set is ``KWAVE_BYTES_PER_POINT`` per grid point
+k-Wave files, the first-run recording that workers read per frame). The shared stage also holds
+the recording writer's buffers (``acoustic.recording.DEFAULT_BLOCK_BYTES``, twice) while it
+converts the k-Wave output; that is not added, as it is freed before the frames run. The k-Wave binary's own working set is ``KWAVE_BYTES_PER_POINT`` per grid point
 including PML (single precision) plus a fixed 20 MB, measured on the binary
 (``tools/m5/measure_kwave_memory.py``, agrees within 5 % from 0.6 to 5.8 M points).
 
@@ -69,10 +71,13 @@ PYTHON_BASE_BYTES = 300 * 2**20
 KWAVE_CALIBRATION_MIN_SPAN_S = 3.0
 CUDA_CONTEXT_BYTES = 250 * 2**20
 CUDA_HOST_BYTES = 500 * 2**20
-#: Bytes per bubble and mass-source sample of the bubble stage (ODE solver, interpolation and
-#: filter temporaries of ``compute_bubble_mass_source``): measured 1.4 MB per bubble at 3500
-#: samples (self peak 312 → 391 MB from 20 to 60 bubbles).
-BUBBLE_STAGE_BYTES_PER_SAMPLE = 400
+#: Bytes per bubble and microbubble-rate sample of the bubble stage (interpolated pressure, ODE
+#: solution, filter temporaries of ``compute_bubble_mass_source``), held for one bubble block at a
+#: time; plus a fixed working set (sinc-matrix chunks, one ODE batch). Measured with tracemalloc on
+#: the P4-1 case (19 069 samples per bubble): peak 133 MB at 15 bubbles, 167 MB at 400, 116 MB at
+#: 400 in blocks of 30 (``tools/perf``, docs/dev/performance-scaling.md).
+BUBBLE_STAGE_BYTES_PER_SAMPLE = 24  # = acoustic.mass_source.BYTES_PER_BUBBLE_SAMPLE (block size)
+BUBBLE_STAGE_BASE_BYTES = 128 * 2**20
 #: Bytes per grid point of the temporary k-Wave HDF5 input (c0, rho0, BonA, alpha_coeff: float32,
 #: plus the absorbing/nonlinear coefficient fields).
 KWAVE_FILE_BYTES_PER_POINT = 16
@@ -227,6 +232,7 @@ def estimate_memory(
     """
     from pyproteus.acoustic import _struct
     from pyproteus.acoustic.grid import define_grid
+    from pyproteus.acoustic.mass_source import default_block_size, resolve_block_size
     from pyproteus.acoustic.sensor import define_sensor_transducer
     from pyproteus.acoustic.transducer_integration import (
         compute_travel_times,
@@ -328,6 +334,23 @@ def estimate_memory(
         "disk",
         "temporary HDF5 in the data path",
     )
+    # first k-Wave run, kept on disk (cache/recording): bubble voxels for the one-way window only
+    n_vox_trans_run = n_vox_trans if hybrid else 0
+    recording = seq * 4 * (n_vox_bubbles * nt1 + n_vox_trans_run * nt_kwave)
+    add(
+        "first-run recording",
+        recording,
+        "disk",
+        f"{seq} pulse(s): {n_vox_bubbles:,} bubble voxels × {nt1:,} steps + "
+        f"{n_vox_trans_run:,} transducer voxels × {nt_kwave:,} steps, float32 ({basis}); "
+        "in the run folder, read per frame",
+    )
+    add(
+        "first-run recording tiles",
+        recording / seq,
+        "disk",
+        "temporary, while one pulse's recording is written",
+    )
     # medium arrays in the Python process (float64 in define_medium: c, rho, BonA, alpha)
     add("medium arrays", 4 * 8 * core, "cpu", f"{core:,} core points × 4 float64 fields")
     add(
@@ -342,11 +365,13 @@ def estimate_memory(
         "cpu",
         f"CSR {weights.shape[0]} × {weights.shape[1]}",
     )
+    vox_frame = min(n_vox_bubbles, vox_per_bubble * nb_pulse)
     add(
-        "first-run sensor data",
-        seq * 4 * n_sensor * nt_kwave,
+        "first-run rows of one frame",
+        4 * (vox_frame * nt1 + n_vox_trans_run * nt_kwave),
         "cpu",
-        f"{seq} pulse(s) × {n_sensor:,} sensor voxels × {nt_kwave:,} steps float32 ({basis})",
+        f"{vox_frame:,} bubble voxels × {nt1:,} steps + {n_vox_trans_run:,} transducer voxels "
+        f"× {nt_kwave:,} steps float32, read from the recording",
     )
     add(
         "transducer pressure (sensor_weights @ p)",
@@ -360,14 +385,31 @@ def estimate_memory(
         "cpu",
         f"{seq} pulse(s) × {n_el} elements",
     )
+    # bubble stage, one bubble block at a time: the mass sources come from the sensed samples,
+    # nt1 in the hybrid path, the interaction window nt2 in the full path after an interaction
+    n_int = int(_struct.scalar(_struct.get(s.SimulationParameters, "NumberOfInteractions") or 0))
+    n_sensed = nt2 if (not hybrid and n_int > 0) else nt1
+    fs_mb = float(_struct.scalar(s.Microbubble.SamplingRate))
+    m_mb = math.floor((n_sensed - 1) * dt * fs_mb) + 1
+    block = resolve_block_size(_struct.get(s.SimulationParameters, "BubbleBlockSize"))
+    block_n = default_block_size(m_mb, kwave_samples=n_sensed) if block == "auto" else block
+    in_block = min(nb_pulse, block_n)
+    add(
+        "bubble stage (ODE, filters)",
+        BUBBLE_STAGE_BASE_BYTES
+        + BUBBLE_STAGE_BYTES_PER_SAMPLE * in_block * (m_mb + n_sensed)
+        + prop_bytes_el * nb_pulse * m_mb,  # ODE input of every bubble (one product, bit-equal)
+        "cpu",
+        f"blocks of {in_block} bubble(s) (BubbleBlockSize {'auto: from the available RAM' if block == 'auto' else block}) "
+        f"× {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz, plus the ODE input of all bubbles and a fixed working set (measured)",
+    )
     if hybrid:
-        fs_mb = float(_struct.scalar(s.Microbubble.SamplingRate))
-        m_mb = math.floor((nt2 - 1) * dt * fs_mb) + 1
         add(
-            "bubble stage (ODE, filters)",
-            BUBBLE_STAGE_BYTES_PER_SAMPLE * nb_pulse * m_mb,
-            "cpu",
-            f"{nb_pulse} bubbles × {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz (measured per sample)",
+            "bubble echo at the transducer voxels",
+            2 * prop_bytes_el * n_vox_trans * nt3,
+            "gpu" if gpu_prop and n_vox_trans * nt3 <= 2**30 else "cpu",
+            f"{n_vox_trans:,} voxels × {nt3:,} steps: the propagated field and its sum with the "
+            "transducer's own first-run data",
         )
         cplx = 2 * prop_bytes_el
         chunk = 3 * cplx * min(_MAX_ARRAY_ELEMENTS // 4, nb_pulse * nb_pulse * 64)

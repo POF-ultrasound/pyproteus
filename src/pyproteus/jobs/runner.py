@@ -23,7 +23,7 @@ from .model import Job, Mode, RunResult, partition, plan
 
 __all__ = ["merge", "run", "run_chunk"]
 
-_CONTEXT_FORMAT = 1
+_CONTEXT_FORMAT = 2  # 2: first k-Wave runs as recording files in cache/recording
 
 
 def _versions() -> dict[str, str]:
@@ -175,6 +175,11 @@ def _shared_stage(
 ) -> Any:
     """Run :func:`~pyproteus.acoustic.main.prepare_rf_run` once; cache it in ``cache/context.pkl``.
 
+    The first k-Wave run of each pulse is written to ``cache/recording/`` (bubble voxels for the
+    one-way window, transducer voxels for the round trip) and read per frame by the workers; the
+    pickle refers to the files (a missing or incomplete file rebuilds the stage). Run-control
+    settings such as ``BubbleBlockSize`` are those of the run that built the cache.
+
     The cache is reused when it was built for the same run (settings, seed, ground
     truth, options), run folder and pyproteus sources, for frames that include
     ``frames``. ``runtime`` options (``binary_env``, ``self_sense_jobs``) do not
@@ -185,7 +190,12 @@ def _shared_stage(
     from pyproteus.numerics import make_rng
 
     cached = _load_context(rd)
-    if cached and cached.get("key") == key and set(frames) <= set(cached["run"].frames):
+    if (
+        cached
+        and cached.get("key") == key
+        and set(frames) <= set(cached["run"].frames)
+        and all(rec.exists() for rec in cached["run"].first)
+    ):
         say("shared stage: reusing cache/context.pkl")
         run = cached["run"]
         if any(getattr(run, k) != v for k, v in runtime.items()):
@@ -195,6 +205,9 @@ def _shared_stage(
         return run
     say(f"shared stage: grid, medium, transducer, transmit runs for frames {frames}")
     kw = {k: v for k, v in {**options, **runtime}.items() if k not in ("compat", "rng")}
+    # the first k-Wave runs stay on disk; workers read the rows of their frames (not pickled)
+    shutil.rmtree(rd.recording, ignore_errors=True)
+    kw["recording_dir"] = rd.recording
     try:
         run = prepare_rf_run(
             setup,
