@@ -53,7 +53,8 @@ the AMPI sum (pulse 1 + 2 + 3, as the beamformer combines them) and, as the head
 0.8 × the two-way time to the vessel box on (the sum still holds the transmit's AMPI residue at the start,
 larger than the bubble echoes). Both pipelines share the tissue simulation, so the raw pulses agree to ~1e-6
 and only the bubble part differs. Local check of the chain (bundle → six runs → `fig10.py`) at PPW 2 on the
-Mac CPU, inhomogeneity 0: raw pulses 8.5e-7, AMPI 1.8 %, gated 7 % — a λ/2 grid is far too coarse for the
+Mac CPU (6 runs, 6–24 min each), inhomogeneity 0 / 2 / 5 %: gated AMPI 7 / 12 / 19 % (rises with the
+inhomogeneity, as the paper's 1 / 3 / 30 %), ungated AMPI 1.8 / 1.8 / 0.8 %, raw pulses 9e-7 / 7e-7 / 3e-7 — a λ/2 grid is far too coarse for the
 full pipeline's bubble sources, so these numbers only show that the tools work, not the figure. Open: (1) the paper's grid is
 1024 × 432 × 270; ours has the same lateral and elevation size but 640 deep (the derived domain ends 2λ below
 the vessel box): did the paper extend the domain in depth (`Domain.Manual`)? (2) which signal the 1/3/30 %
