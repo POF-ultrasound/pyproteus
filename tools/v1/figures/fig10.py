@@ -11,10 +11,14 @@ Metric (per inhomogeneity, full pipeline as the reference)::
 
 over all elements, time samples, frames and pulses, for the raw pulses (``per_pulse``: one value
 per pulse, and ``pulses``: all pulses together) and for the AMPI-combined RF (``combined``:
-pulse 1 + 2 + 3, how ``DAS_reconstruction`` sums them; the linear tissue echo cancels there, so
-it is the bubble/nonlinear part the paper's 1 / 3 / 30 % most likely refers to). The paper's
+pulse 1 + 2 + 3, how ``DAS_reconstruction`` sums them; the linear tissue echo cancels there).
+Both pipelines run the same tissue k-Wave simulation, so the raw pulses (tissue-dominated) agree to
+~1e-6 and only the bubble part differs. The combined RF still holds the transmit's AMPI residue at
+the start (larger than the bubble echoes), so ``combined_gated`` (the headline number) starts at
+``GATE`` × the two-way time to the vessel box (``2 startDepth / c``). Which of these the paper's
+1 / 3 / 30 % is, the paper text must say (open question, ``docs/dev/v1-paper-figure.md``); the
 values are in ``cases.FIG10_PAPER``. The figure shows, per inhomogeneity, the combined RF of one
-element (hybrid, full, difference) and the metric next to the paper's.
+element (hybrid, full, difference), the gate and the metrics next to the paper's.
 """
 
 from __future__ import annotations
@@ -41,17 +45,34 @@ def load_run(path: Path) -> tuple[np.ndarray, float]:
     return rf, float(frames[0].dt)
 
 
+#: gate start as a fraction of the two-way time to the top of the vessel box
+GATE = 0.8
+
+
+def gate_index(run: Path, dt: float) -> int:
+    """First sample of the gated window: ``GATE · 2 startDepth / c`` from the run's settings."""
+    from pyproteus.config import load_settings_toml
+
+    s = load_settings_toml(run / "settings.toml")
+    t0 = GATE * 2 * float(s.Geometry.startDepth) / float(s.Medium.SpeedOfSound)
+    return int(np.floor(t0 / dt))
+
+
 def _rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(x))))
 
 
-def metrics(hybrid: np.ndarray, full: np.ndarray) -> dict[str, Any]:
-    """RMS(difference)/max(full), raw pulses and AMPI-combined (see module docstring)."""
+def metrics(hybrid: np.ndarray, full: np.ndarray, gate: int = 0) -> dict[str, Any]:
+    """RMS(difference)/max(full), raw pulses and AMPI-combined (see module docstring);
+    ``combined_gated`` uses the samples from ``gate`` on."""
     if hybrid.shape != full.shape:
         raise ValueError(f"RF shapes differ: hybrid {hybrid.shape}, full {full.shape}")
     d = hybrid - full
     ch, cf = hybrid.sum(axis=1), full.sum(axis=1)
+    gh, gf = ch[..., gate:], cf[..., gate:]
     return {
+        "combined_gated": _rms(gh - gf) / float(np.abs(gf).max()),
+        "gate_sample": int(gate),
         "per_pulse": [_rms(d[:, k]) / float(np.abs(full[:, k]).max()) for k in range(d.shape[1])],
         "pulses": _rms(d) / float(np.abs(full).max()),
         "combined": _rms(ch - cf) / float(np.abs(cf).max()),
@@ -81,7 +102,8 @@ def compare(bundle: Path) -> dict[str, Any]:
         rf, dt_f = load_run(bundle / f"run_full_{tag}")
         if not np.isclose(dt, dt_f, rtol=1e-12):
             raise ValueError(f"{tag}: dt differs (hybrid {dt}, full {dt_f})")
-        out["runs"][str(h)] = {**metrics(rh, rf), "dt": dt}
+        gate = gate_index(bundle / f"run_full_{tag}", dt)
+        out["runs"][str(h)] = {**metrics(rh, rf, gate), "dt": dt}
     return out
 
 
@@ -100,18 +122,21 @@ def plot(bundle: Path, res: dict[str, Any], png: Path, element: int | None = Non
         rh, dt = load_run(bundle / f"run_hybrid_{tag}")
         rf, _ = load_run(bundle / f"run_full_{tag}")
         ch, cf = rh[0].sum(axis=0), rf[0].sum(axis=0)  # frame 1, AMPI-combined
-        el = int(np.abs(cf).max(axis=1).argmax()) if element is None else element
+        m = res["runs"][str(h)]
+        g = m["gate_sample"]
+        el = int(np.abs(cf[:, g:]).max(axis=1).argmax()) if element is None else element
         t = np.arange(cf.shape[1]) * dt * 1e6
-        scale = np.abs(cf).max()
+        scale = np.abs(cf[:, g:]).max()
         ax.plot(t, cf[el] / scale, lw=0.8, label="full")
         ax.plot(t, ch[el] / scale, lw=0.8, ls="--", label="hybrid")
         ax.plot(t, (ch[el] - cf[el]) / scale, lw=0.8, color="0.4", label="difference")
-        m = res["runs"][str(h)]
+        ax.axvline(t[g], color="r", lw=0.6, ls=":")
+        ax.set_ylim(-1.3, 1.3)
         ax.set_title(
-            f"inhomogeneity {100 * h:g} %: RMS(diff)/max = {100 * m['combined']:.2g} % "
-            f"(combined), {100 * m['pulses']:.2g} % (pulses); "
+            f"inhomogeneity {100 * h:g} %: RMS(diff)/max = {100 * m['combined_gated']:.2g} % "
+            f"(AMPI, gated at the red line; ungated {100 * m['combined']:.2g} %); "
             f"paper {100 * cases.FIG10_PAPER[h]:g} %",
-            fontsize=9,
+            fontsize=8,
         )
         ax.set_ylabel(f"RF el. {el + 1} (norm.)")
     np.atleast_1d(axes)[0].legend(fontsize=8, loc="upper right")
@@ -134,7 +159,8 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         print(f"not finished (skipped): {', '.join(res['missing'])}")
     for h, m in res["runs"].items():
         print(
-            f"inhomogeneity {float(h):.2f}: combined {m['combined']:.3e}, pulses {m['pulses']:.3e}"
+            f"inhomogeneity {float(h):.2f}: gated {m['combined_gated']:.3e}, "
+            f"combined {m['combined']:.3e}, pulses {m['pulses']:.3e}"
             f", per pulse {', '.join(f'{e:.3e}' for e in m['per_pulse'])}; "
             f"paper {res['paper'][h]:g}"
         )

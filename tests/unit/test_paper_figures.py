@@ -100,5 +100,8 @@ def test_fig10_metric(figmods) -> None:
     assert m["per_pulse"][1] == pytest.approx(0.1 / np.abs(full[:, 1]).max())
     assert m["pulses"] == pytest.approx(np.sqrt(0.01 / 3) / np.abs(full).max())
     assert m["combined"] == pytest.approx(0.1 / np.abs(full.sum(axis=1)).max())
+    m = fig10.metrics(full + d, full, gate=20)
+    assert m["gate_sample"] == 20
+    assert m["combined_gated"] == pytest.approx(0.1 / np.abs(full.sum(axis=1)[..., 20:]).max())
     with pytest.raises(ValueError, match="shapes differ"):
         fig10.metrics(full[:, :2], full)

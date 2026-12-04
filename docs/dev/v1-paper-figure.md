@@ -48,8 +48,13 @@ cycles and shell against the paper's Fig. 7 text.
 **Fig. 10** (`bundle.py fig10`, then `fig10.py <bundle>`): MainGUI defaults (renal tree at 25 mm, P4-1 96
 elements, 2.5 MHz 2-cycle three-level 200 kPa, 10 SonoVue bubbles, 0 bubble interactions) with PPW 8, AMPI
 (3 pulses), 1 frame, inhomogeneity 0 / 2 / 5 %; one ground truth (`streamlines --seed 10`) and one medium seed
-(7) for all six. Metric: RMS(hybrid − full)/max|full| over elements, samples and pulses, both on the raw pulses
-and on the AMPI sum (pulse 1 + 2 + 3, as the beamformer combines them). Open: (1) the paper's grid is
+(7) for all six. Metric: RMS(hybrid − full)/max|full| over elements, samples and pulses, on the raw pulses, on
+the AMPI sum (pulse 1 + 2 + 3, as the beamformer combines them) and, as the headline, on the AMPI sum from
+0.8 × the two-way time to the vessel box on (the sum still holds the transmit's AMPI residue at the start,
+larger than the bubble echoes). Both pipelines share the tissue simulation, so the raw pulses agree to ~1e-6
+and only the bubble part differs. Local check of the chain (bundle → six runs → `fig10.py`) at PPW 2 on the
+Mac CPU, inhomogeneity 0: raw pulses 8.5e-7, AMPI 1.8 %, gated 7 % — a λ/2 grid is far too coarse for the
+full pipeline's bubble sources, so these numbers only show that the tools work, not the figure. Open: (1) the paper's grid is
 1024 × 432 × 270; ours has the same lateral and elevation size but 640 deep (the derived domain ends 2λ below
 the vessel box): did the paper extend the domain in depth (`Domain.Manual`)? (2) which signal the 1/3/30 %
 refer to (raw RF, AMPI-combined, bubble part only); (3) number of frames.
