@@ -385,18 +385,23 @@ def estimate_memory(
         "cpu",
         f"{seq} pulse(s) × {n_el} elements",
     )
-    # bubble stage: the mass sources come from the nt1 sensed samples, one bubble block at a time
+    # bubble stage, one bubble block at a time: the mass sources come from the sensed samples,
+    # nt1 in the hybrid path, the interaction window nt2 in the full path after an interaction
+    n_int = int(_struct.scalar(_struct.get(s.SimulationParameters, "NumberOfInteractions") or 0))
+    n_sensed = nt2 if (not hybrid and n_int > 0) else nt1
     fs_mb = float(_struct.scalar(s.Microbubble.SamplingRate))
-    m_mb = math.floor((nt1 - 1) * dt * fs_mb) + 1
+    m_mb = math.floor((n_sensed - 1) * dt * fs_mb) + 1
     block = resolve_block_size(_struct.get(s.SimulationParameters, "BubbleBlockSize"))
-    block_n = default_block_size(m_mb) if block == "auto" else block
+    block_n = default_block_size(m_mb, kwave_samples=n_sensed) if block == "auto" else block
     in_block = min(nb_pulse, block_n)
     add(
         "bubble stage (ODE, filters)",
-        BUBBLE_STAGE_BASE_BYTES + BUBBLE_STAGE_BYTES_PER_SAMPLE * in_block * m_mb,
+        BUBBLE_STAGE_BASE_BYTES
+        + BUBBLE_STAGE_BYTES_PER_SAMPLE * in_block * (m_mb + n_sensed)
+        + prop_bytes_el * nb_pulse * m_mb,  # ODE input of every bubble (one product, bit-equal)
         "cpu",
         f"blocks of {in_block} bubble(s) (BubbleBlockSize {'auto: from the available RAM' if block == 'auto' else block}) "
-        f"× {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz, plus a fixed working set (measured)",
+        f"× {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz, plus the ODE input of all bubbles and a fixed working set (measured)",
     )
     if hybrid:
         add(

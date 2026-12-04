@@ -155,7 +155,8 @@ def run_workers(specs: list[WorkerSpec]) -> list[dict[str, Any]]:
             proc = ctx.Process(
                 target=worker_main, args=(spec,), name=f"pyproteus-worker-{spec.index}"
             )
-            with _environ(worker_env(spec.device, spec.threads)):
+            env = {**worker_env(spec.device, spec.threads), "PYPROTEUS_WORKERS": str(len(specs))}
+            with _environ(env):
                 proc.start()
             procs.append(proc)
         for proc in procs:

@@ -177,7 +177,8 @@ def _shared_stage(
 
     The first k-Wave run of each pulse is written to ``cache/recording/`` (bubble voxels for the
     one-way window, transducer voxels for the round trip) and read per frame by the workers; the
-    pickle refers to the files.
+    pickle refers to the files (a missing or incomplete file rebuilds the stage). Run-control
+    settings such as ``BubbleBlockSize`` are those of the run that built the cache.
 
     The cache is reused when it was built for the same run (settings, seed, ground
     truth, options), run folder and pyproteus sources, for frames that include

@@ -180,7 +180,9 @@ def test_block_size_helpers() -> None:
         with pytest.raises(ValueError, match="BubbleBlockSize"):
             ms.resolve_block_size(bad)
     per = ms.BYTES_PER_BUBBLE_SAMPLE * 1000
-    assert ms.default_block_size(1000, available=int(400 * per)) == 100
+    assert ms.default_block_size(1000, available=int(400 * per), workers=1) == 100
+    assert ms.default_block_size(1000, available=int(400 * per), workers=4) == 25
+    assert ms.default_block_size(500, kwave_samples=500, available=int(400 * per), workers=1) == 100
     assert ms.default_block_size(1000, available=1) == ms.DEFAULT_BATCH_SIZE
     assert ms.default_block_size(1000, available=0) == ms.FALLBACK_BLOCK_SIZE
     assert ms.available_memory() is None or ms.available_memory() > 0
@@ -278,3 +280,37 @@ def test_gridded_propagation_bit_equal_over_threads(monkeypatch, dtype) -> None:
     assert out[1].dtype == dtype
     np.testing.assert_array_equal(out[1], out[2])
     np.testing.assert_array_equal(out[1], out[7])
+
+
+def test_mass_source_blocks_float64_and_single_column_block() -> None:
+    """float64 pressures: only the output interpolation sees fewer columns, so blocks agree to
+    the last bits (no amplification through the ODE)."""
+    med, mbs = config.reset_medium(), config.reset_microbubble()
+    tt = np.arange(0, 2e-6, 1 / 40e6)
+    sp = np.vstack([_pulse(tt, 2.5e6, a) for a in np.linspace(2e4, 1e5, 7)])
+    r = np.full(7, 2e-6)
+    kg = SimpleNamespace(dt=1 / 40e6, k_max=np.pi / 1e-4)
+    tx = SimpleNamespace(CenterFrequency=2.5e6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ref = ms.compute_bubble_mass_source(sp, r, kg, med, mbs, tx, batch_size=2)
+        got = ms.compute_bubble_mass_source(sp, r, kg, med, mbs, tx, batch_size=2, block_size=2)
+    assert got.dtype == np.float64  # blocks 2, 2, 2, 1 (the last one a single column)
+    np.testing.assert_allclose(got, ref, rtol=0, atol=1e-14 * np.abs(ref).max())
+
+
+def test_recording_exists_checks_completeness_and_empty_sets(tmp_path) -> None:
+    mask_idx, trans, mb_all, p = _layout(6)
+    rec = RecordingWriter(mask_idx, mb_all, trans, 9, directory=tmp_path).from_array(p)
+    assert rec.exists()
+    with open(rec.path_trans, "r+b") as f:  # truncated (copied by hand, disk full)
+        f.truncate(f.seek(0, 2) - 4)
+    assert not rec.exists()
+    # full simulation on disk: no transducer rows
+    full = RecordingWriter(mb_all, mb_all, [], 9, directory=tmp_path / "full").from_array(
+        p[: mb_all.size]
+    )
+    assert full.exists() and full.trans_idx.size == 0
+    a, b = full.extract([], mb_all[:4], 9)
+    np.testing.assert_array_equal(a["p"], p[:4, :9])
+    assert b["p"].shape == (0, p.shape[1])

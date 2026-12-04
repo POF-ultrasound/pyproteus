@@ -263,8 +263,12 @@ unit tests):
   bounded memory (256 MB blocks). Workers read only their frame's rows (plain reads, no memory
   map) and `context.pkl` no longer holds the recording. `main_RF` keeps it in memory, trimmed.
 - **2, bubble blocks.** `SimulationParameters.BubbleBlockSize` (0 or absent: a quarter of the
-  available RAM). Blocks are runs of the radius order, rounded to a multiple of `BatchSize`, so the
-  ODE batches don't change (also with `step_control="shared"`).
+  available RAM, divided by the workers). Blocks are runs of the radius order, rounded down to a
+  multiple of `BatchSize`, so the ODE batches don't change (also with `step_control="shared"`).
+  The ODE input stays one interpolation product over all bubbles: a product with fewer columns
+  can change the last bit (BLAS), and the adaptive ODE steps amplify that to about 1e-4 of the
+  mass source (seen with float64 data in review). With blocks the output interpolation may still
+  differ in the last bit for float64 data (≤ 1e-14 × max); float32 (k-Wave data) was bit-equal.
 - **3, threaded receive propagation.** Profiling the P4-1 bubble stage showed the per-bubble
   gather/accumulate onto the 43 865 transducer voxels (1.3 GB per bubble) costs about 3x the FFT.
   The gridded CPU path now splits the Green's function, FFT and gather/accumulate into row blocks
@@ -272,7 +276,7 @@ unit tests):
   `scipy.fft` with `workers` is not bit-equal to it (different pocketfft build). Row splits are.
 
 Corrections to sections 2 and 5: the bubble stage needs about 24 B per bubble per microbubble
-sample, plus a fixed working set of about 130 MB (tracemalloc on P4-1: 133 MB at 15 bubbles, 167 MB
+sample in a block, plus 4 B per sample for every bubble (the ODE input), plus a fixed working set of about 130 MB (tracemalloc on P4-1: 133 MB at 15 bubbles, 167 MB
 at 400, 116 MB at 400 in blocks of 30). That is about 0.45 MB per bubble, not 8.6 MB (the old
 estimate constant had absorbed other per-bubble arrays), so 10 000 bubbles need about 4.5 GB
 without blocks. The mass source uses the `Nt1` sensed samples (19 069 at 250 MHz here), not `Nt2`.

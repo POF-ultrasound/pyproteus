@@ -58,7 +58,7 @@ class Case:
 def matlab_settings(eng: Any, oracle_path: Path, case: Case, var: str = "S") -> None:
     """Build the settings struct ``var`` of ``case`` in the MATLAB workspace."""
     build_settings(eng, oracle_path, var)
-    if case.transducer != "P4-1":  # as MainGUI on a type change (test_end_to_end_rf)
+    if case.transducer not in (None, "P4-1"):  # as MainGUI on a type change (test_end_to_end_rf)
         eng.eval(
             f"{var}.Transducer = struct('Type', '{case.transducer}');"
             f"{var}.Transducer = get_transducer_properties({var}.Transducer);"

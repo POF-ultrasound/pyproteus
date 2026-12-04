@@ -17,13 +17,15 @@ gives PROTEUS' shared steps, Q-50/Q-121); no wall-clock timer: failed bubbles
 are reported in one :class:`BubbleIntegrationError` after all batches ran;
 ``parfor`` is not used (batches are independent); bubbles are processed in
 blocks (``block_size``, ``SimulationParameters.BubbleBlockSize``) that keep the
-ODE batches, so memory is bounded without changing results; float32 sensed pressures
+ODE batches and the ODE input, so memory is bounded (last-bit differences of
+the output interpolation at most); float32 sensed pressures
 are integrated in double precision and the mass source is returned as float32
 (MATLAB stores the batch results in single and mixes single into the RHS).
 """
 
 from __future__ import annotations
 
+import os
 import warnings
 from typing import Any, Literal
 
@@ -147,10 +149,11 @@ def get_microbubble_shell_properties(R0: ArrayLike, medium: Any, microbubble: An
     return shell
 
 
-#: Bytes per bubble and microbubble-rate sample held by :func:`compute_bubble_mass_source`
-#: (interpolated pressure, mass source, filtered copy); measured with tracemalloc on the P4-1 case
-#: (167 MB peak for 400 bubbles × 19 069 samples, 133 MB of it fixed at 15 bubbles), used to size
-#: the default bubble block (and by ``pyproteus estimate``).
+#: Bytes per bubble and microbubble-rate sample held by :func:`compute_bubble_mass_source` for a
+#: block (mass source, filtered copy, ODE solution; the interpolated pressure of every bubble is
+#: held as well, 4 or 8 B per sample). Measured with tracemalloc on the P4-1 case: 167 MB peak
+#: for 400 bubbles × 19 069 samples, 133 MB of it fixed at 15 bubbles. Sizes the default bubble
+#: block (and ``pyproteus estimate``).
 BYTES_PER_BUBBLE_SAMPLE = 24
 #: Share of the available RAM that the default bubble block may use.
 BLOCK_RAM_FRACTION = 0.25
@@ -177,14 +180,31 @@ def available_memory() -> int | None:
         return None
 
 
-def default_block_size(samples: int, *, available: int | None = None) -> int:
-    """Bubbles per block so that one block of ``samples`` microbubble-rate samples per bubble uses
-    at most :data:`BLOCK_RAM_FRACTION` of the available RAM (at least one ODE batch)."""
+def default_block_size(
+    samples: int,
+    *,
+    available: int | None = None,
+    kwave_samples: int = 0,
+    workers: int | None = None,
+) -> int:
+    """Bubbles per block so that one block uses at most :data:`BLOCK_RAM_FRACTION` of the
+    available RAM shared by ``workers`` processes (default ``$PYPROTEUS_WORKERS``, set by the job
+    runner, else 1); at least one ODE batch.
+
+    Per bubble: :data:`BYTES_PER_BUBBLE_SAMPLE` per microbubble-rate sample (``samples``) and per
+    k-Wave sample (``kwave_samples``: the sensed pressure, its float64 interpolation input and
+    the resampled output).
+    """
     avail = available_memory() if available is None else available
     if not avail:
         return FALLBACK_BLOCK_SIZE
-    per_bubble = BYTES_PER_BUBBLE_SAMPLE * max(int(samples), 1)
-    return max(DEFAULT_BATCH_SIZE, int(BLOCK_RAM_FRACTION * avail // per_bubble))
+    if workers is None:
+        try:
+            workers = max(1, int(os.environ.get("PYPROTEUS_WORKERS", "1")))
+        except ValueError:
+            workers = 1
+    per_bubble = BYTES_PER_BUBBLE_SAMPLE * (max(int(samples), 1) + max(int(kwave_samples), 0))
+    return max(DEFAULT_BATCH_SIZE, int(BLOCK_RAM_FRACTION * avail / workers // per_bubble))
 
 
 def resolve_block_size(value: Any) -> int | Literal["auto"]:
@@ -198,7 +218,8 @@ def resolve_block_size(value: Any) -> int | Literal["auto"]:
 
 
 def _bubble_blocks(order: np.ndarray, batch_size: int, block_size: int | None) -> list[np.ndarray]:
-    """``order`` (bubbles in radius order) cut into blocks of a multiple of ``batch_size``."""
+    """``order`` (bubbles in radius order) cut into blocks of a multiple of ``batch_size``
+    (``block_size`` rounded down, at least one batch)."""
     n = order.size
     if block_size is None or block_size >= n:
         return [order] if n else []
@@ -243,12 +264,18 @@ def compute_bubble_mass_source(
     wall_clock_limit
         Per-batch wall-clock limit in seconds; ``None`` (default) = off.
     block_size
-        Bubbles held at once (interpolated pressure, ODE solutions, filtered
-        mass sources: the large temporaries, ``m`` samples per bubble at the
-        microbubble rate); ``None`` = all, ``"auto"`` = sized from the available
+        Bubbles held at once (ODE solutions, mass sources and their filtered
+        copies: the large temporaries, ``m`` samples per bubble at the
+        microbubble rate; the interpolated pressure, the ODE input, is computed
+        for all bubbles at once); ``None`` = all, ``"auto"`` = sized from the available
         RAM (:func:`default_block_size`). Blocks are consecutive runs of the
-        radius order, rounded up to a multiple of ``batch_size``, so the ODE
-        batches, and the results, are those of a single block (not in MATLAB).
+        radius order, rounded down to a multiple of ``batch_size`` (at least one
+        batch), so the ODE batches are those of a single block (not in MATLAB).
+        The output interpolation is a matrix product over the block's bubbles,
+        whose last bit can depend on the column count (BLAS): float32 results
+        (k-Wave data) were bit-equal in all our tests, float64 ones can differ in
+        the last bit; one block (the default up to tens of thousands of
+        bubbles) is bit-equal to no blocks.
 
     Raises
     ------
@@ -294,24 +321,26 @@ def compute_bubble_mass_source(
     if isinstance(block_size, str):
         if block_size != "auto":
             raise ValueError(f"block_size must be a count, 'auto' or None, got {block_size!r}")
-        block_size = default_block_size(m)
+        block_size = default_block_size(m, kwave_samples=n)
+    # the ODE input for all bubbles in one product, as without blocks: the ODE's adaptive steps
+    # would amplify the last-bit differences of a product with fewer columns
+    # (n_bubbles, m); float32 in -> float32, as MATLAB
+    p_mb = np.atleast_2d(sinc_interpolation(t_kwave, sp.T, t_mb))
     order = argsort(radii)  # stable: ties keep their input order, as MATLAB sort
     out = np.empty((n_mb, n), dtype=out_dtype)
     failures: list[BatchFailure] = []
     for block in _bubble_blocks(order, batch_size, block_size):
-        # rows of the block in input order for the interpolations; ODE batches in radius order
+        # rows of the block in input order for the output interpolation; ODE batches in radius order
         rows = np.sort(block, kind="stable")
         pos = np.empty(n_mb, dtype=np.int64)
         pos[rows] = np.arange(rows.size)
-        # (n_block, m); float32 in -> float32, as MATLAB
-        p_mb = np.atleast_2d(sinc_interpolation(t_kwave, sp[rows].T, t_mb))
         mass = np.zeros((rows.size, m), dtype=out_dtype)
         failed: set[int] = set()
         for start in range(0, block.size, batch_size):
             idx = block[start : start + batch_size]
             loc = pos[idx]
             shell = get_microbubble_shell_properties(radii[idx], medium, microbubble)
-            pulse = Pulse(t=t_mb, p=p_mb[loc].astype(np.float64), tq=t_mb, w=w, f=f0, fs=fs_mb)
+            pulse = Pulse(t=t_mb, p=p_mb[idx].astype(np.float64), tq=t_mb, w=w, f=f0, fs=fs_mb)
             try:
                 resp, _ = calc_bubble_response(
                     liquid, gas, shell, radii[idx], pulse, step_control=step_control,
@@ -323,7 +352,6 @@ def compute_bubble_mass_source(
                     failures.append(BatchFailure(int(idx[f.index]), f.t, f.reason))
                     failed.add(int(loc[f.index]))
             mass[loc] = 4 * np.pi * liquid.rho * resp.R**2 * resp.Rdot
-        del p_mb
         filtered = np.full((rows.size, m), np.nan)
         for i in sorted(set(range(rows.size)) - failed):
             filtered[i] = filter_time_series(

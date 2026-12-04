@@ -44,10 +44,33 @@ def _positions(stored: np.ndarray, wanted: np.ndarray) -> np.ndarray:
     return np.searchsorted(stored, common)
 
 
-def _npy_offset(f: Any) -> int:
+def _npy_header(f: Any) -> tuple[tuple[int, ...], np.dtype, int]:
+    """Shape, dtype and data offset of an open ``.npy`` file (C order required)."""
     version = np.lib.format.read_magic(f)
-    np.lib.format._read_array_header(f, version)  # shape/dtype checked by the writer
-    return f.tell()
+    read = (
+        np.lib.format.read_array_header_1_0
+        if version == (1, 0)
+        else np.lib.format.read_array_header_2_0
+    )
+    shape, fortran, dtype = read(f)
+    if fortran:
+        raise ValueError(f"{getattr(f, 'name', 'file')}: Fortran-ordered array")
+    return tuple(int(n) for n in shape), np.dtype(dtype), f.tell()
+
+
+def _npy_offset(f: Any) -> int:
+    return _npy_header(f)[2]
+
+
+def _npy_complete(path: Path, shape: tuple[int, int], dtype: Any) -> bool:
+    """``path`` is a C-ordered ``.npy`` of ``shape``/``dtype`` with all its data."""
+    try:
+        with open(path, "rb") as f:
+            got, dt, offset = _npy_header(f)
+    except (OSError, ValueError):
+        return False
+    size = int(np.prod(shape)) * np.dtype(dtype).itemsize
+    return got == tuple(shape) and dt == np.dtype(dtype) and path.stat().st_size >= offset + size
 
 
 def _read_rows(path: Path, pos: np.ndarray, n_cols: int, dtype: Any) -> np.ndarray:
@@ -103,10 +126,18 @@ class SensorRecording:
         return self.path_mb is not None
 
     def exists(self) -> bool:
-        """The arrays are available (always in memory; both files present on disk)."""
+        """The arrays are available (always in memory; on disk: both files complete)."""
         if not self.on_disk:
             return True
-        return Path(self.path_mb).is_file() and Path(self.path_trans).is_file()  # type: ignore[arg-type]
+        return _npy_complete(
+            Path(self.path_mb),
+            (self.mb_idx.size, self.nt_mb),
+            self.dtype,  # type: ignore[arg-type]
+        ) and _npy_complete(
+            Path(self.path_trans),
+            (self.trans_idx.size, self.nt),
+            self.dtype,  # type: ignore[arg-type]
+        )
 
     def _rows(self, which: str, pos: np.ndarray | None) -> np.ndarray:
         """Rows ``pos`` (sorted; ``None`` = all) of the bubble (``"mb"``) or transducer array.
@@ -321,6 +352,4 @@ def _gather(
 
 def _tile_cols(path: Path) -> int:
     with open(path, "rb") as f:
-        version = np.lib.format.read_magic(f)
-        shape, _, _ = np.lib.format._read_array_header(f, version)
-    return int(shape[1])
+        return _npy_header(f)[0][1]
