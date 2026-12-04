@@ -43,7 +43,7 @@ The bubble echoes are 3.1e-4 (renal), 3.7e-4 (brain) and 2.0e-3 (pipe) of the to
 
 Closed by D-42: **B-320** (the bubble part is gated relative to the total RF max, 2.4–4.4e-7 against 1e-3; the bubble-relative figure, 1.2–1.9e-3 on renal and brain, is a diagnostic: it is the k-Wave stage's ≈ 5e-7 × max floor divided by the bubble fraction 3e-4; binary repeatability explains 1–2e-7 of the floor) and **B-321** (ground-truth class 1e-9 m; brain 4.1e-10 m).
 
-Cluster launch instructions (GPU proof-test of these cases, `*_full`, figures): `docs/dev/cluster-runs.md`.
+Running the cases on another machine without MATLAB: `tools/v1/bundle.py` (settings, ground truth, STL, reference RF), `tools/v1/run_case.py --prepare-only`, `tools/v1/compare_rf.py`.
 
 ## Running (commands)
 Always with the sandbox off for the MATLAB engine; `PYPROTEUS_GEOMETRIES_PATH` = folder with `renal_tree/`, `mouse_brain/`.

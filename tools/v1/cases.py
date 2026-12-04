@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import sys
 import time
 import warnings
@@ -33,7 +34,14 @@ from tests.oracle.main_rf_case import (
 
 from m4 import pipeline_case as pc
 
-ORACLE = Path("/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle")
+#: MATLAB PROTEUS oracle checkout (read-only): ``$PYPROTEUS_ORACLE``, else a sibling checkout
+#: ``../PROTEUS-cleaning/PROTEUS-oracle`` next to this repository.
+ORACLE = Path(
+    os.environ.get(
+        "PYPROTEUS_ORACLE",
+        Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle",
+    )
+)
 MODS = (
     "GUIfunctions",
     "acoustic-module",
