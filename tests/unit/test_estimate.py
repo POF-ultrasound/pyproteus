@@ -84,15 +84,30 @@ def test_memory_model_tiny() -> None:
     by = {i.name: i for i in est.items}
     assert by["k-Wave grid fields"].nbytes == kwave_bytes(nx * ny * nz)
     assert by["k-Wave grid fields"].where == "cpu"
-    # first-run sensor data = pulses × sensor voxels × steps × 4 B
-    assert (
-        by["first-run sensor data"].nbytes
-        == q["pulses_per_frame"] * q["sensor_voxels"] * q["steps_kwave"] * 4
-    )
+    # first-run recording on disk: bubble voxels for the one-way window, transducer for all steps
+    rec = by["first-run recording"]
+    assert rec.where == "disk"
+    assert rec.nbytes < q["pulses_per_frame"] * q["sensor_voxels"] * q["steps_kwave"] * 4
+    assert by["first-run rows of one frame"].where == "cpu"
+    assert by["first-run rows of one frame"].nbytes < rec.nbytes / q["pulses_per_frame"]
+    # the bubble stage holds one block: a set block size bounds it
+    s.SimulationParameters.BubbleBlockSize = 15.0
+    one = {i.name: i for i in estimate_memory(s, n_bubbles=500).items}
+    s.SimulationParameters.BubbleBlockSize = 500.0
+    all_ = {i.name: i for i in estimate_memory(s, n_bubbles=500).items}
+    assert one["bubble stage (ODE, filters)"].nbytes < all_["bubble stage (ODE, filters)"].nbytes
+    s.SimulationParameters.rmfield("BubbleBlockSize")
     assert est.cpu_bytes == sum(i.nbytes for i in est.items if i.where == "cpu")
     assert est.gpu_bytes == 0 and est.disk_bytes > 0
     assert est.max_workers(ram_bytes=2 * est.cpu_bytes) == 2
     assert est.max_workers(ram_bytes=est.cpu_bytes - 1) == 0
+
+
+def test_bubble_stage_constant_matches_block_sizing() -> None:
+    from pyproteus.acoustic.mass_source import BYTES_PER_BUBBLE_SAMPLE
+    from pyproteus.estimate import BUBBLE_STAGE_BYTES_PER_SAMPLE
+
+    assert BUBBLE_STAGE_BYTES_PER_SAMPLE == BYTES_PER_BUBBLE_SAMPLE
 
 
 def test_memory_scales_with_bubbles_and_grid() -> None:

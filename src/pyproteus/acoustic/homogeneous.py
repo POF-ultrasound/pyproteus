@@ -31,6 +31,9 @@ Design (D-15, ``docs/PARITY.md``): both stages use half spectra
 (``rfft``/``irfft``, ``Nt + 1`` bins instead of ``2*Nt``); the sources are
 summed in the frequency domain, so there is one inverse FFT per sensor instead
 of one per sensor-source pair; memory is bounded by blocks of sensors × sources.
+On the CPU the gridded path computes its row blocks on threads
+(:mod:`pyproteus.numerics.parallel`): every row is computed as in one thread,
+so results are bit-equal for any thread count.
 Array functions take an array module ``xp`` (NumPy, or CuPy for
 ``DATA_CAST = 'gpuArray-*'``).
 
@@ -54,6 +57,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from pyproteus.numerics import matlab_round
+from pyproteus.numerics.parallel import get_num_threads, row_blocks, thread_map
 
 from ._struct import get as _get
 from ._struct import isfield as _isfield
@@ -74,6 +78,8 @@ __all__ = [
 MAX_ARRAY_ELEMENTS = 2**26
 #: Default bound on the output elements kept on the GPU (as PROTEUS).
 MAX_GPU_ELEMENTS = 2**30
+#: Smallest piece of row-parallel CPU work (elements) given to a thread.
+MIN_THREAD_ELEMENTS = 2**18
 
 
 # ---------------------------------------------------------------------------
@@ -562,22 +568,39 @@ def propagate_homogeneous(
         out[rows] += (to_numpy(p) if on_host else p).astype(out.dtype, copy=False)
 
     if gridded:
-        rows_per_chunk = max(1, max_array_elements // (2 * nt))
+        # CPU: row blocks on threads (bit-equal: every row is computed as in one thread);
+        # the blocks of one stage together stay within the single-thread memory bound
+        threads = get_num_threads() if xp is np else 1
+        min_copy_rows = -(-MIN_THREAD_ELEMENTS // nt)  # threads only for work worth a task
+        rows_per_chunk = max(min_copy_rows, max_array_elements // (2 * nt) // threads)
+        rows_per_chunk = min(rows_per_chunk, max(1, max_array_elements // (2 * nt)))
         for m in range(n_src):
             S = _source_spectra(ms[m : m + 1], fs, nt, L, xp, rdt)[0]
             d0 = np.linalg.norm(sen - src[m], axis=1)
             d_grid, i_grid = gridded_distance(d0, dt * c0)
             p = xp.empty((d_grid.size, nt), dtype=rdt)
-            for gblk in _blocks(d_grid.size, max(1, max_array_elements // (4 * F))):
-                G = kernel.green(d_grid[gblk])
+
+            def field(rows: slice, S: Any = S, d_grid: np.ndarray = d_grid, p: Any = p) -> None:
+                G = kernel.green(d_grid[rows])
                 G *= S
-                p[gblk] = _irfft(G, L, xp, overwrite=True)[:, :nt]
+                p[rows] = _irfft(G, L, xp, overwrite=True)[:, :nt]
+
+            for gblk in _blocks(d_grid.size, max(1, max_array_elements // (4 * F))):
+                n_g = gblk.stop - gblk.start
+                subs = [
+                    slice(gblk.start + b.start, gblk.start + b.stop)
+                    for b in row_blocks(n_g, threads, min_rows=-(-MIN_THREAD_ELEMENTS // F))
+                ]
+                thread_map(field, subs, threads)
             silent = d0 == 0
-            for blk in _blocks(n_sen, rows_per_chunk):
+
+            def copy(blk: slice, p: Any = p, i_grid: np.ndarray = i_grid, silent: Any = silent):
                 pc = p[xp.asarray(i_grid[blk])]
                 if silent[blk].any():
                     pc[xp.asarray(silent[blk])] = 0
                 add(blk, pc)
+
+            thread_map(copy, _blocks(n_sen, rows_per_chunk), threads)
         return out
 
     budget = max(1, max_array_elements // 4)

@@ -50,6 +50,7 @@ from pyproteus.numerics import MatlabRNG, NumpyRNG, make_rng
 from . import _struct
 from .grid import Grid, define_grid
 from .homogeneous import to_numpy
+from .recording import DEFAULT_BLOCK_BYTES, RecordingWriter, SensorRecording
 from .rf import compute_RF_data
 from .sensor import (
     Sensor,
@@ -57,7 +58,6 @@ from .sensor import (
     define_sensor_MB,
     define_sensor_MB_all,
     define_sensor_transducer,
-    extract_sensor_data,
 )
 from .setup import (
     RunSetup,
@@ -218,7 +218,9 @@ class RFRun:
     bubbles of ``frames``, one k-Wave transmit run per pulse) and used by
     :func:`simulate_frame` for each frame of ``frames``. Picklable (NumPy arrays),
     so :mod:`pyproteus.jobs` caches it in the run folder and hands it to worker
-    processes. ``run_param`` is updated by :func:`simulate_frame` (``max_dist``,
+    processes. ``first``: the first k-Wave run of each pulse as a
+    :class:`~pyproteus.acoustic.recording.SensorRecording` (in memory, or files
+    that the pickle refers to). ``run_param`` is updated by :func:`simulate_frame` (``max_dist``,
     and the CPU fallback of ``compute_RF_data`` after a GPU out-of-memory error).
     """
 
@@ -228,7 +230,7 @@ class RFRun:
     sensor: Sensor
     kgrid: KGrid
     sources: list[Any]
-    first: list[dict[str, Any]]
+    first: list[SensorRecording]
     transmit: Any
     mask_idx: np.ndarray
     run_param: dict[str, Any]
@@ -260,12 +262,20 @@ def prepare_rf_run(
     self_sense_jobs: int = 1,
     pml_rounding: str | None = None,
     verbose: bool = True,
+    recording_dir: str | PathLike[str] | None = None,
+    recording_block_bytes: int = DEFAULT_BLOCK_BYTES,
 ) -> RFRun:
     """``main_RF.m`` up to its frame loop, for the frames ``frames``.
 
     :func:`prepare_simulation`, the sensor at the bubbles of every pulse of
     ``frames`` (plus the transducer in the hybrid simulation) and the first
     k-Wave run of each pulse of the sequence.
+
+    The first runs are kept as :class:`~pyproteus.acoustic.recording.SensorRecording`
+    (bubble voxels for the one-way window only): in memory, or with
+    ``recording_dir`` as ``first_<pulse>_{mb,trans}.npy`` files there, read per
+    frame (not in PROTEUS, which keeps the whole recording in memory).
+    ``recording_block_bytes`` bounds the memory used to write them.
     """
     with compat_mode(setup.settings.compat):
         return _prepare_rf_run(
@@ -273,6 +283,7 @@ def prepare_rf_run(
             step_control=step_control, gridded_receive=gridded_receive, binary_env=binary_env,
             num_threads=num_threads, self_sense_jobs=self_sense_jobs,
             pml_rounding=resolve("pml_rounding", pml_rounding), verbose=verbose,
+            recording_dir=recording_dir, recording_block_bytes=recording_block_bytes,
         )  # fmt: skip
 
 
@@ -290,6 +301,8 @@ def _prepare_rf_run(
     self_sense_jobs: int,
     pml_rounding: str,
     verbose: bool,
+    recording_dir: str | PathLike[str] | None = None,
+    recording_block_bytes: int = DEFAULT_BLOCK_BYTES,
 ) -> RFRun:
     s = setup.settings
     say = print if verbose else (lambda *a, **k: None)
@@ -321,9 +334,12 @@ def _prepare_rf_run(
         sensor = sensor_mb_all
         kgrid = dataclasses.replace(prep.kgrid, Nt=_nt(run_param["tr"][0], grid.dt))
     kw = {"binary_env": binary_env, "num_threads": num_threads}
+    mask_idx = _find(sensor.mask)
+    nt1 = _nt(run_param["tr"][0], grid.dt)
 
-    sources, first = [], []
-    for pulse in sequence:
+    sources: list[Any] = []
+    first: list[SensorRecording] = []
+    for i, pulse in enumerate(sequence):
         say(f"Simulating transmit wave ({pulse}).")
         src = define_source_transducer(
             prep.transducer,
@@ -334,7 +350,12 @@ def _prepare_rf_run(
             prep.mask_idx_trans,
         )
         sources.append(src)
-        first.append(run_simulation(run_param, kgrid, medium, src, sensor, **kw))
+        writer = RecordingWriter(
+            mask_idx, mb_idx_all, prep.mask_idx_trans, nt1, directory=recording_dir,
+            name=f"first_{i + 1}", block_bytes=recording_block_bytes,
+        )  # fmt: skip
+        p = run_simulation(run_param, kgrid, medium, src, sensor, p_sink=writer, **kw)["p"]
+        first.append(p if isinstance(p, SensorRecording) else writer.from_array(p))
     transmit = _with_seq_pulse(prep.transmit, sequence[-1])  # MATLAB keeps the last SeqPulse
     return RFRun(
         setup=setup,
@@ -345,7 +366,7 @@ def _prepare_rf_run(
         sources=sources,
         first=first,
         transmit=transmit,
-        mask_idx=_find(sensor.mask),
+        mask_idx=mask_idx,
         run_param=run_param,
         hybrid=hybrid,
         self_sense=self_sense,
@@ -382,14 +403,11 @@ def _simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict
         sensor_frame, w_frame, mb, max_dist = define_sensor_MB(grid, mb)
         run.run_param["max_dist"] = max_dist
         mask_idx_frame = _find(sensor_frame.mask)
-        data_mb, data_trans = extract_sensor_data(
-            run.first[k],
-            run.mask_idx,
-            prep.mask_idx_trans,
-            mask_idx_frame,
-            run.run_param,
-            run.kgrid,
+        # extract_sensor_data on the first run's recording
+        nt1 = _nt(
+            float(np.asarray(run.run_param["tr"], dtype=float).reshape(-1)[0]), float(run.kgrid.dt)
         )
+        data_mb, data_trans = run.first[k].extract(prep.mask_idx_trans, mask_idx_frame, nt1)
         p_mb = data_mb["p"]
         sensed_p = np.asarray(w_frame @ p_mb.astype(np.float64)).astype(p_mb.dtype)
         if run.hybrid:

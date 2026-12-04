@@ -583,6 +583,8 @@ def setup_run(
         resolve_binary=resolve_binary,
     )
     run_param = config.run_param()
+    if sp.isfield("BubbleBlockSize") and sp.BubbleBlockSize is not None:
+        run_param["BubbleBlockSize"] = sp.BubbleBlockSize  # not in PROTEUS: memory bound
 
     mb = settings.Microbubble
     mb.BatchSize = float(config.microbubbles_batch_size)

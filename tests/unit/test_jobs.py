@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import copy
 import json
+import pickle
+import shutil
 import warnings
 from pathlib import Path
 
@@ -209,6 +211,11 @@ def test_run_equals_main_rf(case) -> None:
     _assert_equal_to_ref(res.output, ref)
     for name in ("settings.toml", "run.json", "run.log", "timing.json", "cache/context.pkl"):
         assert (rd / name).is_file(), name
+    # the first k-Wave run stays on disk, the pickle refers to it (workers read their rows)
+    ctx = pickle.loads((rd / "cache/context.pkl").read_bytes())["run"]
+    assert [r.on_disk and r.mb is None and r.exists() for r in ctx.first] == [True]
+    assert (rd / "cache/recording/first_1_mb.npy").is_file()
+    assert ctx.first[0].nt_mb < ctx.first[0].nt  # bubbles: the one-way window only
     manifest = json.loads((rd / "run.json").read_text())
     assert manifest["seed"] == 0 and "pyproteus" in manifest["versions"]
     timing = json.loads((rd / "timing.json").read_text())["runs"][-1]
@@ -221,6 +228,19 @@ def test_run_equals_main_rf(case) -> None:
     # nothing left: returns without the shared stage
     again = _run(root, s, "one")
     assert not again.completed and len(again.skipped) == 3 and again.output == res.output
+
+
+@pytest.mark.slow
+def test_missing_recording_rebuilds_the_shared_stage(case) -> None:
+    root, s, ref = case
+    res = _run(root, s, "rebuild")
+    rd = res.run_dir
+    shutil.rmtree(rd / "cache/recording")
+    (rd / "rf.h5").unlink()
+    again = _run(root, s, "rebuild")
+    assert again.done and len(again.completed) == 3
+    assert (rd / "cache/recording/first_1_trans.npy").is_file()  # the shared stage ran again
+    _assert_equal_to_ref(again.output, ref)
 
 
 @pytest.mark.slow

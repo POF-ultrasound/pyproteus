@@ -52,7 +52,7 @@ import functools
 import os
 import subprocess
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -86,6 +86,9 @@ DEVICES = ("cpu", "gpu")
 #: ``sensor.record`` entries supported (those PROTEUS uses), with the k-Wave C++
 #: binary flag MATLAB ``kspaceFirstOrder3DC`` passes for each, in its order.
 RECORD_FLAGS = {"p": "--p_raw", "p_max": "--p_max", "p_min": "--p_min"}
+#: Consumer of the pressure time series in time blocks (``kspace_first_order(p_sink=...)``):
+#: called as ``p_sink(blocks, n_sensor, Nt)``, ``blocks`` yielding ``(t0, n_sensor × nb)``.
+PSink = Callable[[Iterator[tuple[int, np.ndarray]], int, int], Any]
 _TIME_SERIES = ("p",)
 VELOCITY_KINDS = ("ux", "uy", "uz")
 OMP_NAME = "kspaceFirstOrder-OMP"
@@ -502,7 +505,8 @@ def kspace_first_order(
     binary_env: Mapping[str, str] | None = None,
     data_path: str | os.PathLike | None = None,
     delete_data: bool = True,
-) -> dict[str, np.ndarray]:
+    p_sink: PSink | None = None,
+) -> dict[str, Any]:
     """Run k-Wave as PROTEUS ``run_simulation.m`` calls ``kspaceFirstOrder3DC``/``3DG``.
 
     ``medium``, ``source`` and ``sensor`` are mappings (or attribute objects)
@@ -528,6 +532,13 @@ def kspace_first_order(
 
     Returns ``{"p": (n_sensor, Nt), "p_max": (n_sensor,), ...}`` as float32,
     rows in ``find(sensor.mask)`` order.
+
+    ``p_sink`` (not in MATLAB): instead of loading the pressure time series
+    whole, hand it over in time blocks: ``p_sink(blocks, n_sensor, Nt)`` with
+    ``blocks`` an iterator of ``(t0, block)``, ``block`` an
+    ``n_sensor × nb`` float32 array of samples ``t0:t0+nb`` (C++ backends read
+    the output file block by block, ``p_sink.block_samples(n_sensor)`` samples
+    at a time if it has that method); ``"p"`` is then what ``p_sink`` returns.
 
     Differences from ``run_simulation.m`` left to its port: an empty sensor
     mask raises here, while ``run_simulation.m`` returns ``zeros(0, Nt)`` with a
@@ -564,10 +575,14 @@ def kspace_first_order(
         pml_size=pml_size, pml_alpha=pml_alpha, pml_inside=True, smooth_p0=False, quiet=True
     )
     if backend == "python":
-        return _run_python(
+        out = _run_python(
             kgrid, kw_grid, kw_medium, kw_source, kw_sensor, sensor_mask, record, device,
             device_num, common,
         )  # fmt: skip
+        if p_sink is not None and "p" in out:
+            p = out.pop("p")
+            out["p"] = p_sink(iter([(0, p)]), p.shape[0], p.shape[1])
+        return out
     exe = binary_path(device, binary)
     root = None if data_path is None else Path(data_path)
     if root is not None:
@@ -576,12 +591,12 @@ def kspace_first_order(
         run_dir = Path(tempfile.mkdtemp(prefix="pyproteus_kwave_", dir=root))
         return _run_cpp(
             kgrid, kw_grid, kw_medium, kw_source, kw_sensor, record, exe, binary_env,
-            run_dir, device, device_num, num_threads, common,
+            run_dir, device, device_num, num_threads, common, p_sink,
         )  # fmt: skip
     with tempfile.TemporaryDirectory(prefix="pyproteus_kwave_", dir=root) as tmp:
         return _run_cpp(
             kgrid, kw_grid, kw_medium, kw_source, kw_sensor, record, exe, binary_env,
-            Path(tmp), device, device_num, num_threads, common,
+            Path(tmp), device, device_num, num_threads, common, p_sink,
         )  # fmt: skip
 
 
@@ -632,27 +647,54 @@ def binary_command(
     return cmd
 
 
-def read_cpp_output(output_file: str, record: Iterable[str], n_sensor: int, Nt: int):
+def read_cpp_output(
+    output_file: str,
+    record: Iterable[str],
+    n_sensor: int,
+    Nt: int,
+    p_sink: PSink | None = None,
+) -> dict[str, Any]:
     """Read the binary's HDF5 output: ``p`` -> ``(n_sensor, Nt)``, aggregates -> ``(n_sensor,)``.
 
     k-Wave stores datasets in column-major order, so h5py shows the reversed
     MATLAB size: a MATLAB ``n_sensor x Nt`` time series is ``(1, Nt, n_sensor)``,
     an ``n_sensor x 1`` aggregate ``(1, 1, n_sensor)``. Rows stay in
-    ``find(sensor.mask)`` order (k-Wave's ``sensor_mask_index``).
+    ``find(sensor.mask)`` order (k-Wave's ``sensor_mask_index``). With
+    ``p_sink`` the time series is streamed to it in time blocks (k-Wave
+    compresses one chunk per time step, so time blocks read each chunk once);
+    see :func:`kspace_first_order`.
     """
     import h5py
 
-    out = {}
+    out: dict[str, Any] = {}
     with h5py.File(output_file, "r") as f:
         for key in record:
-            a = np.asarray(f[key][()], dtype=np.float32)
+            ds = f[key]
             expected = (1, Nt, n_sensor) if key in _TIME_SERIES else (1, 1, n_sensor)
-            if a.shape != expected:
+            if ds.shape != expected:
                 raise RuntimeError(
-                    f"k-Wave output {key!r} has shape {a.shape}, expected {expected}"
+                    f"k-Wave output {key!r} has shape {ds.shape}, expected {expected}"
                 )
+            if key == "p" and p_sink is not None:
+                out[key] = p_sink(_time_blocks(ds, n_sensor, Nt, p_sink), n_sensor, Nt)
+                continue
+            a = np.asarray(ds[()], dtype=np.float32)
             out[key] = np.ascontiguousarray(a[0].T) if key in _TIME_SERIES else a.reshape(n_sensor)
     return out
+
+
+#: Samples per time block when a ``p_sink`` does not say (``block_samples``).
+_DEFAULT_BLOCK_BYTES = 256 * 2**20
+
+
+def _time_blocks(ds: Any, n_sensor: int, Nt: int, p_sink: Any):
+    """``(t0, n_sensor × nb float32)`` blocks of a ``(1, Nt, n_sensor)`` k-Wave dataset."""
+    size = getattr(p_sink, "block_samples", None)
+    nb = int(size(n_sensor)) if callable(size) else _DEFAULT_BLOCK_BYTES // (4 * max(n_sensor, 1))
+    nb = max(1, nb)
+    for t0 in range(0, Nt, nb):
+        a = np.asarray(ds[0, t0 : min(t0 + nb, Nt), :], dtype=np.float32)
+        yield t0, a.T
 
 
 def _missing_library_hint(stderr: str) -> str:
@@ -674,8 +716,8 @@ def _missing_library_hint(stderr: str) -> str:
 
 def _run_cpp(
     kgrid, kw_grid, medium, source, sensor, record, exe, binary_env, data_dir, device, device_num,
-    num_threads, common,
-) -> dict[str, np.ndarray]:  # fmt: skip
+    num_threads, common, p_sink=None,
+) -> dict[str, Any]:  # fmt: skip
     input_file, output_file = _write_cpp_input(
         kw_grid, medium, source, sensor, device, data_dir.resolve(), common
     )
@@ -689,7 +731,8 @@ def _run_cpp(
             f"k-Wave binary failed ({r.returncode}): {' '.join(cmd)}\n{r.stdout}\n{r.stderr}"
             + _missing_library_hint(r.stderr)
         )
-    return read_cpp_output(output_file, record, int(np.count_nonzero(sensor.mask)), kgrid.Nt)
+    n_sensor = int(np.count_nonzero(sensor.mask))
+    return read_cpp_output(output_file, record, n_sensor, kgrid.Nt, p_sink)
 
 
 def _run_python(
