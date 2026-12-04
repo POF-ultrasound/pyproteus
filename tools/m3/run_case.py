@@ -34,7 +34,9 @@ from pyproteus.acoustic import main_RF  # noqa: E402
 from pyproteus.io.frames import RFFile  # noqa: E402
 from pyproteus.numerics import MatlabRNG  # noqa: E402
 
-ORACLE = Path("/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle")
+ORACLE = Path(
+    str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle")
+)
 MODS = (
     "GUIfunctions",
     "acoustic-module",

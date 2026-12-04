@@ -43,7 +43,14 @@ LIBS = HERE / ".kwave-libs" / "lib"
 KWAVE_MATLAB = Path(
     os.environ.get(
         "KWAVE_MATLAB_PATH",
-        "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave",
+        str(
+            Path(__file__).resolve().parents[2].parent
+            / "PROTEUS-cleaning"
+            / "PROTEUS"
+            / "external"
+            / "k-wave"
+            / "k-Wave"
+        ),
     )
 )
 

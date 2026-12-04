@@ -32,7 +32,7 @@ from typing import Any
 import pytest
 
 DEFAULT_ORACLE = Path(
-    "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle"
+    str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle")
 )
 DEFAULT_COMMIT = "8d37938"
 SHIMS = Path(__file__).resolve().parent / "shims"
