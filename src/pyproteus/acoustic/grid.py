@@ -110,7 +110,9 @@ class Grid:
         return (self.Nx, self.Ny, self.Nz)
 
 
-def define_grid(simulation_parameters: Any, geometry: Any, *, pml_rounding: str = "ceil") -> Grid:
+def define_grid(
+    simulation_parameters: Any, geometry: Any, *, pml_rounding: str | None = None
+) -> Grid:
     """Port of ``define_grid.m``.
 
     Grid points are integer multiples of ``GridSize`` that lie within or on the
@@ -125,11 +127,15 @@ def define_grid(simulation_parameters: Any, geometry: Any, *, pml_rounding: str 
     geometries pad every axis oddly. ``pml_rounding="floor"`` is the fix:
     the PML is one point thinner per side and the core has ``N + 1`` points
     (the whole domain plus one point just beyond ``max``), same full size
-    ``M``. ``"ceil"`` stays the default until 1.0 (MATLAB's grid, for k-Wave/RF
-    parity and MATLAB references); the default flips to ``"floor"`` in 1.x.
+    ``M``. ``None`` follows the compat mode (D-41): ``"ceil"`` under
+    ``"matlab"`` (MATLAB's grid, the 1.0 default), ``"floor"`` under ``"native"``;
+    1.1 keeps ``"floor"`` only.
 
     Missing ``SensorOnGrid`` gives ``sensor_on_grid=None`` (MATLAB errors).
     """
+    from pyproteus.config.compat import resolve
+
+    pml_rounding = resolve("pml_rounding", pml_rounding)
     sp, D = simulation_parameters, _get(geometry, "Domain")
     dx = dy = dz = _scalar(_get(sp, "GridSize"))
 

@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from pyproteus.config.compat import Compat, compat_mode, resolve
 from pyproteus.config.models import Settings
 from pyproteus.transducer import get_element_geometry, is_curved
 
@@ -135,9 +136,10 @@ def das_reconstruction_general(
     folder: str | PathLike[str] | Sequence[str | PathLike[str]],
     filename_parameters: str | PathLike[str] | Settings | None = None,
     *,
-    interpolation: str = "nearest",
+    interpolation: str | None = None,
     proteus_compat: bool = False,
     cache: bool = True,
+    compat: Compat | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``[IMG, x, y] = DAS_reconstruction_general(folder, filename_parameters)``.
 
@@ -146,12 +148,24 @@ def das_reconstruction_general(
     :func:`compute_das_matrix_general`). Differences with the reference: pixel
     size ``lambda/4``, image from ``Geometry.Domain.Xmin``, cosine apodization.
     Returns ``IMG`` (``Nx``-by-``Ny``-by-``Nframes``, dB) and ``x``, ``y`` [m].
-    ``interpolation``: ``'nearest'`` (default, MATLAB) or ``'linear'`` (D-20).
+    ``interpolation``: ``'nearest'`` (MATLAB) or ``'linear'`` (D-20).
     By default the axes span the domain and the transmit apodization masks
     the pixels (D-21 (amended)); ``proteus_compat=True`` restores PROTEUS's behaviour
     (PARITY D-21 (amended)). ``cache``: reuse the DAS matrix of an identical call.
+    ``compat``: as in :func:`~pyproteus.reconstruction.das_reconstruction` (the
+    general matrix has no Q-102 quirk; ``"native"`` changes the sampling and the
+    time to peak).
     """
     S = _settings(filename_parameters, folder)
+    with compat_mode(compat if compat is not None else S.compat):
+        return _das_reconstruction_general(
+            folder, S, resolve("interpolation", interpolation), proteus_compat, cache
+        )
+
+
+def _das_reconstruction_general(
+    folder: Any, S: Settings, interpolation: str, proteus_compat: bool, cache: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     frames = (rf for _, rf in iter_rf_frames(folder, S.Acquisition.PulsingScheme))
     first, frames = _peek(frames)
     if first is None:

@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 
+from pyproteus.config.compat import is_native
 from pyproteus.config.models import Transmit
 from pyproteus.numerics import conv, matlab_round
 
@@ -103,6 +104,8 @@ def get_voltage_signal(transmit: Transmit) -> Transmit:
             raise ValueError("Transmit has no field VoltageSignal")
         v = np.asarray(v, dtype=np.float64)
         peak = np.fmax.reduce(np.abs(v), axis=None) if v.size else np.float64(np.nan)
+        if not peak > 0 and is_native("validate_pulse_amplitude"):  # Q-82 fix (D-41)
+            raise ValueError("the voltage pulse is all zeros: raise its sampling rate")
         with np.errstate(divide="ignore", invalid="ignore"):  # all-zero signal: NaN (Q-82)
             tx.VoltageSignal = v * (_scalar(tx, "VoltageAmplitude", "Transmit") / peak)
     return tx
@@ -124,7 +127,8 @@ def get_pressure_signal(transmit: Transmit, transducer: Any) -> Transmit:
     ``PressureSignal`` for ``Type`` ``'Custom (pressure)'``. ``AmplitudeMode``
     ``'Pressure'`` scales it to a peak negative pressure ``AcousticPressure``;
     ``'Voltage'`` sets ``AcousticPressure`` to its peak negative pressure.
-    Returns a copy of ``transmit``.
+    Returns a copy of ``transmit``. Under ``compat="native"`` (D-41) a pulse
+    without negative pressure raises ``ValueError`` (MATLAB: Inf/NaN, Q-82).
     """
     tx = transmit.copy_struct()
     if tx.Type == "Custom (pressure)":
@@ -146,6 +150,10 @@ def get_pressure_signal(transmit: Transmit, transducer: Any) -> Transmit:
         raise ValueError("Transmit has no field AmplitudeMode")
     # Peak negative pressure (MATLAB min ignores NaN)
     pnp = abs(np.fmin.reduce(p, axis=None)) if p.size else np.float64(np.nan)
+    if not np.fmin.reduce(p, axis=None, initial=np.inf) < 0 and is_native(
+        "validate_pulse_amplitude"
+    ):  # Q-82 fix (D-41)
+        raise ValueError("the pressure pulse has no negative pressure")
     if tx.AmplitudeMode == "Pressure":
         with np.errstate(divide="ignore", invalid="ignore"):  # pnp = 0: Inf/NaN (Q-82)
             p = p * (_scalar(tx, "AcousticPressure", "Transmit") / pnp)

@@ -93,8 +93,15 @@ def gaussian_distribution(mean_radius: float, pdi: float) -> tuple[np.ndarray, n
     """Gaussian size distribution on 1000 radii from 0.5 to 6 um (1×1000 rows, in m).
 
     Standard deviation ``mean_radius*pdi/100``; probabilities normalised to sum 1.
-    ``pdi = 0`` gives NaN probabilities, as in MATLAB (Q-84).
+    ``pdi = 0`` gives NaN probabilities, as in MATLAB (Q-84); under
+    ``compat="native"`` (D-41) a non-positive ``mean_radius`` or ``pdi``, or a
+    distribution with no mass on the radius grid, raises ``ValueError``.
     """
+    from pyproteus.config.compat import is_native
+
+    validate = is_native("validate_size_distribution")
+    if validate and not (mean_radius > 0 and pdi > 0):
+        raise ValueError(f"MeanRadius and PDI must be positive, got {mean_radius}, {pdi}")
     N = 1e3  # number of points (the polydisperse fit uses N + 1, Q-84)
     Rmin = 0.5e-6
     Rmax = 6e-6
@@ -103,6 +110,8 @@ def gaussian_distribution(mean_radius: float, pdi: float) -> tuple[np.ndarray, n
     with np.errstate(divide="ignore", invalid="ignore"):
         P = np.exp(-((R - mean_radius) ** 2) / (2 * sR**2))
         P = P / np.sum(P)
+    if validate and not np.isfinite(P).all():
+        raise ValueError("the size distribution has no mass between 0.5 and 6 um")
     return R, P
 
 

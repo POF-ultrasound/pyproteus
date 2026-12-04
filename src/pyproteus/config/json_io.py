@@ -36,6 +36,7 @@ from typing import Any
 
 import numpy as np
 
+from .compat import check_compat
 from .matfile import StructArray
 from .models import Settings
 
@@ -209,6 +210,8 @@ def _dumps(obj: Any, indent: int, level: int) -> str:
 def settings_to_json(settings: Settings, indent: int | None = 2) -> str:
     """Settings → JSON text (lossless; see module docstring)."""
     doc: dict[str, Any] = {"format": FORMAT, "version": VERSION}
+    if settings.compat is not None:
+        doc["compat"] = settings.compat
     doc.update(tree_to_jsonable(settings.to_tree()))
     return dumps(doc, indent=indent)
 
@@ -220,11 +223,14 @@ def settings_from_json(text: str) -> Settings:
         raise ValueError(f"not a {FORMAT} JSON document")
     if doc.get("version") != VERSION:
         raise ValueError(f"unsupported {FORMAT} version {doc.get('version')!r}")
-    unknown = set(doc) - {"format", "version", *Settings.GROUPS}
+    unknown = set(doc) - {"format", "version", "compat", *Settings.GROUPS}
     if unknown:
         raise ValueError(f"unknown settings groups: {sorted(unknown)}")
     groups = {k: tree_from_jsonable(v) for k, v in doc.items() if k in Settings.GROUPS}
-    return Settings.from_tree(groups)
+    settings = Settings.from_tree(groups)
+    if doc.get("compat") is not None:
+        settings.compat = check_compat(doc["compat"])
+    return settings
 
 
 def save_settings_json(settings: Settings, path: str | PathLike[str]) -> None:

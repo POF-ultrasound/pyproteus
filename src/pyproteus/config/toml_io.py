@@ -11,7 +11,7 @@ forms), so TOML ↔ JSON ↔ ``Settings`` round-trips exactly:
 * ``inf``/``nan`` are TOML floats; an absent field is simply absent (there is no ``None`` in TOML).
 
 The file starts with ``format = "pyproteus-settings"`` and ``version = 1``; both are optional on
-read. Reading uses :mod:`tomllib`; the writer is a minimal one (no dependency) that keeps arrays
+read. An optional top-level ``compat = "matlab" | "native"`` (D-41) sets ``Settings.compat``. Reading uses :mod:`tomllib`; the writer is a minimal one (no dependency) that keeps arrays
 on few lines and can put a ``# comment`` above a field.
 """
 
@@ -27,6 +27,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
+from .compat import check_compat
 from .json_io import FORMAT, VERSION, tree_from_jsonable, tree_to_jsonable
 from .models import Settings
 
@@ -151,6 +152,7 @@ def settings_from_toml(text: str) -> Settings:
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ValueError(f"invalid TOML: {exc}") from exc
+    compat = doc.pop("compat", None)
     fmt = doc.pop("format", FORMAT)
     ver = doc.pop("version", VERSION)
     if fmt != FORMAT:
@@ -163,7 +165,10 @@ def settings_from_toml(text: str) -> Settings:
             f"unknown settings groups {sorted(unknown)}; expected tables from {list(Settings.GROUPS)}"
         )
     groups = {g: tree_from_jsonable(_friendly(v)) for g, v in doc.items()}
-    return Settings.from_tree(groups)
+    settings = Settings.from_tree(groups)
+    if compat is not None:
+        settings.compat = check_compat(compat)
+    return settings
 
 
 def load_settings_toml(path: str | PathLike[str]) -> Settings:
@@ -176,6 +181,8 @@ def settings_to_toml(
 ) -> str:
     """Settings → TOML text (lossless; ``comments`` as in :func:`dumps_toml`)."""
     doc: dict[str, Any] = {"format": FORMAT, "version": VERSION}
+    if settings.compat is not None:
+        doc["compat"] = settings.compat
     doc.update(tree_to_jsonable(settings.to_tree()))
     return dumps_toml(doc, comments, header=header)
 
@@ -209,6 +216,7 @@ def default_comments() -> dict[str, str]:
     c = dict(_G)
     c.update(
         {
+            "compat": '"matlab": MATLAB PROTEUS parity (1.0 default); "native": Python fixes and faster paths (D-41)',
             "Microbubble.Number": "bubbles tracked per pulse",
             "Microbubble.Distribution.MeanRadius": "[m]",
             "Microbubble.Shell.Model": "shell model, e.g. 'Marmottant'",

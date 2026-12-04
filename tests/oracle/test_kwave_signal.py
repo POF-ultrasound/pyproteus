@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from pyproteus.backends import kwave as kw
+from tests import parity
 from tests.oracle.helpers import from_matlab, put, row
 
 pytest.importorskip("kwave")
@@ -112,6 +113,7 @@ def test_filter_time_series_proteus_call_matches_matlab(keng, setup) -> None:
             1 / fs, k_max, c_min, x, zero_phase=True, transition_width=tw, ppw=2
         )
         assert y.shape == x.shape
+        parity.record("test_kwave_signal:115", _rel(y, y_mat), REL)
         assert _rel(y, y_mat) <= REL, name
         # row and column vectors keep their orientation, as in MATLAB
         y_col = kw.filter_time_series(
@@ -154,6 +156,7 @@ def test_filter_time_series_options_match_matlab(keng, opts) -> None:
     )
     y_mat = from_matlab(keng.workspace["y"]).ravel()
     y = kw.filter_time_series(1 / fs, k_max, c_min, x, **opts)
+    parity.record("test_kwave_signal:157", _rel(y, y_mat), REL)
     assert _rel(y, y_mat) <= REL
 
 

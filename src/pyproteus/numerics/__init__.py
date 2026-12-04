@@ -18,7 +18,7 @@ from .interpolation import GriddedInterpolant, gridded_interpolant, interp1, pch
 from .ode23 import ode23
 from .ode23_batch import BatchEventResult, ode23_batch
 from .ode45 import ODEResult, ODEStats, ode45, odeset
-from .random import MatlabRNG, rng
+from .random import MatlabRNG, NumpyRNG, make_rng, rng
 from .rounding import matlab_round
 from .sorting import argsort, first_nonsingleton_axis, sort
 from .spectral import hilbert, ifft_symmetric
@@ -29,6 +29,7 @@ __all__ = [
     "BatchEventResult",
     "GriddedInterpolant",
     "MatlabRNG",
+    "NumpyRNG",
     "ODEResult",
     "ODEStats",
     "argsort",
@@ -46,6 +47,7 @@ __all__ = [
     "ifft_symmetric",
     "ind2sub",
     "interp1",
+    "make_rng",
     "matlab_round",
     "ode23",
     "ode23_batch",

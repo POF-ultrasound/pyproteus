@@ -217,7 +217,7 @@ def estimate_memory(
     *,
     ground_truth: str | os.PathLike[str] | None = None,
     n_bubbles: int | None = None,
-    pml_rounding: str = "ceil",
+    pml_rounding: str | None = None,
 ) -> Estimate:
     """Memory per worker for a run of ``settings`` (see the module docstring).
 
@@ -237,7 +237,10 @@ def estimate_memory(
     settings = resolve_settings(settings)
     setup = _setup(settings)
     s = setup.settings
-    grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
+    from pyproteus.config.compat import compat_mode
+
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
     T = get_transducer_integration_points(s.Transducer, grid)
     T = get_transducer_integration_delays(T, s.Medium)
     rp = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)
@@ -515,10 +518,12 @@ def _kwave_step_time(
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.simulation import run_simulation
     from pyproteus.backends.kwave import KGrid
+    from pyproteus.config.compat import compat_mode
 
     setup = _setup(settings)
     s = setup.settings
-    grid = define_grid(s.SimulationParameters, s.Geometry)
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry)
     c0 = float(s.Medium.SpeedOfSound)
     shape = grid.shape
     medium = {
@@ -639,10 +644,12 @@ def _bubble_stage_time(
         get_transducer_integration_points,
     )
     from pyproteus.backends.kwave import KGrid
+    from pyproteus.config.compat import compat_mode
 
     setup = _setup(settings)
     s = setup.settings
-    grid = define_grid(s.SimulationParameters, s.Geometry)
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry)
     T = get_transducer_integration_delays(
         get_transducer_integration_points(s.Transducer, grid), s.Medium
     )
@@ -684,9 +691,10 @@ def _bubble_stage_time(
         sensed = np.tile(pulse.astype(np.float32), (len(mb["points"]), 1))
         say(f"bubble-stage calibration: {n} bubbles")
         t0 = time.perf_counter()
-        hybrid_simulator(
-            mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
-        )
+        with compat_mode(s.compat):  # native: exact receive on the CPU (B-313)
+            hybrid_simulator(
+                mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
+            )
         if k:
             pts.append((n, time.perf_counter() - t0))
     ns = np.array([p[0] for p in pts], dtype=float)

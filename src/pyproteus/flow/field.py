@@ -48,7 +48,9 @@ class GridFlowField:
     voxel, piecewise constant). ``"trilinear"`` (D-37) interpolates the velocity
     linearly between the eight surrounding voxel centres; voxels outside the
     vessel count as zero velocity (no slip), so the speed falls to zero over the
-    wall layer. ``inside`` is the nearest-voxel test in both modes.
+    wall layer. ``inside`` is the nearest-voxel test in both modes. Default from
+    the compat mode (D-41, B-313): ``"nearest"`` under ``"matlab"``, ``"trilinear"``
+    under ``"native"``.
 
     ``inside_mask`` (optional, bool ``grid.shape``): the flow domain per grid
     node. ``None`` (default) is the PROTEUS rule: a node is inside when it holds
@@ -63,8 +65,11 @@ class GridFlowField:
         vessel: VesselStruct,
         grid: VesselGrid,
         inside_mask: ArrayLike | None = None,
-        interpolation: str = "nearest",
+        interpolation: str | None = None,
     ) -> None:
+        from pyproteus.config.compat import resolve
+
+        interpolation = resolve("grid_velocity", interpolation)
         if vessel.velocities is None:
             raise ValueError("the vessel has no velocities")
         if interpolation not in ("nearest", "trilinear"):

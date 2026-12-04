@@ -24,6 +24,7 @@ import pytest
 from scipy.integrate import solve_ivp
 
 from pyproteus.numerics import matlab_round, ode23, odeset
+from tests import parity
 from tests.oracle.helpers import col, from_matlab, row, to_matlab
 from tests.oracle.test_ode45 import LAM9, assert_within_tol
 
@@ -207,6 +208,7 @@ def _check_time(a, b, tspan, opts, label) -> None:
     a, b = np.atleast_1d(a), np.atleast_1d(b)
     assert a.shape == b.shape, f"{label}: {a} vs {b}"
     bound = 10 * rtol * scale + atol
+    parity.bounded(np.abs(a - b), bound, "test_ode23:210")
     assert np.all(np.abs(a - b) <= bound), f"{label}: {a} vs {b} (bound {bound:.3g})"
 
 

@@ -109,6 +109,11 @@ def get_transducer_properties(
         T.calibrated = 0.0
         if T.ImpulseResponseType is not None and T.ImpulseResponseType == "Calibrated":
             T.ImpulseResponseType = "Load file"
+    elif not str(T.Type).startswith("Custom"):
+        from pyproteus.config.compat import is_native
+
+        if is_native("strict_catalogue_keys"):  # Q-31: MATLAB returns the struct unchanged
+            raise ValueError(f"Transducer type not found: {T.Type!r}")
     return load_transducer_model(T, models_folder)
 
 
@@ -156,8 +161,13 @@ def _times_double(a: np.ndarray, x: float) -> np.ndarray:
     """MATLAB ``a*x`` for a double scalar ``x``: the result keeps ``a``'s class.
 
     Integer classes round to nearest (halves away from zero) and saturate
-    (Q-32); single stays single.
+    (Q-32); single stays single. Under ``compat="native"`` (D-41) ``a`` is
+    converted to double first (no rounding or saturation).
     """
+    from pyproteus.config.compat import is_native
+
+    if is_native("double_ir_scaling"):
+        return a.astype(np.float64) * x
     if a.dtype.kind in "iu":
         from pyproteus.numerics import matlab_round
 

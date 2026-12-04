@@ -93,6 +93,58 @@ class MatlabRNG:
         self._rs.set_state(state)
 
 
+class NumpyRNG:
+    """The native counterpart of :class:`MatlabRNG` (``compat="native"``, D-41).
+
+    Same interface (``seed``, ``rand``, ``randi``, ``get_state``, ``set_state``)
+    over a NumPy :class:`~numpy.random.Generator` (PCG64, ``default_rng(seed)``);
+    arrays are filled in C order. Not MATLAB's stream: results are statistically,
+    not sample-for-sample, equal to MATLAB's.
+    """
+
+    def __init__(self, seed: int = 0) -> None:
+        if not 0 <= int(seed) < 2**32:
+            raise ValueError("seed must be in [0, 2^32)")
+        self.seed = int(seed)
+        self.generator = np.random.default_rng(self.seed)
+
+    def rand(self, *size) -> np.ndarray:
+        """Uniform doubles in [0, 1) with MATLAB's size arguments (``rand(n)`` is n×n)."""
+        return self.generator.random(_size(size))
+
+    def randi(self, imax, *size) -> np.ndarray:
+        """Integers in ``1..imax`` (or ``lo..hi``) as doubles, MATLAB's size arguments."""
+        bounds = list(imax) if isinstance(imax, tuple | list | np.ndarray) else [1, imax]
+        if len(bounds) != 2 or any(int(b) != b for b in bounds):
+            raise ValueError("randi: imax must be an integer or [lo, hi] integers")
+        lo, hi = (int(b) for b in bounds)
+        if hi < lo:
+            raise ValueError("randi: upper bound must be >= lower bound")
+        return self.generator.integers(lo, hi + 1, size=_size(size)).astype(np.float64)
+
+    def get_state(self):
+        return self.generator.bit_generator.state
+
+    def set_state(self, state) -> None:
+        self.generator.bit_generator.state = state
+
+
+def make_rng(seed: int = 0, kind: str | None = None) -> MatlabRNG | NumpyRNG:
+    """Random stream of the medium draws: ``kind`` ``"matlab"`` or ``"numpy"``.
+
+    ``None`` follows the compat mode in effect (option ``rng``,
+    :mod:`pyproteus.config.compat`): ``"matlab"`` → :class:`MatlabRNG`.
+    """
+    from pyproteus.config.compat import resolve
+
+    kind = resolve("rng", kind)
+    if kind == "matlab":
+        return MatlabRNG(seed)
+    if kind == "numpy":
+        return NumpyRNG(seed)
+    raise ValueError(f"rng kind must be 'matlab' or 'numpy', got {kind!r}")
+
+
 def rng(seed: int = 0) -> MatlabRNG:
     """MATLAB ``rng(seed, 'twister')``: a new stream (no global state)."""
     return MatlabRNG(seed)

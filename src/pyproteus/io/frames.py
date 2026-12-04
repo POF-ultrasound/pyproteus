@@ -315,6 +315,8 @@ _NOT_MEDIUM_FIELDS: dict[str, tuple[str, ...]] = {
 
 def _settings_doc(settings: Settings, drop: Mapping[str, tuple[str, ...]]) -> dict[str, Any]:
     doc = tree_to_jsonable(settings.to_tree())
+    if getattr(settings, "compat", None) == "native":  # "matlab" and None: the same results
+        doc["compat"] = "native"
     for group, names in drop.items():
         if isinstance(doc.get(group), dict):
             for name in names:
