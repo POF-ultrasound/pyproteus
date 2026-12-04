@@ -34,6 +34,8 @@ from pyproteus.config import Settings, update_derived_settings
 
 __all__ = [
     "BUBBLE_STAGE_BYTES_PER_SAMPLE",
+    "CUDA_CONTEXT_BYTES",
+    "CUDA_HOST_BYTES",
     "KWAVE_BASE_BYTES",
     "KWAVE_BYTES_PER_POINT",
     "PYTHON_BASE_BYTES",
@@ -59,6 +61,14 @@ KWAVE_BASE_BYTES = 20 * 2**20
 #: interpreter, NumPy/SciPy/h5py/k-Wave (≈ 135 MB after import) and what the first frame loads and
 #: allocates (≈ 170 MB more). Measured: 312 MB self peak with 20 bubbles on the 72×48×50 grid.
 PYTHON_BASE_BYTES = 300 * 2**20
+#: GPU runs: device memory of the CUDA context (CuPy kernels, cuFFT/cuBLAS handles) and the host
+#: memory of the CUDA runtime libraries, on top of the arrays. Measured once on an RTX 6000 (peak
+#: 0.27 GB device, 1.09 GB host for one worker on the pipe case against 0.04 / 0.36 GB without
+#: these items); re-measure with ``tools/bench/scaling.py``.
+#: Minimum extra time (s) the longer k-Wave calibration run must add over the shorter one.
+KWAVE_CALIBRATION_MIN_SPAN_S = 3.0
+CUDA_CONTEXT_BYTES = 250 * 2**20
+CUDA_HOST_BYTES = 500 * 2**20
 #: Bytes per bubble and mass-source sample of the bubble stage (ODE solver, interpolation and
 #: filter temporaries of ``compute_bubble_mass_source``): measured 1.4 MB per bubble at 3500
 #: samples (self peak 312 → 391 MB from 20 to 60 bubbles).
@@ -297,6 +307,19 @@ def estimate_memory(
         "cpu",
         "interpreter, libraries and first-frame allocations (measured)",
     )
+    if gpu_kwave or gpu_prop or gpu_rf:
+        add(
+            "CUDA context",
+            CUDA_CONTEXT_BYTES,
+            "gpu",
+            "CuPy kernels, cuFFT/cuBLAS handles (measured)",
+        )
+        add(
+            "CUDA runtime (host)",
+            CUDA_HOST_BYTES,
+            "cpu",
+            "CUDA libraries resident in the worker (measured)",
+        )
     if gpu_kwave:
         add("k-Wave host buffers", 24 * full, "cpu", "input read and output staging")
     add(
@@ -422,8 +445,10 @@ def calibrate_time(
     settings: Settings,
     est: Estimate | None = None,
     *,
-    steps: tuple[int, int] = (4, 12),
-    bubble_counts: tuple[int, ...] = (4, 8),
+    steps: tuple[int, int] = (10, 40),
+    bubble_counts: tuple[int, ...] = (4, 8, 16),
+    ground_truth: str | os.PathLike[str] | None = None,
+    repeats: int = 2,
     progress: Callable[[str], None] | None = None,
     binary_path: str | os.PathLike[str] | None = None,
     num_threads: int | None = None,
@@ -444,7 +469,7 @@ def calibrate_time(
     t0 = time.perf_counter()
     notes: list[str] = []
 
-    per_step = _kwave_step_time(settings, q, steps, say, binary_path, num_threads)
+    per_step = _kwave_step_time(settings, q, steps, say, binary_path, num_threads, repeats)
     kwave_runs = q[
         "pulses_per_frame"
     ]  # the first runs: once per run, one per pulse of the sequence
@@ -454,12 +479,16 @@ def calibrate_time(
     per_pulse = 0.0
     bubble_total = 0.0
     if q["hybrid"]:
-        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say)
+        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say, ground_truth)
         bubble_total = per_pulse * q["frames"] * q["pulses_per_frame"]
         if q["bubbles_per_pulse"] > 4 * max(bubble_counts):
+            how = (
+                "from clusters of the real bubbles with a power law"
+                if ground_truth is not None
+                else "linearly: a lower bound (bubble-to-bubble propagation grows faster)"
+            )
             notes.append(
-                f"bubble stage extrapolated from {bubble_counts} to {q['bubbles_per_pulse']} bubbles "
-                "linearly: a lower bound (bubble-to-bubble propagation grows faster)"
+                f"bubble stage extrapolated from {bubble_counts} to {q['bubbles_per_pulse']} bubbles {how}"
             )
     else:
         notes.append(
@@ -484,6 +513,7 @@ def _kwave_step_time(
     say: Callable[[str], None],
     binary_path: Any,
     num_threads: int | None,
+    repeats: int = 1,
 ) -> float:
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.simulation import run_simulation
@@ -518,10 +548,13 @@ def _kwave_step_time(
     mask[shape[0] // 2, shape[1] // 2, shape[2] // 2] = True
     src = _PointSource(mask, steps[1])
     sensor = {"mask": mask, "record": ("p",)}
-    times = []
+    max_steps = max(int(q["steps_kwave"]), steps[1])
+    slopes = []
+    n_hi = steps[1]
     with tempfile.TemporaryDirectory() as tmp:
         rp["DATA_PATH"] = tmp
-        for n in steps:
+
+        def timed_run(n: int) -> float:
             say(f"k-Wave calibration: {n} steps on {grid.full_size} points")
             src.nt = n
             t0 = time.perf_counter()
@@ -533,11 +566,22 @@ def _kwave_step_time(
                 sensor,
                 num_threads=num_threads,
             )
-            times.append(time.perf_counter() - t0)
-    slope = (times[1] - times[0]) / (steps[1] - steps[0])
-    if slope <= 0:  # noise on a tiny grid: fall back to the average of the longer run
-        slope = times[1] / steps[1]
-    return float(slope)
+            return time.perf_counter() - t0
+
+        for _ in range(max(1, repeats)):
+            t_lo = timed_run(steps[0])
+            t_hi = timed_run(n_hi)
+            # a run has about a second of start-up noise: on a fast device (GPU) the step span must
+            # be long enough that the noise is small against the time it adds (first repeat decides)
+            while t_hi - t_lo < KWAVE_CALIBRATION_MIN_SPAN_S and n_hi < max_steps:
+                n_hi = min(max_steps, n_hi * 4)
+                t_hi = timed_run(n_hi)
+            slope = (t_hi - t_lo) / (n_hi - steps[0])
+            if slope <= 0:  # noise on a tiny grid: fall back to the average of the longer run
+                slope = t_hi / n_hi
+            slopes.append(slope)
+    # best of the repeats: a slow slope is a disturbance (another job, a slow first call), not the machine
+    return float(min(slopes))
 
 
 @dataclass
@@ -550,10 +594,45 @@ class _PointSource:
         return {"p_mask": self.mask.astype(float), "p": np.sin(0.5 * t)[None, :]}
 
 
+def _real_bubble_cluster(
+    setup: Any, ground_truth: Any, n: int, lo: np.ndarray, hi: np.ndarray
+) -> dict[str, np.ndarray] | None:
+    """The ``n`` bubbles of frame 1, pulse 1 nearest to its first bubble (local density kept)."""
+    from pyproteus.acoustic.setup import check_ground_truth_data, load_microbubbles, read_frame_tree
+
+    s = setup.settings
+    n_frames = int(s.Acquisition.NumberOfFrames)
+    check_ground_truth_data(ground_truth, s.Acquisition, s.Microbubble)
+    frame = setup.frames()[0]
+    tree = read_frame_tree(ground_truth, frame, n_frames)
+    mb = load_microbubbles(ground_truth, frame, 1, s.Geometry, n_frames, frame_tree=tree)
+    pts = np.asarray(mb["points"], dtype=float)
+    inside = np.flatnonzero(
+        np.all((pts >= lo) & (pts <= hi), axis=1)
+    )  # bubbles outside the grid are dropped
+    if len(inside) == 0:
+        return None
+    order = inside[
+        np.argsort(np.linalg.norm(pts[inside] - pts[inside[0]], axis=1), kind="stable")[:n]
+    ]
+    return {k: np.asarray(mb[k])[order] for k in ("points", "radii", "velocities")}
+
+
 def _bubble_stage_time(
-    settings: Settings, q: dict[str, Any], counts: tuple[int, ...], say: Callable[[str], None]
+    settings: Settings,
+    q: dict[str, Any],
+    counts: tuple[int, ...],
+    say: Callable[[str], None],
+    ground_truth: Any = None,
 ) -> float:
-    """Seconds of the hybrid bubble stage for one pulse at the real bubble count."""
+    """Seconds of the hybrid bubble stage for one pulse at the real bubble count.
+
+    Without a ground truth: random bubbles in the domain, linear fit in the count (a lower bound,
+    since random bubbles are far apart). With a ground truth: clusters of the real frame-1 bubbles
+    (local density kept) at 4x ``counts``, a power-law fit ``t ~ n^p`` with ``1 <= p <= 2``
+    extrapolated to the real count: the bubble-to-bubble propagation makes the cost grow faster
+    than linearly.
+    """
     from pyproteus.acoustic import _struct
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.sensor import define_sensor_MB
@@ -596,9 +675,16 @@ def _bubble_stage_time(
     f0 = float(_struct.scalar(s.Transmit.CenterFrequency))
     pulse = 2e5 * np.sin(2 * np.pi * f0 * t_axis) * np.exp(-(((t_axis - 3 / f0) * f0 / 1.5) ** 2))
     pts: list[tuple[int, float]] = []
-    for n in counts:
-        points = lo + rng.random((n, 3)) * (hi - lo)
-        mb = {"points": points, "radii": np.full(n, 2e-6), "velocities": np.zeros((n, 3))}
+    real = bool(ground_truth is not None and q["bubbles_per_pulse"] > max(counts))
+    if real:
+        counts = tuple(sorted({min(4 * c, q["bubbles_per_pulse"]) for c in counts}))  # 16, 32, 64
+    # the first call is a warm-up (imports, first-use setup), not timed
+    for k, n in enumerate((counts[0], *counts)):
+        mb = _real_bubble_cluster(setup, ground_truth, n, lo, hi) if real else None
+        if mb is None:
+            points = lo + rng.random((n, 3)) * (hi - lo)
+            mb = {"points": points, "radii": np.full(n, 2e-6), "velocities": np.zeros((n, 3))}
+        n = len(mb["points"])
         _, _, mb, max_dist = define_sensor_MB(grid, mb)
         rpn = dict(rp)
         rpn["max_dist"] = max_dist
@@ -609,10 +695,18 @@ def _bubble_stage_time(
             hybrid_simulator(
                 mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
             )
-        pts.append((n, time.perf_counter() - t0))
-    (n0, t_a), (n1, t_b) = pts[0], pts[-1]
-    b = max((t_b - t_a) / (n1 - n0), 0.0) if n1 != n0 else t_b / n1
-    a = max(t_b - b * n1, 0.0)
+        if k:
+            pts.append((n, time.perf_counter() - t0))
+    ns = np.array([p[0] for p in pts], dtype=float)
+    ts = np.array([p[1] for p in pts])
+    if len(set(ns)) < 2:
+        return float(ts.mean() / ns[0] * q["bubbles_per_pulse"])
+    if real and (ts > 0).all():
+        p_exp = float(np.clip(np.polyfit(np.log(ns), np.log(ts), 1)[0], 1.0, 2.0))
+        return float(ts[-1] * (q["bubbles_per_pulse"] / ns[-1]) ** p_exp)
+    b, a = np.polyfit(ns, ts, 1)
+    b = max(float(b), 0.0)
+    a = max(float(a), 0.0)
     return a + b * q["bubbles_per_pulse"]
 
 
@@ -635,5 +729,20 @@ def estimate(
     """Memory and (unless ``calibrate=False``) time of a run."""
     est = estimate_memory(settings, ground_truth=ground_truth, n_bubbles=n_bubbles)
     if calibrate:
-        est.time = calibrate_time(settings, est, progress=progress, **kwargs)
+        est.time = calibrate_time(
+            settings, est, progress=progress, ground_truth=ground_truth, **kwargs
+        )
     return est
+
+
+# Measured on a shared GPU node (pipe_full, 10 frames, one GPU, 16 CPUs): frame-job speedup was
+# 1.64 at 2 workers and 2.43 at 4, i.e. about 0.75 of the ideal frames / ceil(frames / workers).
+WORKER_EFFICIENCY = 0.75
+
+
+def worker_speedup(frames: int, workers: int) -> float:
+    """Expected speedup of the frame jobs with ``workers`` workers (shared stage not included)."""
+    if workers <= 1 or frames <= 1:
+        return 1.0
+    n = min(workers, frames)
+    return max(1.0, WORKER_EFFICIENCY * frames / -(-frames // n))

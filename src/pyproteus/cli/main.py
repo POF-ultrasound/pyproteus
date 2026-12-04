@@ -558,16 +558,23 @@ def estimate(
         )
     if time_run:
         typer.echo("\ncalibrating time ...")
-        est.time = calibrate_time(s, est, progress=info)
+        est.time = calibrate_time(s, est, progress=info, ground_truth=ground_truth)
         t = est.time
-        scaled = (
-            f" ({_hms(t.total_seconds / workers)} on {workers} if it scales)" if workers > 1 else ""
-        )
+        scaled = ""  # worker scaling is measured, not assumed: tools/bench/scaling.py
         typer.echo(
             f"k-Wave {t.kwave_seconds_per_step * 1e3:.1f} ms/step → {_hms(t.kwave_seconds)}"
             f"; bubble stage {_hms(t.bubble_seconds)}; "
             f"{'total' if q['hybrid'] else 'LOWER BOUND (first runs only)'} {_hms(t.total_seconds)} on 1 worker{scaled}"
         )
+        if q["hybrid"] and q["frames"] > 1:
+            from pyproteus.estimate import worker_speedup
+
+            for w in (2, 4):
+                if w <= q["frames"]:
+                    total = t.kwave_seconds + t.bubble_seconds / worker_speedup(q["frames"], w)
+                    typer.echo(
+                        f"  with {w} workers: ~{_hms(total)} (frame jobs ×{worker_speedup(q['frames'], w):.1f})"
+                    )
         for n in t.notes:
             typer.echo(f"note: {n}")
 
