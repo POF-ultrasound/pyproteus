@@ -3,6 +3,12 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-02 — 1.0 piece B: real-data pipelines vs MATLAB (v1/real-data)
+- `tools/v1/` (`cases.py`, `run_case.py`, `pipe_geometry.py`), `tests/oracle/test_real_data.py` (slow): geometry → `generate_streamlines` → `main_RF` → DAS in MATLAB and pyproteus; renal tree (9L-D), mouse brain (L22-14v; the Zenodo record has no rat brain), generated Poiseuille pipe (no pipe in the record; PROTEUS folder format, read by both codes). `tools/m4/pipeline_case.py` and `main_rf_case.Case` gained `geometries_path` and `transducer`. No downloads (both `vtu.mat` were local).
+- ci sizes (32 elements, PPW 4, 3 frames, pulse inversion, hybrid): ground truth 6.6e-13 / 2.2e-13 cells (renal, pipe), brain one value 4e-10 m = 3.2e-3 of its 0.128 µm mesh cell (B-321); RF total ≤ 7e-7 × max; DAS of the same RF 6e-8..1e-7 (class 1e-6), end-to-end 3e-4..6e-3. Bubble part: gated relative to the total RF max (D-42, developer): 4.4e-7 renal, 3.5e-7 brain, 2.4e-7 pipe (limit 1e-3); relative to the bubble part 1.2–1.9e-3 renal/brain, logged only (B-320 closed; k-Wave floor / bubble fraction, `tools/v1/noise_floor.py`). `tools/v1/bundle.py`, `compare_rf.py`, `run_case.py --prepare-only`: generic bundle tools for running the cases without MATLAB (machine-specific launch notes kept off the repo); figures are wave 2 (priority Fig. 10 and 7, then Part II Fig. 4 and Fig. 11 brain). Ground-truth class 1e-9 m (D-42): brain 4.1e-10 m passes (B-321).
+- `docs/dev/v1-real-data.md` (results, commands, cluster variants), `docs/dev/v1-paper-figure.md` (T-UFFC figure list; recommends Part I Fig. 10, hybrid vs full, 1/3/30 %).
+- Sandbox: the MATLAB engine and the k-Wave binary start only with the sandbox off.
+
 ## 2026-12-03 — 1.0 piece A: G2 closed, G4 redesign proposal (v1/parity-audit)
 - G2 (B-312): new `main_RF` oracle cases with the curved C1-6D (5 elements), pulse inversion, and both on the full path: total RF ≤ 3.7e-7 × max, bubble part ≤ 2.6e-4.
 - G4: the standalone microbubble demo needs only about 100 lines on top of the ported physics. The proposal is a Python redesign (`pyproteus.microbubble.single`), written up in `docs/dev/v1-mode-audit.md`. G3 waits for the developer's GPU benchmarks on the cluster.
