@@ -19,6 +19,7 @@ import scipy.sparse as sp
 from numpy.typing import ArrayLike
 
 from pyproteus.backends.kwave import filter_time_series
+from pyproteus.config.compat import is_native
 from pyproteus.numerics import ifft_symmetric
 from pyproteus.transducer.geometry import get_element_geometry
 
@@ -188,7 +189,8 @@ def define_source_transducer(
       ``-dy/2``, both on the union of the two masks; a curved array's velocity
       follows its surface normal.
     * absent: velocity source with the given weights, **no** staggered-grid
-      shift (QUIRKS.md Q-150).
+      shift (QUIRKS.md Q-150); under ``compat="native"`` (D-41) absent means
+      ``'dipole'``.
 
     Divergences (D-15, docs/PARITY.md): the delay is applied on half spectra
     (``rfft``/``irfft``, same result); an unknown ``SeqPulse`` raises
@@ -199,6 +201,8 @@ def define_source_transducer(
     dt = float(grid.dt)
     curved = _struct.config_is(transducer, "Curved")
     source_type = _struct.get(transducer, "SourceType")
+    if source_type is None and is_native("staggered_source"):
+        source_type = "dipole"
     W = sp.csr_matrix(source_weights)
     mask_idx = np.asarray(source_mask_idx, dtype=np.intp).reshape(-1)
     if curved:

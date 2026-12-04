@@ -415,7 +415,7 @@ def generate_streamlines_from_folder(
     frame_rate: float,
     time_between_pulses: float = 0.0,
     size_distribution: tuple[ArrayLike, ArrayLike],
-    interpolation: str = "nearest",
+    interpolation: str | None = None,
     **kwargs: Any,
 ) -> GroundTruth:
     """:func:`generate_streamlines` on a PROTEUS geometry folder (``vtu.mat``, ``inlet.mat``,

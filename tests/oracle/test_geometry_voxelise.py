@@ -35,6 +35,7 @@ from pyproteus.geometry import (
     vessel_mask,
     voxelise,
 )
+from tests import parity
 from tests.oracle.helpers import from_matlab, put, row, to_matlab
 
 SAMPLE_STL = Path("mesh-voxelisation/Mesh_voxelisation/sample.stl")
@@ -495,6 +496,7 @@ def test_define_medium_downstream(eng: Any, geometries_path: Path) -> None:
     nv = int(eng.workspace["pyp_nv"])
     assert nv > 1000 and mask.sum() > 1000
     assert vdiff <= (1 - MIN_EQUAL) * nv
+    parity.bounded(err, 1e-9, "test_geometry_voxelise:498")
     assert np.all(err <= 1e-9), err
 
 

@@ -31,6 +31,7 @@ import numpy as np
 import pytest
 
 from pyproteus.backends import kwave as kw
+from tests import parity
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -137,10 +138,13 @@ def test_sensor_data_matches_matlab(run, backend) -> None:
     assert all(v.dtype == np.float32 for v in out.values())
     if "p" in c.record:
         assert out["p"].shape == pm["p"].shape
+        parity.record("test_kwave_backend:140", kt.rel_err(out["p"], pm["p"]), TOL)
         assert kt.rel_err(out["p"], pm["p"]) <= TOL
+        parity.record("test_kwave_backend:141", kt.rel_err_rows(out["p"], pm["p"]), ROW_TOL)
         assert kt.rel_err_rows(out["p"], pm["p"]) <= ROW_TOL  # weak "bubble" rows too
     for key in set(c.record) - {"p"}:
         assert out[key].shape == pm[key].shape == (c.sensor_mask.sum(),), key
+        parity.record("test_kwave_backend:144", kt.rel_err(out[key], pm[key]), TOL)
         assert kt.rel_err(out[key], pm[key]) <= TOL, key
 
 

@@ -150,6 +150,24 @@ def _devices(value: str | None) -> list[int] | None:
         ) from None
 
 
+_COMPAT = Annotated[
+    str | None,
+    typer.Option(
+        "--compat",
+        help='"matlab" (MATLAB PROTEUS parity, the 1.0 default) or "native" (Python fixes and '
+        "faster paths, D-41). Default: the settings' compat, else matlab.",
+    ),
+]
+
+
+def _check_compat_option(value: str | None) -> str | None:
+    from pyproteus.config.compat import COMPAT_VALUES
+
+    if value is not None and value not in COMPAT_VALUES:
+        raise CliError(f"--compat must be one of {', '.join(COMPAT_VALUES)}, got {value!r}")
+    return value
+
+
 # ----------------------------------------------------------------- settings
 
 
@@ -168,6 +186,7 @@ def settings_new(
 
     _check_overwrite(path, force)
     s = default_settings(geometry)
+    s.compat = "matlab"
     header = (
         "# pyproteus settings: one table per settings group, MATLAB field names.\n"
         "# Derived values (domain, sampling rate, grid size, delays) are filled in by `pyproteus run`.\n"
@@ -214,6 +233,7 @@ def settings_validate(
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.setup import setup_run
     from pyproteus.config import Settings
+    from pyproteus.config.compat import compat_mode
 
     s = load_any(path)
     missing = [g for g in Settings.GROUPS if getattr(s, g) is None]
@@ -221,7 +241,8 @@ def settings_validate(
         raise CliError(f"missing settings groups: {', '.join(missing)}")
     s = resolved(s, geometries_path)
     setup = setup_run(s, "", "", resolve_binary=False, check_ground_truth=False)
-    grid = define_grid(s.SimulationParameters, s.Geometry)
+    with compat_mode(s.compat):
+        grid = define_grid(s.SimulationParameters, s.Geometry)
     info(
         f"{path}: OK — grid {grid.shape} + PML {tuple(grid.full_size)}, dt = {grid.dt:.3g} s, "
         f"{len(setup.sequence)} pulse(s) per frame, frames {setup.frames()[0]}..{setup.frames()[-1]}, "
@@ -263,10 +284,12 @@ def run(
         typer.Option(
             "--gridded-receive/--exact-receive",
             help="Round the receive distances to the time grid (default: on the CPU, off on "
-            "the GPU, D-31). --exact-receive on the CPU gives the GPU's result.",
+            "the GPU and under --compat native, D-31). --exact-receive on the CPU gives the "
+            "GPU's result.",
         ),
     ] = None,
     geometries_path: _GEOMETRIES = None,
+    compat: _COMPAT = None,
 ) -> None:
     """Simulate the RF data (or the pressure field) of a settings file into a run folder.
 
@@ -309,6 +332,7 @@ def run(
         keep_parts=keep_parts,
         gridded_receive=gridded_receive,
         geometries_path=geometries_path,
+        compat=_check_compat_option(compat),
         verbose=True,
     )
     info(
@@ -390,13 +414,17 @@ def streamlines(
     outlets: Annotated[str | None, typer.Option(help="Flow: outlet tags, comma separated.")] = None,
     walls: Annotated[str | None, typer.Option(help="Flow: wall tags, comma separated.")] = None,
     warmup: Annotated[float, typer.Option(help="Flow: seconds of tracking before frame 1.")] = 0.0,
+    compat: _COMPAT = None,
 ) -> None:
     """Track the bubbles through the flow and write the ground truth (HDF5)."""
     import numpy as np
 
+    from pyproteus.config.compat import compat_mode
     from pyproteus.io import write_ground_truth
 
     s = resolved(load_any(settings), geometries_path)
+    if compat is not None:
+        s.compat = _check_compat_option(compat)
     mb, acq = s.Microbubble, s.Acquisition
     dist = mb.Distribution
     size_distribution = (
@@ -462,9 +490,10 @@ def streamlines(
         if integrator is not None:
             kw["integrator"] = integrator
         info(f"PROTEUS geometry: {folder}")
-        gt = generate_streamlines_from_folder(
-            folder, n_bubbles=n_bubbles, rng=seed, progress=progress, **common, **kw
-        )
+        with compat_mode(s.compat):  # grid velocity: nearest voxel or trilinear (B-313)
+            gt = generate_streamlines_from_folder(
+                folder, n_bubbles=n_bubbles, rng=seed, progress=progress, **common, **kw
+            )
     out.parent.mkdir(parents=True, exist_ok=True)
     write_ground_truth(out, gt)
     info(
@@ -490,11 +519,14 @@ def estimate(
         bool, typer.Option("--time/--no-time", help="Calibrate the time with a short run.")
     ] = True,
     geometries_path: _GEOMETRIES = None,
+    compat: _COMPAT = None,
 ) -> None:
     """Memory per worker (exact) and run time (from a short calibration run on this machine)."""
     from pyproteus.estimate import calibrate_time, estimate_memory, format_bytes
 
     s = resolved(load_any(settings), geometries_path)
+    if compat is not None:
+        s.compat = _check_compat_option(compat)
     est = estimate_memory(s, ground_truth=ground_truth)
     q = est.quantities
     typer.echo(

@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests import parity
+
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 
@@ -107,13 +109,17 @@ def test_cpp_sensor_data_matches_matlab(run) -> None:
     pm = run["matlab"]
     assert pm.shape == (int(run["case"].sensor_mask.sum()), run["case"].Nt)
     assert np.abs(pm).max() > 1e3  # the wave reached the sensors
+    parity.record("test_kwave_tracer:110", kt.rel_err(run["cpp"], pm), TOL)
     assert kt.rel_err(run["cpp"], pm) <= TOL
+    parity.record("test_kwave_tracer:111", kt.rel_err_rows(run["cpp"], pm), ROW_TOL)
     assert kt.rel_err_rows(run["cpp"], pm) <= ROW_TOL  # weak "bubble" rows too
 
 
 def test_python_backend_matches_matlab(run) -> None:
     """Incl. ``pressure_nodisp``: alpha_mode dropped, so python matches 3DC (D-9)."""
+    parity.record("test_kwave_tracer:116", kt.rel_err(run["python"], run["matlab"]), TOL)
     assert kt.rel_err(run["python"], run["matlab"]) <= TOL
+    parity.record("test_kwave_tracer:117", kt.rel_err_rows(run["python"], run["matlab"]), ROW_TOL)
     assert kt.rel_err_rows(run["python"], run["matlab"]) <= ROW_TOL
 
 
@@ -129,7 +135,9 @@ def test_matlab_3dc_ignores_alpha_mode(run, kwave_engine) -> None:
     del c2.medium["alpha_mode"]
     # not bit-for-bit: the OpenMP binary varies ~1e-6 rel run to run; alpha_mode
     # would change the result by ~16 % (python backend)
-    assert kt.rel_err(kt.run_matlab(kwave_engine, c2, run["data"]), run["matlab"]) <= 1e-5
+    err = kt.rel_err(kt.run_matlab(kwave_engine, c2, run["data"]), run["matlab"])
+    parity.record("test_kwave_tracer:132", err, 1e-5)
+    assert err <= 1e-5
 
 
 def test_cpp_input_file_matches_matlab(run) -> None:
@@ -179,4 +187,5 @@ def test_legacy_api_matches_matlab(run) -> None:
         p = kt.run_kwp_legacy(run["case"], run["data"])
     except TypeError:  # velocity case: per-voxel ux crashes (B-12)
         pytest.xfail("B-12: legacy API crashes on per-voxel velocity sources")
+    parity.record("test_kwave_tracer:182", kt.rel_err(p, run["matlab"]), TOL)
     assert kt.rel_err(p, run["matlab"]) <= TOL

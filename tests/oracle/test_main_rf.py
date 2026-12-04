@@ -35,6 +35,7 @@ import pytest
 
 from pyproteus.io.frames import RFFile
 from pyproteus.numerics import MatlabRNG
+from tests import parity
 from tests.oracle.main_rf_case import (
     Case,
     bubble_errors,
@@ -68,6 +69,17 @@ CASES = {
     "tiny-full": replace(TINY, name="tiny_full", hybrid=False),
     "small-hybrid": replace(SMALL, name="small_hybrid", hybrid=True),
     "small-full": replace(SMALL, name="small_full", hybrid=False),
+    # 1.0 mode audit G2 (B-312): curved array and pulse inversion through main_RF
+    "curved-hybrid": replace(TINY, name="curved_hybrid", transducer="C1-6D", n_el=5),
+    "pi-hybrid": replace(TINY, name="pi_hybrid", scheme="Pulse inversion", n_mb=7),
+    "curved-pi-full": replace(
+        TINY,
+        name="curved_pi_full",
+        transducer="C1-6D",
+        n_el=5,
+        scheme="Pulse inversion",
+        hybrid=False,
+    ),
 }
 
 
@@ -135,10 +147,13 @@ def check(ref: list, py: list, t_ref: list, t_py: list, case: Case) -> tuple[flo
         ]
     # the transmit-only references agree at the k-Wave class
     t_err = max(np.abs(a - b).max() / np.abs(a).max() for a, b in zip(t_ref, t_py, strict=True))
+    parity.record("transmit-only RF vs MATLAB (k-Wave class)", t_err, 1e-5)
     assert t_err <= 1e-5
     tot = float(total_errors(ref, py).max())
     bub = float(bubble_errors(ref, py, t_py, t_ref).max())
+    parity.record("end-to-end RF, × max|RF| (D-24)", tot, RF_REL)
     assert tot <= RF_REL
+    parity.record("bubble echoes in the RF, × max (D-24)", bub, RF_REL)
     assert bub <= RF_REL
     return tot, bub
 
@@ -172,6 +187,19 @@ def test_main_rf_full(runs: Any, key: str, self_sense: str) -> None:
     print(f"{key} {self_sense}: total {tot:.2e}, bubble part {bub:.2e}")
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("key", ["curved-hybrid", "pi-hybrid", "curved-pi-full"])
+def test_main_rf_curved_and_pulse_inversion(runs: Any, key: str) -> None:
+    """G2 (B-312): the curved C1-6D (odd element count) and pulse inversion end to end."""
+    root, case, sfile, gt, ref, t_ref, t_py = runs(key)
+    py = run_python(root, case, sfile, gt, "default", step_control="shared", self_sense_jobs=4)
+    tot, bub = check(ref, py, t_ref, t_py, case)
+    if case.scheme == "Pulse inversion":  # the two pulses are inverted transmits
+        for f in py:
+            assert len(f.rf) == 2
+    print(f"{key}: total {tot:.2e}, bubble part {bub:.2e}")
+
+
 @pytest.mark.parametrize("key", ["tiny-hybrid", "small-full"])
 def test_jobs_equal_main_rf(keng: Any, oracle: Any, tmp_path: Path, key: str) -> None:
     """M5: ``jobs.run`` with 2 spawned workers == single-process ``main_RF`` on the D-10 binary.
@@ -197,4 +225,5 @@ def test_jobs_equal_main_rf(keng: Any, oracle: Any, tmp_path: Path, key: str) ->
     for a, b in zip(got, ref, strict=True):
         for x, y in zip(a.rf, b.rf, strict=True):
             x, y = x.astype(np.float64), y.astype(np.float64)
+            parity.record("jobs vs main_RF", np.abs(x - y).max(), 1e-5 * np.abs(y).max())
             assert np.abs(x - y).max() <= 1e-5 * np.abs(y).max()

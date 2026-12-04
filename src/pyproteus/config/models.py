@@ -39,6 +39,8 @@ from typing import Annotated, Any, ClassVar
 import numpy as np
 from pydantic import BaseModel, BeforeValidator, ConfigDict, PrivateAttr, model_validator
 
+from .compat import Compat
+
 __all__ = [
     "SETTINGS_GROUPS",
     "Acquisition",
@@ -533,6 +535,10 @@ class Settings(BaseModel):
     """The seven settings structs of one simulation (a settings ``.mat`` file).
 
     A group is ``None`` when the file does not contain that variable.
+    ``compat`` (not a MATLAB variable, D-41): ``"matlab"`` or ``"native"``
+    behaviour for the runs of these settings (:mod:`pyproteus.config.compat`);
+    ``None`` follows the mode in effect (default ``"matlab"``). It is kept by
+    the TOML/JSON files and not written to ``.mat`` files.
     """
 
     model_config = ConfigDict(validate_assignment=True, arbitrary_types_allowed=True)
@@ -546,6 +552,7 @@ class Settings(BaseModel):
     Acquisition: _Acquisition | None = None
     Medium: _Medium | None = None
     Transmit: _Transmit | None = None
+    compat: Compat | None = None
 
     def to_tree(self) -> dict[str, Any]:
         """``{variable name: struct tree}`` for the groups present."""
