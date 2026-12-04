@@ -17,6 +17,49 @@ Reproduce all three, on the cluster, in this priority; none is run in PR #63, th
 1. **Part I Fig. 10** (hybrid vs full pipeline, 1 / 3 / 30 %) and **Part I Fig. 7** (radial response of one bubble), first;
 2. then **Part II Fig. 4** (AM imaging of 10 polydisperse vs monodisperse bubbles, renal branch) and **Part I Fig. 11** (brain arteriole, L22-14v).
 
+## Status per figure (1.0 piece C, 2026-12-04)
+
+Scripts in `tools/v1/figures/`: `cases.py` (run definitions), `bundle.py` (settings of every run + shared
+ground truth + vessel files; no MATLAB), `fig07.py`, `fig10.py` (RF metric and figure), `images.py` (DAS images
+with the ground truth), notebook `examples/paper_figures.ipynb`. A bundle runs on any node with the
+`pyproteus run` line of each run in its `runs.json` (`--seed 7 --gridded-receive`, MATLAB's receive rounding).
+The paper PDF could not be read from here (the open-access copy sits behind a bot check), so the parameters
+below come from this file's figure list and PROTEUS's defaults; open questions are listed per figure.
+
+| Fig. | State | Runs | Grid (with PML) | `estimate` per run (GPU / host) | Expected GPU time per run |
+|---|---|---|---|---|---|
+| I-7 | **done** (local, 0.1 s): R from 2.14 to 3.37 / 0.94 µm, echo spectrum peak 2.1 MHz; MATLAB `main.m` chain on the same pulse: 0.08 (R) / 0.27 (Rdot) of the bubble class | – | – | – | – |
+| I-10 | bundle and plot script ready, runs pending (developer, GPU node) | 6 | 640 × 432 × 270 (74.6 M) | 7.8 GB / 15.6 GB hybrid, 7.8 GB / 8.1 GB full | see below |
+| I-11 brain | draft bundle ready, runs pending | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | see below |
+| II-4 | draft bundle ready, runs pending | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | see below |
+
+`estimate`'s memory was 1.3–1.7× low on the GPU node (`docs/dev/scaling-benchmark.md`): plan for up to
+13 GB of device memory (fits one 24 GB RTX per run).
+
+**Fig. 7** (`python tools/v1/figures/fig07.py [--matlab]`): `microbubble-simulator/main.m` ported
+(`pyproteus.microbubble.single_bubble_response`, `get_pulse`, `calc_scatter`, `spectrum`; oracle test
+`tests/oracle/test_single_bubble.py`). Paper caption: 2.14 µm, 1.7 MHz, 250 kPa; the 1 cycle, the Segers shell
+(σ₀ = 10 mN/m) and the Prosperetti damping are `main.m`'s (`main.m` itself uses 200 kPa). Open: confirm the
+cycles and shell against the paper's Fig. 7 text.
+
+**Fig. 10** (`bundle.py fig10`, then `fig10.py <bundle>`): MainGUI defaults (renal tree at 25 mm, P4-1 96
+elements, 2.5 MHz 2-cycle three-level 200 kPa, 10 SonoVue bubbles, 0 bubble interactions) with PPW 8, AMPI
+(3 pulses), 1 frame, inhomogeneity 0 / 2 / 5 %; one ground truth (`streamlines --seed 10`) and one medium seed
+(7) for all six. Metric: RMS(hybrid − full)/max|full| over elements, samples and pulses, both on the raw pulses
+and on the AMPI sum (pulse 1 + 2 + 3, as the beamformer combines them). Open: (1) the paper's grid is
+1024 × 432 × 270; ours has the same lateral and elevation size but 640 deep (the derived domain ends 2λ below
+the vessel box): did the paper extend the domain in depth (`Domain.Manual`)? (2) which signal the 1/3/30 %
+refer to (raw RF, AMPI-combined, bubble part only); (3) number of frames.
+
+**Fig. 11 brain, Part II Fig. 4** (`bundle.py fig11_brain | p2_fig4`, then `images.py <bundle>`): draft
+parameters. Brain: L22-14v, 500 bubbles, pulse inversion, PPW 6, 1 frame, 3 mm start depth. Part II Fig. 4:
+9L-D with 96 of its 192 elements stands in for the L12-3-class probe (not in PROTEUS's catalogue; all 192
+elements give 113 M points), amplitude modulation, PPW 6, 10 mm depth; the monodisperse run uses the
+polydisperse ground truth with every radius set to 2.14 µm (same positions). Open: transducer, scheme, frames
+and depths from the papers.
+
+Results go here when the developer reports them.
+
 ## Part I (numerical methods)
 
 | Fig. | Shows | Needs | Cost | Validates | Feasible |

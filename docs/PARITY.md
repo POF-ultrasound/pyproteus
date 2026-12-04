@@ -258,8 +258,15 @@ that reference (≤ 1e-3).
 | `compress_bubble` (over/underpressure, Marmottant, SegersTable) | `compress_bubble` | float | `test_microbubble_model.py` (needs the `boolean` shim, B-122) | ✅ |
 | `simple_RP` (random states, off-node and extrapolated times) | `simple_rp` + `PchipBatch` | float (1e-9 rel + 1e-12·max) | `test_microbubble_model.py` | ✅ |
 | `calcBubbleResponse` (single bubbles: buckled/elastic/ruptured, 0.5 µm, 6 µm; batches incl. equal radii; SegersTable, Segers) | `calc_bubble_response(..., step_control="shared")` vs MATLAB's batch; default `"independent"` vs MATLAB integrating each bubble alone | bubble class (worst 0.82 independent / 0.56 shared with the amended 3e-5 term; was 1.17 / 0.79 with 1e-5, B-123) | `test_microbubble_model.py` | ✅ |
+| `microbubble-simulator/main.m` chain: `getPulse` (+ `compute_bandwidth`, `getDriveSignal`, `getPressure`, `removeOffsets`; half-cycle and on-time ties at .5, 1–3 cycles, 1 kPa–250 kPa), `calc_scatter` (odd length, near field on/off, low-rate warning), `plot_results` spectrum | `microbubble.get_pulse`, `calc_scatter`, `spectrum`, `single_bubble_response` (paper Part I Fig. 7) | pulse and scatter on the same response: float (1e-9 rel of max); whole chain (2.14 µm, Segers, 1.7 MHz, 200/250 kPa): bubble class on R, Rdot (measured 0.08 / 0.27 of the bound at 250 kPa), scattered pressure 1e-3 × max | `test_single_bubble.py` | ✅ |
 | `compute_bubble_mass_source` batch membership (stable radius sort, ties) | `get_batch_indices` | exact | `test_mass_source.py` | ✅ |
 | `compute_bubble_mass_source` (defaults, batch sizes 1/2/3/15, ties, single bubble, Segers table, `Advanced` viscosity, float32 input) | `compute_bubble_mass_source` (default independent steps vs MATLAB with `BatchSize = 1`; `step_control="shared"` vs MATLAB at the same batch size) | bubble class (independent worst 0.70, shared 0.22) | `test_mass_source.py` | ✅ |
+
+Single-bubble simulator (1.0 piece C, Part I Fig. 7), design differences: `get_pulse` returns the
+`Pulse` dataclass (rows = bubbles, `dp` field) instead of a struct; `calc_scatter` takes the sensor distance
+`r0` instead of a `bubble` struct and returns `(t_s, ps)` with rows = bubbles; `spectrum` uses the frequency
+axis `k·fs/N` where `plot_results.m` plots against `linspace(0, fs, N)` (a plot-only stretch of `N/(N-1)`,
+6.6e-4 for the 1424-sample Fig. 7 echo) and can zero-pad (`n`). No plotting inside the port (`tools/v1/figures/fig07.py`).
 
 Batch-size sensitivity (default Marmottant, 7 bubbles, batch 1 vs 7, max per-bubble difference relative
 to its max): MATLAB 4.6e-5–2.4e-4; pyproteus shared steps 1.0e-4–1.0e-3; pyproteus independent steps

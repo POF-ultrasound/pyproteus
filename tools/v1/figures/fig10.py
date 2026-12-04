@@ -1,0 +1,148 @@
+"""Part I Fig. 10: hybrid vs full pipeline, RMS(difference)/max of the RF per inhomogeneity.
+
+    python tools/v1/figures/fig10.py <bundle_dir> [--out fig10] [--element N]
+
+Reads ``<bundle>/run_<mode>_inh<NN>/rf.h5`` (``bundle.py fig10``, then the six ``pyproteus run``
+lines of ``runs.json``) and writes ``<out>.json`` (numbers) and ``<out>.png`` (figure).
+
+Metric (per inhomogeneity, full pipeline as the reference)::
+
+    e = rms(RF_hybrid - RF_full) / max|RF_full|
+
+over all elements, time samples, frames and pulses, for the raw pulses (``per_pulse``: one value
+per pulse, and ``pulses``: all pulses together) and for the AMPI-combined RF (``combined``:
+pulse 1 + 2 + 3, how ``DAS_reconstruction`` sums them; the linear tissue echo cancels there, so
+it is the bubble/nonlinear part the paper's 1 / 3 / 30 % most likely refers to). The paper's
+values are in ``cases.FIG10_PAPER``. The figure shows, per inhomogeneity, the combined RF of one
+element (hybrid, full, difference) and the metric next to the paper's.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cases
+
+
+def load_run(path: Path) -> tuple[np.ndarray, float]:
+    """RF of a run folder as ``(n_frames, n_pulses, n_elements, n_t)`` float64, and ``dt``."""
+    from pyproteus.io.frames import RFFile
+
+    f = path / "rf.h5" if path.is_dir() else path
+    frames = list(RFFile(f))
+    rf = np.stack([np.stack([np.asarray(p, np.float64) for p in fr.rf]) for fr in frames])
+    return rf, float(frames[0].dt)
+
+
+def _rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(np.square(x))))
+
+
+def metrics(hybrid: np.ndarray, full: np.ndarray) -> dict[str, Any]:
+    """RMS(difference)/max(full), raw pulses and AMPI-combined (see module docstring)."""
+    if hybrid.shape != full.shape:
+        raise ValueError(f"RF shapes differ: hybrid {hybrid.shape}, full {full.shape}")
+    d = hybrid - full
+    ch, cf = hybrid.sum(axis=1), full.sum(axis=1)
+    return {
+        "per_pulse": [_rms(d[:, k]) / float(np.abs(full[:, k]).max()) for k in range(d.shape[1])],
+        "pulses": _rms(d) / float(np.abs(full).max()),
+        "combined": _rms(ch - cf) / float(np.abs(cf).max()),
+        "max_abs_diff_over_max": float(np.abs(d).max() / np.abs(full).max()),
+        "shape": list(full.shape),
+    }
+
+
+def _done(run: Path) -> bool:
+    return (run / "rf.h5").is_file()
+
+
+def compare(bundle: Path) -> dict[str, Any]:
+    """Metrics of every inhomogeneity whose two runs are finished (others listed as missing)."""
+    out: dict[str, Any] = {
+        "paper": {str(k): v for k, v in cases.FIG10_PAPER.items()},
+        "runs": {},
+        "missing": [],
+    }
+    for h in cases.FIG10_INHOMOGENEITY:
+        tag = cases.inh_tag(h)
+        pair = [bundle / f"run_{m}_{tag}" for m in ("hybrid", "full")]
+        if not all(_done(p) for p in pair):
+            out["missing"] += [p.name for p in pair if not _done(p)]
+            continue
+        rh, dt = load_run(bundle / f"run_hybrid_{tag}")
+        rf, dt_f = load_run(bundle / f"run_full_{tag}")
+        if not np.isclose(dt, dt_f, rtol=1e-12):
+            raise ValueError(f"{tag}: dt differs (hybrid {dt}, full {dt_f})")
+        out["runs"][str(h)] = {**metrics(rh, rf), "dt": dt}
+    return out
+
+
+def plot(bundle: Path, res: dict[str, Any], png: Path, element: int | None = None) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    hs = [h for h in cases.FIG10_INHOMOGENEITY if str(h) in res["runs"]]
+    if not hs:
+        raise FileNotFoundError(f"no finished hybrid/full pair in {bundle}")
+    fig, axes = plt.subplots(len(hs), 1, figsize=(8, 2.6 * len(hs)), sharex=True)
+    for ax, h in zip(np.atleast_1d(axes), hs, strict=True):
+        tag = cases.inh_tag(h)
+        rh, dt = load_run(bundle / f"run_hybrid_{tag}")
+        rf, _ = load_run(bundle / f"run_full_{tag}")
+        ch, cf = rh[0].sum(axis=0), rf[0].sum(axis=0)  # frame 1, AMPI-combined
+        el = int(np.abs(cf).max(axis=1).argmax()) if element is None else element
+        t = np.arange(cf.shape[1]) * dt * 1e6
+        scale = np.abs(cf).max()
+        ax.plot(t, cf[el] / scale, lw=0.8, label="full")
+        ax.plot(t, ch[el] / scale, lw=0.8, ls="--", label="hybrid")
+        ax.plot(t, (ch[el] - cf[el]) / scale, lw=0.8, color="0.4", label="difference")
+        m = res["runs"][str(h)]
+        ax.set_title(
+            f"inhomogeneity {100 * h:g} %: RMS(diff)/max = {100 * m['combined']:.2g} % "
+            f"(combined), {100 * m['pulses']:.2g} % (pulses); "
+            f"paper {100 * cases.FIG10_PAPER[h]:g} %",
+            fontsize=9,
+        )
+        ax.set_ylabel(f"RF el. {el + 1} (norm.)")
+    np.atleast_1d(axes)[0].legend(fontsize=8, loc="upper right")
+    np.atleast_1d(axes)[-1].set_xlabel("time (µs)")
+    fig.tight_layout()
+    fig.savefig(png, dpi=150)
+
+
+def main(argv: list[str] | None = None) -> dict[str, Any]:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("bundle", type=Path)
+    ap.add_argument("--out", type=Path, help="output stem (default <bundle>/fig10)")
+    ap.add_argument("--element", type=int, help="0-based element to plot (default: loudest)")
+    ap.add_argument("--no-plot", action="store_true")
+    a = ap.parse_args(argv)
+    stem = a.out or a.bundle / "fig10"
+    res = compare(a.bundle)
+    stem.with_suffix(".json").write_text(json.dumps(res, indent=2))
+    if res["missing"]:
+        print(f"not finished (skipped): {', '.join(res['missing'])}")
+    for h, m in res["runs"].items():
+        print(
+            f"inhomogeneity {float(h):.2f}: combined {m['combined']:.3e}, pulses {m['pulses']:.3e}"
+            f", per pulse {', '.join(f'{e:.3e}' for e in m['per_pulse'])}; "
+            f"paper {res['paper'][h]:g}"
+        )
+    if not a.no_plot:
+        plot(a.bundle, res, stem.with_suffix(".png"), a.element)
+        print(f"figure: {stem.with_suffix('.png')}")
+    return res
+
+
+if __name__ == "__main__":
+    main()
