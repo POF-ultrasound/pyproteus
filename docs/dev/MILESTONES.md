@@ -205,7 +205,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 ### Release checklist
 - [ ] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited
 - [ ] Parity report generated from test output; every module within its comparison class
-- [ ] Full-pipeline runs on real data vs MATLAB: renal tree, rat brain, pipe
+- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 (bubble-part diagnostic 1.4–1.9e-3) and B-321 (one brain position 4e-10 m) await a class decision; `*_full` sizes are for the cluster
 - [ ] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (D-41)
 - [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix
 - [ ] Example notebooks for every run mode and use case (not MATLAB example ports)
@@ -232,6 +232,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 - [ ] Trusted publishing to PyPI; tag `v1.1.0`
 - [ ] Short software paper; announce (IUS, k-Wave forum, mailing lists); good first issues
 - [ ] MATLAB PROTEUS README points to pyproteus; archive mode announced
+- [ ] Single-bubble simulator redesigned in Python (`pyproteus.microbubble.single`: pulse builders, scattered pressure, linear model, batched sweeps, notebook replacing `main.m`; mode audit G4, about 1–2 days)
 
 ## 1.1: GUI (planned with the native release)
 

@@ -76,6 +76,25 @@ They assume a 20–40x faster receive propagation on the GPU, with the CPU part 
 (it was ×5.9 overall on the cluster medium case).
 Compounding with K angles multiplies everything by K.
 
+### 3.1 Measured on the cluster GPU node (scaling benchmark, `docs/dev/scaling-benchmark.md`)
+
+`tools/bench/scaling.py` on a shared node (16 pinned CPUs, one 24 GB RTX GPU; best idle-flagged runs, run-to-run
+variation 1.3–3x):
+
+- CPU k-Wave on the real renal grid (2.6 M points) reaches 9.25x at 16 threads (efficiency 0.58; about 1.0 up
+  to 4 threads). Unpinned runs on a shared 64-CPU node were about 11x slower per step: pin the CPUs.
+- GPU k-Wave does not depend on CPU threads (renal_ci: 3 ms/step at 1, 4 and 16 threads).
+- Frame jobs on one GPU: 2 workers give 1.64x, 4 workers 2.43x (pipe_full, 405 bubbles, 10 frames); the RF
+  is identical for every worker count. Memory grows linearly with workers (4 workers: 15.7 GB RAM,
+  8.6 GB GPU). 4 workers × 4 threads were 5.9x faster than 1 worker × 16 threads: the bubble stage is
+  single-thread bound, as in section 2.
+- The bubble stage is about 95 % of a pipe_full run; turning bubble-bubble interactions off cut it by 19 %.
+- `pyproteus estimate` after the fixes: measured / estimate 1.2–1.75 for time, 1.3–1.7 for RAM and GPU
+  memory. Use it as a floor; it prints the expected time for 2 and 4 workers (efficiency 0.75).
+
+These confirm the model's structure (k-Wave fixed, bubble stage linear and CPU-bound, workers sharing a GPU
+help). The P4-1 numbers of section 3 still need calibrating on the node (section 10).
+
 ## 4. The k-Wave grid: what sets its size, and what shrinking it costs
 
 Grid points = (domain + PML) / dx³, steps = round-trip time / dt, dt = CFL · dx / c_max. With
@@ -179,7 +198,7 @@ on a cluster node), separate from the GPU's own memory.
 | Level | Independent? | Today | Target |
 |---|---|---|---|
 | Transmit (angle / pulse of the sequence) | yes | sequential in the shared stage | one k-Wave job per transmit, on separate GPUs |
-| Frames | yes once the transmit field is cached (both cases A and B) | process pool (`--workers`), one per GPU (`--devices`) | many CPU workers plus GPUs; frame ranges across nodes |
+| Frames | yes once the transmit field is cached (both cases A and B) | process pool (`--workers`); `--devices 0,0,0,0` puts 4 workers on one GPU | many CPU workers plus GPUs; frame ranges across nodes |
 | Bubbles within a frame | yes (bubble-bubble interaction off; with `NumberOfInteractions` > 0 the coupling is quadratic) | batched ODE (DOPRI5 batch), propagation in blocks | bubble blocks across CPU workers, GPU batches |
 | Elements / integration points | yes | vectorized | GPU batched FFTs |
 | Trajectories | bubbles yes, time no | batched | bubble batches across workers |
@@ -204,7 +223,7 @@ This needs a CLI frame-range option and a cache path option (neither exists yet)
 
 **GPU**
 - The CPU-side mass source and ODE dominate once the propagation is on the GPU (×4–6 overall per worker).
-- Only one worker uses each GPU: the GPU idles while that worker runs its CPU part.
+- With one worker per GPU the GPU idles while that worker runs its CPU part. Several workers can share a GPU (`--devices 0,0,0,0`); on the cluster node 4 workers × 4 threads were 5.9x faster than 1 worker × 16 threads (section 3.1).
 - Host RAM (the recording) and host-device transfers, not GPU memory, are the limits.
 
 **Parallel runs**

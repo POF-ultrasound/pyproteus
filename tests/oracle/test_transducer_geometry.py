@@ -21,6 +21,7 @@ from hypothesis import strategies as st
 from pyproteus import config
 from pyproteus import transducer as ptr
 from pyproteus.config.models import Transducer
+from tests import parity
 from tests.oracle.helpers import ORACLE_SETTINGS, from_matlab
 
 REL = 1e-9  # D-13 float class
@@ -40,6 +41,7 @@ def assert_float(actual: Any, expected: Any, atol: float, err_msg: str) -> None:
     fin = ~inf
     err = np.abs(a[fin] - e[fin])
     bound = REL * np.abs(e[fin]) + atol
+    parity.bounded(err, bound, "test_transducer_geometry:43")
     assert np.all(err <= bound), f"max excess {np.max(err - bound):.3g} {err_msg}"
 
 

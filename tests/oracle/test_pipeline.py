@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests import parity
 from tests.oracle.main_rf_case import (
     bubble_errors,
     run_matlab_main_rf,
@@ -111,6 +112,7 @@ def test_rf(run: dict) -> None:
         np.abs(a - b).max() / np.abs(a).max()
         for a, b in zip(run["t_ref"], run["t_py"], strict=True)
     )
+    parity.record("transmit-only RF vs MATLAB (k-Wave class)", t_err, 1e-5)
     assert t_err <= 1e-5
     tot = float(total_errors(ref, py).max())
     bub = float(bubble_errors(ref, py, run["t_py"], run["t_ref"]).max())
@@ -123,7 +125,9 @@ def test_rf(run: dict) -> None:
     )
     print(f"bubble part / total RF: {sig:.2e}")
     assert sig > 1e-5  # the bubble echoes are a real part of the signal
+    parity.record("end-to-end RF, × max|RF| (D-24)", tot, RF_REL)
     assert tot <= RF_REL
+    parity.record("bubble echoes in the RF, × max (D-24)", bub, RF_REL)
     assert bub <= RF_REL
 
 

@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from pyproteus.backends.kwave import KGrid
+from pyproteus.config.compat import is_native
 from pyproteus.numerics import ind2sub, sub2ind
 
 from ._struct import get as _get
@@ -323,7 +324,8 @@ def compute_self_sense_pressure(
 
     Quirk reproduced (QUIRKS.md Q-170, BUGS.md B-172): the delta function uses the *global*
     grid's ``full_size`` for its period (``Grid_local.full_size =
-    Grid.full_size``), not the local grid's.
+    Grid.full_size``), not the local grid's. Under ``compat="native"`` (D-41)
+    the period is the local grid's own full size (core + 2 × the 10-voxel PML).
     """
     mb_idx = np.asarray(mb_idx, dtype=np.int64).reshape(-1)
     n_mb = mb_idx.size
@@ -340,6 +342,13 @@ def compute_self_sense_pressure(
     spacing = np.array([float(_get(grid, k)) for k in ("dx", "dy", "dz")])
     dt = float(_get(grid, "dt"))
     full_size = np.asarray(_get(grid, "full_size"), dtype=np.float64).reshape(-1)
+    pml2 = 2 * SELF_SENSE_PML["X_SIZE"]
+    local_period = is_native("local_self_sense_period")  # resolved before any thread starts
+
+    def period(local_shape: tuple[int, ...]) -> np.ndarray:
+        """Delta-function period of a local grid: Q-170 (global) or its own size (native)."""
+        return np.asarray(local_shape, dtype=np.float64) + pml2 if local_period else full_size
+
     sensor_on_grid = bool(_get(grid, "sensor_on_grid", False))
     gxyz = tuple(np.asarray(_get(grid, k), dtype=np.float64).reshape(-1) for k in "xyz")
     rp_local = _local_run_param(run_param)
@@ -391,7 +400,7 @@ def compute_self_sense_pressure(
                 medium_local[k] = a if a.size == 1 else a[np.ix_(I, J, K)]
         mask, weights = _point_sensor(
             points[n], int(sub2ind(local_shape, bx, by, bz)), local_shape,
-            (gxyz[0][I], gxyz[1][J], gxyz[2][K]), spacing, full_size, sensor_on_grid,
+            (gxyz[0][I], gxyz[1][J], gxyz[2][K]), spacing, period(local_shape), sensor_on_grid,
         )  # fmt: skip
         mask_idx = np.flatnonzero(mask.ravel(order="F"))
         p = run_local(medium_local, local_shape, mask, weights[:, None], mask_idx, sources)
@@ -454,8 +463,9 @@ def compute_self_sense_pressure(
             return h
         g = green(green_key(n))
         hw = 2 * _DELTA_HALF_WIDTH
+        fs_n = period((n_core,) * 3)
         a = [
-            _autocorr(_weights_1d(points[n, d], subs[n, d], gxyz[d], spacing[d], full_size[d],
+            _autocorr(_weights_1d(points[n, d], subs[n, d], gxyz[d], spacing[d], fs_n[d],
                                   sensor_on_grid), hw)
             for d in range(3)
         ]  # fmt: skip

@@ -306,7 +306,7 @@ def get_probability_density(
     inlet_normal: ArrayLike,
     conv_kernel_size: int = 21,
     sigma: float = 3.0,
-    nonzero_velocity: Literal["x_component", "any"] = "x_component",
+    nonzero_velocity: Literal["x_component", "any"] | None = None,
 ) -> VesselStruct:
     """Smooth inlet probability density from inlet points (``get_probability_density.m``).
 
@@ -317,8 +317,12 @@ def get_probability_density(
     ``nonzero_velocity="x_component"`` reproduces PROTEUS, whose ``logical(velocities(ind))``
     indexes the N×3 velocity array linearly and so tests the **x component** only (Q-230):
     inlets whose flow is not along x lose their cells with ``v_x == 0``. ``"any"`` tests
-    the speed.
+    the speed. Default from the compat mode (D-41): ``"x_component"`` under ``"matlab"``,
+    ``"any"`` under ``"native"``.
     """
+    from pyproteus.config.compat import resolve
+
+    nonzero_velocity = resolve("nonzero_velocity", nonzero_velocity)
     normal = np.asarray(inlet_normal, dtype=float).ravel()
     normal_axis = int(np.flatnonzero(normal)[0])
     grid_points, density = points_to_distribution(points, grid, normal_axis)

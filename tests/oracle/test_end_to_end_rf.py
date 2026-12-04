@@ -43,6 +43,7 @@ from pyproteus.acoustic import (
     sinc_interpolation,
 )
 from pyproteus.acoustic.mass_source import compute_bubble_mass_source
+from tests import parity
 from tests.oracle.helpers import get, put
 from tests.oracle.test_acoustic_grid import build_settings, load_settings, update_settings
 
@@ -237,6 +238,7 @@ def test_end_to_end_rf(keng: Any, oracle: Any, tmp_path: Path, case: str) -> Non
     _, rf_p = run_python(S, sensed, nt3, "shared", mass_source=ms_m)
     e_prop = rel(rf_p, rf_m)
     print(f"\n{case}: propagation + RF from MATLAB's mass source: {e_prop:.2e} × max")
+    parity.record("propagation stage (D-24: 1e-9)", e_prop, STAGE_REL)
     assert e_prop <= STAGE_REL
     print(
         f"\n{case}: RF {rf_m.shape}; shared: mass source {e_ms:.2e}, RF {e_rf:.2e}; "
@@ -244,4 +246,5 @@ def test_end_to_end_rf(keng: Any, oracle: Any, tmp_path: Path, case: str) -> Non
     )
     assert np.max(np.abs(rf_m)) > 0
     # D-24: mass source and RF, shared (MATLAB comparison) and independent (default)
+    parity.record("mass source and RF, × max (D-24)", max(e_ms, e_ms_i, e_rf, e_rf_i), RF_REL)
     assert max(e_ms, e_ms_i, e_rf, e_rf_i) <= RF_REL

@@ -23,6 +23,7 @@ import pytest
 import scipy.sparse as sp
 
 from pyproteus.acoustic import compute_RF, compute_RF_data, rf_signal_length
+from tests import parity
 from tests.oracle.helpers import get, put
 
 REL = 1e-9
@@ -203,4 +204,5 @@ def test_compute_RF_python_transducer_chain(matlab_engine) -> None:
     p = sensor_data(11, 300, seed=4)
     rf_m = compute_RF(T_m, {"p": p}, W, {"dt": DT}, {"DATA_CAST_RF": "double"})
     rf_p = compute_RF(T, {"p": p}, W, {"dt": DT}, {"DATA_CAST_RF": "double"})
+    parity.record("test_rf:206", rel_err(rf_p, rf_m), REL)
     assert rel_err(rf_p, rf_m) <= REL

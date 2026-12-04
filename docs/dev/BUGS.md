@@ -533,3 +533,51 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-303 — `binary_path` never found k-wave-python's Windows binaries (fixed)
 - Where: `backends/kwave.py::binary_path`; k-wave-python 0.6.2 installs `kspaceFirstOrder-omp.exe` / `kspaceFirstOrder-cuda.exe` on Windows, the code looked for `kspaceFirstOrder-OMP` / `-CUDA` (found in the PR review, not yet run on Windows).
 - Fix: a folder or a path without `.exe` also tries `<name>.exe` and the lower-case Windows name. Test `test_binary_path_windows_names`. Other Windows issues (DLLs, `--version`) show up in the developer's Windows run.
+
+## B-310 — `compat` switch: scoping, workers and resume identity (design notes, D-41)
+- Where: `pyproteus.config.compat`, `acoustic.main`, `jobs.runner`, `io.frames`.
+- The mode is a `ContextVar` (per thread/context) over a process default. Code that starts threads (`acoustic.full` self-sense jobs) resolves its options before starting them; spawned job workers get the mode from the pickled `RFRun.compat` (`simulate_frame` runs in it). `Settings.compat` survives `model_copy`, `setup_run` and the run folder's `settings.toml`.
+- Resume and caches: in the default mode the jobs run identity, the RF file's comparable settings and the medium fingerprint are unchanged, so run folders and `rf.h5` files written before the switch resume. A native run adds `compat`/`rng` to the identity, `compat` to the comparable settings and `pml_rounding` to the medium fingerprint (a native and a matlab run never share frames or a medium cache). The DAS matrix cache key includes the Q-102 flag (the Q-100 change is in `t`, already in the key).
+- Test: `tests/unit/test_compat.py`, `tests/unit/test_cli.py::test_run_passes_options_to_jobs`, `test_estimate_compat_native_grid`, `test_settings_new_writes_compat`.
+
+## B-311 — `main_pressure_field` had no end-to-end oracle test (fixed: test added)
+- Where: 1.0 mode audit (`docs/dev/v1-mode-audit.md`, G1). Only the k-Wave sensor setup of the mode was compared (`test_kwave_backend.py[pressure_field]`).
+- Fix: `tests/oracle/test_main_pressure_field.py` runs MATLAB `main_pressure_field.m` unchanged and the port on the same settings (tiny 4-element and small 8-element linear cases): the four maps agree to 2.9e-7 and 8.6e-7 × max (k-Wave class 1e-5).
+
+## B-312 — mode audit: `main_RF` end to end only on linear arrays with Standard/AM (fixed)
+- Where: `tests/oracle/test_main_rf.py`, `test_pipeline.py` (G2). Curved arrays and Pulse inversion are compared piece by piece (`test_source.py`, `test_sensor.py`, `test_kwave_backend.py`, `test_end_to_end_rf.py` with C1-6D), not through the frame loop. GPU (G3), the standalone microbubble demo (G4) and `write_video`/GUI plots (G5) are listed in the audit.
+- Fixed (2026-12-03): `test_main_rf.py::test_main_rf_curved_and_pulse_inversion`:
+  - Cases: C1-6D with 5 elements, hybrid; P4-1 pulse inversion, hybrid; C1-6D + pulse inversion, full path.
+  - Result: total RF ≤ 3.7e-7 × max, bubble part ≤ 2.6e-4 (class 1e-3).
+  - `main_rf_case.Case` gained `transducer`.
+  - G3: waits for the developer's GPU benchmarks on the cluster.
+  - G4: Python redesign proposed in the audit.
+
+## B-313 — CPU gridded receive and nearest-voxel grid velocity under `compat="native"` (decided, fixed)
+- Where: `simulators.hybrid_simulator(gridded_receive=)` (D-31) and `flow.GridFlowField(interpolation=)` (D-37). Both MATLAB copies are less precise than the native alternative.
+- Developer decision (2026-12-02): (1) native uses exact receive distances on the CPU (option `exact_cpu_receive`; `gridded_receive=True` / `--gridded-receive` keeps the faster rounded path). (2) Native grid velocity is trilinear + `rk4_cfl` if it costs at most ≈ 2× or the streamline step stays under ≈ 10 % of a run.
+- Benchmark (`benchmarks/streamline_native.py`, renal tree, M-series Mac, CPU shared with an oracle run): geometry load 12 s (both). 100 bubbles × 100 frames: nearest + `cell_crossing` 1.75 s, trilinear + `rk4_cfl` 13.3 s (7.6×). 1000 bubbles × 200 frames at 500 Hz: 6.97 s vs 102.9 s (14.8×). `pyproteus estimate` of `main_RF` on the default renal-tree settings with 1000 bubbles × 200 frames: ≥ 12 h 43 min on one worker (k-Wave 44 min + bubble stage ≥ 12 h, a lower bound). Streamlines incl. load = 115 s = 0.25 % of the run (100 × 100: ≈ 0.4 % of ≈ 80 min).
+- Outcome: the 2× criterion fails, the 10 % criterion holds by a wide margin, so native's default is trilinear + `rk4_cfl` (option `grid_velocity`; `interpolation="nearest"` keeps `cell_crossing`). `resample_to_grid` (general flow) stays nearest explicitly. `pyproteus streamlines --compat` added. Tests: `test_compat.py::test_native_cpu_receive_is_exact`, `test_streamlines.py::test_native_grid_velocity_is_trilinear`.
+
+## B-314 — parity recording: what the report measures (informative)
+- Where: `tests/parity.py`, `tests/conftest.py` (`--parity-json`), `tools/parity_report.py`.
+- Recorded automatically in oracle tests: `np.testing.assert_allclose` (worst element's `|a-d| / (atol + rtol|d|)`), `np.testing.assert_array_equal` (unequal elements), `helpers.assert_rel` (`max|a-e| / max|e|` vs `rel`); explicitly: the tests' own criteria (`parity.record`, `parity.bounded`) in the k-Wave, homogeneous, RF, mass-source, bubble, ODE, DAS-single, transmit, geometry and end-to-end tests. Tests that check structure only (shapes, errors raised, warnings) have no recorded comparison and show "no recorded comparison" in the report. Recording runs before the assertion and never raises.
+
+## B-315 — full oracle run for the parity report (informative)
+- Where: `docs/parity-report.md` (`tools/parity_report.py --run`, then `--merge` of a partial re-run).
+- Full run (MATLAB R2025a, oracle 8d37938, `compat="matlab"`): 1074 passed, 28 skipped, 3 xfailed (B-12), 1 failed in 70 min. The failure was `test_main_rf_full[strict-small-full]`: the k-Wave binary got SIGTERM (-15) from outside the test while another session ran the real-data tests on the same machine. The re-run, with `PYPROTEUS_GEOMETRIES_PATH` set so that the geometry tests run too, passed (75 passed, 1 skipped by design).
+- Merged report: 1096 passed, 0 failed, 10 skipped, 33 725 recorded comparisons; every module ≤ its tolerance (worst ratio 0.91, `test_full_pieces`, k-Wave class).
+
+## B-320 — real-data RF: the bubble-part error relative to the bubble part is 1.2–1.9e-3 on renal and brain (closed by D-42: gated on the total RF max)
+- Where: `tests/oracle/test_real_data.py::test_rf_bubble_part`, `tools/v1/run_case.py` (3 frames, pulse inversion, hybrid, PPW 4, 32 elements).
+- Resolution (developer, 2026-12-02, D-42): the bubble-part error (each code's transmit-only RF removed) is gated relative to the total RF maximum, ≤ 1e-3: measured 4.4e-7 (renal), 3.5e-7 (brain), 2.4e-7 (pipe). The error relative to the bubble part is a logged diagnostic (1.9e-3, 1.2e-3, 1.3e-4 in the last run; run to run 1.2–2.1e-3 for renal). B-320 is closed with this.
+- The transmit-stage difference itself (below) stays an observation, not a gate.
+- Measured: total RF error 5.6e-7 (renal), 7.0e-7 (brain), 4.4e-7 (pipe) × max, class 1e-3 met by 3 orders. Bubble part: renal 8.9e-4 … 2.1e-3 (1.86e-3 in the first run, 2.09e-3 in the last: run-to-run), brain 7.5e-4 … 1.42e-3 (diagnostic: bubbles 3.1e-4 and 3.7e-4 of the RF), pipe 1.6e-4 … 2.5e-4 (bubbles 2.0e-3 of the RF: gated, passes). M4 small case 8.8e-4.
+- Source, part 1 (found): the error is a bubble-independent floor of the k-Wave stage divided by the bubble fraction: total error / bubble fraction = 1.4e-3 (renal), 1.9e-3 (brain), 2.7e-4 (pipe) against the measured 1.9e-3, 1.4e-3, 2.5e-4. It does not grow with bubble count (the pipe has 60 bubbles and passes). The transmit-only RF (no bubbles) already differs between MATLAB and pyproteus by 4.4e-7 (renal), 7.0e-7 (brain), 5.5e-7 (pipe) × max.
+- Source, part 2 (pyproteus side, `tools/v1/noise_floor.py`, renal_ci): four identical pyproteus transmit-only runs differ pairwise by at most 1.2e-7 (pulse 0) and 2.2e-7 (pulse 1) × max (k-Wave binary repeatability, B-302); two identical full pyproteus `main_RF` runs differ by 4.6e-4 in the bubble-part measure (a quarter of the 1.9e-3). So the binary's own noise explains 1–2e-7 of the 4–7e-7 cross-code transmit difference; the rest (≈ 2–5e-7 × max) is a systematic difference of the bubble-free stage between the codes, not found yet. Candidates, not tested: source/medium arrays rounded to float32 at different points (pyproteus: float64 then cast when the input file is written, `backends/kwave.py`), transducer source mapping/apodisation weights, receive impulse-response filtering. Possible follow-up (not needed for the gate; reads MATLAB k-Wave's written input HDF5 as data, no internals): diff the two codes' k-Wave input files for the transmit-only run.
+- End-to-end DAS image difference (3e-4 renal/pipe, 6.1e-3 brain; no D-13 class, test bound 1e-2) follows from the RF difference through the beamformer.
+
+## B-321 — brain ground truth: one position differs by 4e-10 m after a long ode23 path (resolved by class: 1e-9 m)
+- Where: `brain_ci` (mouse brain): 1 of 40 bubbles, one entry (last pulse of the last frame, stream number 2 after outlet re-entry): 4.1e-10 m = 3.2e-3 of the brain mesh cell (1.28e-7 m). All other positions, stream numbers, radii and velocities equal to 1e-12. Renal tree 6.6e-13 cells and pipe 2.2e-13 cells.
+- Decision (user, 2026-12-02, D-42 amended): the ground-truth position tolerance is 1e-9 m absolute (replaces 1e-9 cells); brain passes.
+- Cause: ode23 step selection (`RelTol` 1e-3 error control) amplifies rounding differences over a long streamline; same stream, same RNG. Not probed (D-12). 4e-10 m is λ/2e5 at 18 MHz: no acoustic effect.

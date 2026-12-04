@@ -610,3 +610,57 @@ No MATLAB counterpart (PROTEUS is driven from MATLAB scripts and the GUI); nothi
 | run | `main_RF(settings, folder, save)` scripts | `pyproteus run SETTINGS --ground-truth FILE --out RUN_DIR`, resumable run folder | D-40 |
 | time/memory planning | `time-estimation/` fitted model | `estimate`: memory from the settings (k-Wave line measured against the binary), time from a calibration run on the user's machine | D-40, B-281, B-282 |
 
+
+## compat inventory (D-41: `compat = "matlab" | "native"`, every item **drop in 1.1**)
+
+`compat` lives in `pyproteus.config.compat` (`Settings.compat`, TOML/JSON top-level `compat`, `--compat`
+on `pyproteus run`/`estimate`, `compat=` on `main_RF`, `main_pressure_field`, `jobs.run`,
+`das_reconstruction(_general)`). Precedence: explicit option > `compat=` / `Settings.compat` > the
+`compat_mode()` block in effect > the process default (`set_compat`, "matlab"). Default "matlab" is
+bit-identical to pyproteus before the switch; the oracle tests pin it (`tests/oracle/conftest.py`).
+Options whose default was already native (`step_control`, `self_sense`, DAS `proteus_compat`) keep
+their MATLAB modes as explicit choices only; the streamline integrator follows the grid velocity
+(`cell_crossing` on nearest, `rk4_cfl` on trilinear). Cost = what the MATLAB copy
+costs against the native path. Effort for 1.1 work: S (≤ a day), M (a few days), L (a week or more).
+
+Which switch reaches which item: the run-time items (PML rounding, RNG, DAS, Q-100/102/150/170, medium
+cache) follow `Settings.compat`, `--compat` and `compat=`. The settings-construction checks (Q-30, Q-31,
+Q-32 in `default_settings`/`load_transducer_model`, Q-82, Q-84) and the flow preprocessing (Q-230,
+`generate_streamlines`/`get_probability_density`) run before or outside a run: they follow the ambient
+mode only (`with compat_mode("native"):` or `set_compat("native")`). A resolved native mode is written
+into the run's settings (`settings.toml`, the RF file), so DAS of the folder uses it; settings that pin
+`compat = "matlab"` (as `pyproteus settings new` writes) outrank the ambient mode.
+
+| Item | MATLAB-copy behaviour (where) | Cost | Native alternative | Status in 1.0 |
+|---|---|---|---|---|
+| Q-90 | PML `ceil`, drops a grid point (`define_grid`) | precision | `pml_rounding="floor"` | follows `compat` |
+| D-20 | nearest-sample DAS (`compute_das_matrix*`) | precision | `interpolation="linear"` | follows `compat` |
+| Q-100 | time to peak `I/Fs` (`time_to_peak`) | precision (4 ns) | `(I-1)/Fs` | follows `compat`; rest of D-30 (one `V_ref` rate, k-Wave correction per grid): 1.1, M |
+| Q-102 | `atan(\|Δy\|/X)` keeps pixels at `X ≤ 0` (`compute_das_matrix`) | precision | `atan2(\|Δy\|, X)` | follows `compat` |
+| medium stream | `MatlabRNG(seed)` (MT19937, MATLAB's `rand` stream) for the medium draws | none (speed negligible) | `NumpyRNG(seed)` (PCG64 `default_rng`), also untruncated normals for an infinite cutoff | follows `compat` (`make_rng`); flow draws were already NumPy by default |
+| Q-230 | inlet filter on `v_x` only (`get_probability_density`) | none (wrong cells) | `nonzero_velocity="any"` | follows `compat` |
+| Q-30 | tissue name by substring (`assign_medium_properties`) | none | exact match | follows `compat` |
+| Q-31 | unknown transducer type / liquid unchanged | none | raise | follows `compat` |
+| Q-32 | integer impulse responses saturate (`load_transducer_model`) | precision | scale in double | follows `compat` |
+| Q-82 | zero pulses give NaN/Inf (`get_voltage_signal`, `get_pressure_signal`) | none | raise | follows `compat` |
+| Q-84 | `PDI = 0` gives NaN (`gaussian_distribution`) | none | raise | follows `compat`; shared configurable radius grid: 1.1, S |
+| Q-120 | 0 at the table's right end (`calc_surface_tension`) | precision (measure zero) | `>=` | follows `compat` |
+| Q-150 | no staggered-grid shift without `SourceType` (`define_source_transducer`) | precision (half cell) | `'dipole'` by default | follows `compat` |
+| Q-170 | self-sense delta with the global period (`compute_self_sense_pressure`) | precision (≈ 0.2 %) | local grid's period | follows `compat` |
+| Q-50, Q-121 | stacked batch ODE (`step_control="shared"`) | precision (batch dependence) | `"independent"` | already default; remove the option in 1.1, S |
+| self-sense | one k-Wave run per bubble per interaction (`self_sense="strict"`) | speed (N_int × runs) | impulse responses (D-27) | already default; remove in 1.1, S |
+| D-21 | PROTEUS DAS axes, unused `Tx.apod` (`proteus_compat=True`) | precision | domain axes, apodization mask | already default; remove in 1.1, S |
+| streamlines | serial `ode23` on the PROTEUS grid (`integrator="ode23"`) | speed | `cell_crossing` (D-39) | already default; keep `ode23` as a test reference or remove, 1.1, S |
+| hybrid receive | gridded receive distances on the CPU (D-31) | precision (sub-sample rounding) | exact distances (`gridded_receive=False`) | **native**: exact on the CPU (option `exact_cpu_receive`, developer decision B-313); `gridded_receive=True` keeps the faster rounded path |
+| grid velocity | nearest-voxel velocity on the PROTEUS grid | precision | `GridFlowField(interpolation="trilinear")` (D-37) + `rk4_cfl` | **native** (option `grid_velocity`, B-313): 14.8× slower to integrate (1000 bubbles × 200 frames: 103 s vs 7 s) but 0.2 % of the `main_RF` run (≥ 12.7 h); `interpolation="nearest"` keeps `cell_crossing` |
+| resampling | dense `sinc_interpolation`/`resample_signal` matrices (blocks of 2^22) | speed, memory | FFT or polyphase resampler | 1.1, M (result change to check against the k-Wave class) |
+| Q-132 | spectral derivative of the periodic mass source | precision | pad/taper or finite differences | 1.1, M (accuracy study) |
+| Q-81 | voltage and impulse response assumed at one rate | precision | resample the impulse response | 1.1, S–M |
+| Q-80 | `Configuration` exact `'Curved'` else linear | none | validated enum, RCA geometry | 1.1, M |
+| Q-210 | radius draw anchored on a zero-probability first radius | precision | bin sampling | 1.1, S–M |
+| Q-1 | `alpha_mode` dropped on every backend | precision | honour `no_dispersion` everywhere | 1.1, M (k-Wave binary / upstream) |
+| B-120 | Segers polynomial in the monomial basis (`'Segers'` shell) | precision (ill-conditioned) | Chebyshev/scaled basis, or drop the polynomial path (the table is the pipeline's) | 1.1, S |
+| `vtu.mat` | `load_vessel_data` reads the 2.8 GB MATLAB conversion | memory | `flow.read_flow_source` (meshio, lazy) | keep as importer in 1.1 (D-38) |
+| `.mat` I/O | `Frame_N.mat` RF and ground truth, settings `.mat` | none (formats) | HDF5 run folder, TOML/JSON (D-25, D-38, D-40) | keep readers as importers in 1.1, drop `.mat` exports (D-38) |
+| MATLAB semantics | `numerics` helpers (`matlab_round`, column-major `find`/`sub2ind`, stable sorts, own `interp1`/`pchip`, `colon`, `ifft_symmetric`), MATLAB field names in settings models | none (small speed) | NumPy idioms where internal; Pythonic settings API | 1.1, L (mechanical but wide) |
+| single precision | `DATA_CAST = 'single'` default (PROTEUS settings) | precision (~1e-7) for speed/memory | `'double'` | user setting, not `compat`; unchanged |

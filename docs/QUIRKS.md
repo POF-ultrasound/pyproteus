@@ -15,7 +15,12 @@ Format:
 - Ported in: pyproteus module/function
 - Test: tests/... that pins the behaviour
 - Planned fix: what changes after parity, and its expected effect
+- 1.1 (D-41): drop in 1.1 · cost (speed / memory / precision / none) · native alternative and status
 ```
+
+Every quirk is tagged "drop in 1.1" (D-41): `compat="native"` selects the native path where it is
+implemented (`pyproteus.config.compat.OPTIONS`); the full inventory with the MATLAB-copy choices
+of `docs/PARITY.md` is in its section "compat inventory".
 
 ## Q-1 — `alpha_mode='no_dispersion'` is ignored on the k-Wave C++/CUDA path (B-14)
 - MATLAB: `acoustic-module/define_medium.m:80-81` sets `medium.alpha_mode = 'no_dispersion'` when `|alpha_power - 1| < 0.1`; `run_simulation.m` passes the medium to `kspaceFirstOrder3DC`/`3DG` (`sim_setup.m:12,18`).
@@ -23,6 +28,7 @@ Format:
 - Ported in: `pyproteus.backends.kwave.medium_for_kwp` drops `alpha_mode` on every k-wave-python backend (D-9): `cpp` would raise, `python` would apply it (16 % different on the tracer case).
 - Test: `tests/oracle/test_kwave_tracer.py::test_matlab_3dc_ignores_alpha_mode`; `tests/oracle/test_kwave_backend.py::test_sensor_data_matches_matlab[python-pressure_nodisp]` (python backend with `alpha_mode` set matches MATLAB 3DC ≤ 1e-5); `tests/unit/test_kwave.py::test_alpha_mode_dropped_on_every_backend`.
 - Planned fix: after parity, honour `no_dispersion` on every backend (or drop the setting from `define_medium`), so all solvers agree; changes absorption-dispersion near y = 1.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (absorption runs with dispersion where PROTEUS asks for none; ≤ 16 % on the tracer case near y = 1) · native: honour `no_dispersion` on every backend or drop it from `define_medium` · 1.1 work, effort M (needs k-Wave binary support or own dispersion handling; k-wave-python upstream).
 
 ## Q-30 — tissue names are matched by substring, first match wins
 - MATLAB: `GUIfunctions/assign_medium_properties.m:25-31` (`~isempty(strfind(tissue_names{i}, Medium.Tissue))`).
@@ -30,12 +36,14 @@ Format:
 - Ported in: `pyproteus.medium.assign_medium_properties`.
 - Test: `tests/oracle/test_config.py::test_assign_medium_properties` (substring cases), `test_assign_medium_properties_not_found`.
 - Planned fix: exact name match (or a dropdown-only API) after parity.
+- 1.1 (D-41): **drop in 1.1** · cost: none (wrong tissue silently selected) · native: exact name match — **implemented** (`compat="native"`, option `exact_tissue_names`).
 
 ## Q-31 — unknown catalogue keys are handled inconsistently
 - MATLAB: `get_transducer_properties.m` (no `otherwise`: unknown `Type` returns the struct unchanged), `assign_liquid_properties.m` (unknown liquid: unchanged), `get_gas_properties.m` and `assign_medium_properties.m` (unknown name: error).
 - Ported in: `pyproteus.transducer`, `pyproteus.medium`, `pyproteus.microbubble` (same behaviour; errors are `ValueError`).
 - Test: `tests/oracle/test_config.py::test_get_transducer_properties[Unknown type]`, `test_assign_liquid_properties[Plasma]`, `test_get_gas_properties_unknown`.
 - Planned fix: raise on every unknown key after parity.
+- 1.1 (D-41): **drop in 1.1** · cost: none (silent unknown keys) · native: unknown transducer type / liquid raises — **implemented** (`strict_catalogue_keys`).
 
 ## Q-32 — Verasonics impulse responses stored as integers saturate
 - MATLAB: `GUIfunctions/load_transducer_model.m:91-92` (`S.Trans.IR1wy*Fs`, then `double(...)` at line 99).
@@ -43,6 +51,7 @@ Format:
 - Ported in: `pyproteus.transducer.properties._times_double`.
 - Test: `tests/oracle/test_config.py::test_load_transducer_model[verasonics_int16]`, `[verasonics_uint8]`; `tests/unit/test_config_models.py::test_verasonics_integer_ir_saturates`.
 - Planned fix: convert to double before scaling.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (saturated impulse response) · native: convert to double before scaling — **implemented** (`double_ir_scaling`).
 
 ## Q-50 — Bubbles integrated in one batch share ode45's adaptive steps
 - MATLAB: `microbubble-simulator/calcBubbleResponse.m:28-52` stacks `[x; xdot]` of all bubbles of a batch into one state vector for one `ode45` call; `acoustic-module/compute_bubble_mass_source.m` (`get_batch_indices`) groups bubbles into batches after sorting by radius.
@@ -50,6 +59,7 @@ Format:
 - Ported in: `pyproteus.numerics.ode45` (one state vector, shared steps); `pyproteus.microbubble.calc_bubble_response` and `pyproteus.acoustic.mass_source` (stable radius sort, batches of `batch_size`, default 15). See also Q-121.
 - Test: `tests/oracle/test_ode45.py::test_batch_dependence_similar`, `tests/unit/test_ode45.py::test_stacked_batch_shares_steps`.
 - Fixed by default (D-22, 2026-11-25): per-bubble step control (`pyproteus.microbubble.solver.dopri5_batch`, vectorised over the batch); a bubble's result equals its single-bubble solve bit for bit (`tests/unit/test_microbubble_model.py::test_independent_batch_equals_single_bitwise`). The shared-step mode stays available as `step_control="shared"`.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (batch-dependent bubble results) · native: independent steps, already the default (D-22) · 1.1: remove `step_control="shared"`, effort S.
 
 ## Q-120 — SegersTable surface tension is 0 exactly at the table's right end
 - MATLAB: `microbubble-simulator/functions/calc_surface_tension.m` (`'SegersTable'` branch): `sig = A_m*0`, then `sig(A_m>A_m2) = sig_l` and the interpolant only for `A_m1 < A_m < A_m2`.
@@ -57,6 +67,7 @@ Format:
 - Ported in: `pyproteus.microbubble.calc_surface_tension`.
 - Test: `tests/oracle/test_microbubble_model.py::test_surface_tension_table_ends`.
 - Planned fix: `>=`/`<=` at the ends (1.x).
+- 1.1 (D-41): **drop in 1.1** · cost: precision (measure zero) · native: `>=` at the right end — **implemented** (`segers_table_closed_ends`).
 
 ## Q-121 — Bubbles of one batch share the nondimensional time scale
 - MATLAB: `microbubble-simulator/calcBubbleResponse.m`: `T = median(sqrt(rho R0.^2/P0))` over the batch; the ODE tolerances act on `xdot = Rdot·T/R0`.
@@ -64,11 +75,13 @@ Format:
 - Ported in: `pyproteus.microbubble.calc_bubble_response`, `pyproteus.acoustic.mass_source` (`get_batch_indices`).
 - Test: `tests/oracle/test_mass_source.py::test_batch_size_sensitivity`, `tests/oracle/test_microbubble_model.py::test_matlab_batch_dependence`.
 - Fixed by default (D-22): `step_control="independent"` gives every bubble its own steps and time scale; `step_control="shared"` reproduces this quirk for MATLAB comparisons.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (batch-dependent tolerance) · native: per-bubble time scale, already the default (D-22) · 1.1: remove with `step_control="shared"`, effort S.
 
 ## Q-122 — Wall-clock timer stops bubble integration after 60 s × N (not ported: replaced, D-22)
 - MATLAB: `microbubble-simulator/calcBubbleResponse.m:8-12` (timer sets `timeout_reached`), `functions/odeOutputFcn.m` (returns it, which stops `ode45`).
 - Behaviour: results depend on machine speed; the response is truncated and `compute_bubble_mass_source` then fails with a size mismatch.
 - Replaced (D-22): deterministic failure detection and an optional wall-clock limit, off by default; see `docs/PARITY.md` (microbubble section).
+- 1.1 (D-41): **drop in 1.1** · not ported (replaced, D-22); nothing to drop.
 
 ## Q-100 — DAS time to peak uses the 1-based index (off-by-one confirmed in M3, B-185; fix in 1.x per D-18)
 - MATLAB: `delay-and-sum/DAS_reconstruction.m:51-54`, `initialize_das_parameters.m:62-65`.
@@ -81,6 +94,7 @@ Format:
 - Point-scatterer run of MATLAB PROTEUS (2026-11-24, `tools/investigations/`, B-101): the end-to-end DAS timing error is depth dependent (≈ −26 ns at 5 mm, ≈ +8 ns at 7 mm, hybrid and full alike; stable within ±3 ns across a grid cell), larger than the 4 ns at stake. Inconclusive for this term.
 - M3 far-field check (2026-11-27, B-185, `tools/m3/q100_far_field.py`): stage by stage against exact Green's-function references at PPW 4, 6, 8, hybrid and full. The DAS time residual with `(I-1)/Fs` scales with the grid and tends to ≈ +0.6 ns as dt → 0; with `I/Fs` it tends to ≈ −3.4 ns and is 12–15 standard errors from zero at PPW 8. A `dx`/`dt` correction cannot absorb a fixed 4 ns: **off-by-one**. The k-Wave correction is itself short by ≈ 0.05–0.1 `dt`.
 - Planned fix: decided after the M3 point-scatterer depth check (milestone added by the main session): a point scatterer at a known depth imaged through the simulator, with a linear scatterer (a small density or sound-speed contrast) so a bubble's resonance phase is not mistaken for a timing offset. If it is an off-by-one, use `(I-1)/Fs` and resample the `V_ref` components to a common rate; the k-Wave terms get their own documented derivation.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (DAS axis one transmit sample late, 4 ns at 250 MHz) · native: `(I-1)/Fs` — **implemented** (`zero_based_time_to_peak`); the rest of D-30 (one sampling rate for `V_ref`, k-Wave correction per grid) is 1.1 work, effort M.
 
 ## Q-102 — Reference DAS apodization keeps pixels at or above the array surface
 - MATLAB: `delay-and-sum/compute_das_matrix.m:65-66` (`alpha = atan(abs(y_el-Y)./X)`).
@@ -88,6 +102,7 @@ Format:
 - Ported in: `pyproteus.reconstruction.compute_das_matrix`.
 - Test: `tests/oracle/test_das.py::test_compute_das_matrix_realistic` (axial grid with `X < 0` and `X = 0`), `tests/unit/test_reconstruction.py::test_compute_das_matrix_matches_brute_force`.
 - Planned fix (1.x, developer D-18: keep in 1.0): use `abs(X)` or drop pixels with `X ≤ 0` (the general beamformer uses `atan2` with a threshold on `|alpha|`).
+- 1.1 (D-41): **drop in 1.1** · cost: precision (DAS pixels at or above the array face) · native: `atan2(|Δy|, X)` as the general beamformer — **implemented** (`das_abs_depth_angle`).
 
 ## Q-80 — any `Configuration` other than exactly `'Curved'` gives a linear array
 - MATLAB: `GUIfunctions/get_element_geometry.m` (`is_curved`: `strcmp(Transducer.Configuration,'Curved')`).
@@ -96,6 +111,7 @@ Format:
 - Test: `tests/oracle/test_transducer_geometry.py::test_fixed_cases[other]`, `test_catalogue_transducers[RC6gV]`.
 - Note: a curved array ignores `ElementWidth` (element width = pitch, no kerf); that is PROTEUS's documented convention, not a quirk.
 - Planned fix (proposal for after parity; changes results for misspelt values): an enumerated, validated `Configuration` and an explicit RCA geometry. One test, `transducer.is_curved`, keeps the rule in one place meanwhile.
+- 1.1 (D-41): **drop in 1.1** · cost: none (misspelt configuration gives a linear array) · native: enumerated, validated `Configuration` and an RCA geometry · 1.1 work, effort M (API change; RCA geometry is new code).
 
 ## Q-81 — the pressure pulse assumes the voltage and impulse response share a sampling rate
 - MATLAB: `GUIfunctions/get_pressure_signal.m` (`conv(V, IR)/Transducer.SamplingRate`).
@@ -103,6 +119,7 @@ Format:
 - Ported in: `pyproteus.transmit.get_pressure_signal` (same behaviour).
 - Test: `tests/oracle/test_transmit_signals.py::test_pressure_signal` (model impulse responses).
 - Planned fix (proposal for after parity): resample the impulse response to the transmit rate, or raise.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (wrong pulse time scale when the rates differ) · native: resample the impulse response to the transmit rate (or raise) · 1.1 work, effort S–M.
 
 ## Q-82 — an all-zero voltage pulse or a pulse without negative pressure gives NaN/Inf
 - MATLAB: `get_voltage_signal.m` (`V*(VoltageAmplitude/max(abs(V)))`), `get_pressure_signal.m` (`p*(AcousticPressure/pnp)`).
@@ -110,12 +127,14 @@ Format:
 - Ported in: `pyproteus.transmit` (same behaviour, NumPy warnings silenced).
 - Test: `tests/unit/test_transmit_signals.py::test_get_voltage_signal_modes`; Hypothesis cases in `tests/oracle/test_transmit_signals.py`.
 - Planned fix (proposal for after parity): raise when the pulse has no amplitude.
+- 1.1 (D-41): **drop in 1.1** · cost: none (NaN/Inf pulses) · native: raise on a pulse without amplitude — **implemented** (`validate_pulse_amplitude`).
 
 ## Q-83 — narrow-band estimated impulse responses are inaccurate in MATLAB (not reproduced, D-17)
 - MATLAB: `GUIfunctions/estimate_impulse_response.m` (`[b,a] = butter(3,Wn,'bandpass'); impz(b,a,N,Fs)`).
 - Behaviour: the (b, a) form of the 6th-order bandpass is ill-conditioned when the band is narrow relative to the sampling rate; MATLAB's impulse response is then off by 1–2 % of its maximum (0.5–0.6 MHz at 250 MHz; 1–2 MHz at 1 GHz) by up to 1.0e-8 for the catalogue bands (P4-1) and 1.5e-8 for other wide bands tested (B-80).
 - pyproteus deliberately does **not** reproduce this (D-17): `pyproteus.transducer.estimate_impulse_response` uses second-order sections, accurate to ~1e-14 (catalogue bands) and ~3e-12 (narrow bands) of the exact response.
 - Test: `tests/oracle/test_transmit_signals.py::test_impulse_response_vs_reference` (gated), `::test_impulse_response_vs_matlab` (catalogue bands gated at 1e-7, narrow bands reported).
+- 1.1 (D-41): **drop in 1.1** · not reproduced (D-17); nothing to drop.
 
 ## Q-84 — the Gaussian size distribution: 1000 radii, NaN for PDI = 0
 - MATLAB: `GUIfunctions/compute_gaussian_distribution.m`.
@@ -123,6 +142,7 @@ Format:
 - Ported in: `pyproteus.microbubble.gaussian_distribution` (same behaviour, NumPy warnings silenced).
 - Test: `tests/oracle/test_microbubble_distribution.py::test_fixed_cases`, `tests/unit/test_microbubble_distribution.py`.
 - Planned fix (proposal for after parity): validate `PDI > 0` and `MeanRadius > 0`, share one radius grid between the distributions, and make the grid (N, Rmin, Rmax) parameters with PROTEUS's values as defaults.
+- 1.1 (D-41): **drop in 1.1** · cost: none (NaN distribution) · native: validation of `PDI`, `MeanRadius` and the mass on the grid — **implemented** (`validate_size_distribution`); one shared, configurable radius grid is 1.1 work, effort S (result-changing).
 
 ## Q-90 — `define_grid` drops the last grid point when the PML padding is odd
 - MATLAB: `acoustic-module/define_grid.m:80-93` (oracle commit 8d37938).
@@ -130,6 +150,7 @@ Format:
 - Ported in: `pyproteus.acoustic.define_grid`, reproduced by default (`pml_rounding="ceil"`, D-19).
 - Test: `tests/unit/test_acoustic.py::test_define_grid_q90_default_drops_a_point`; `tests/oracle/test_acoustic_grid.py::test_define_grid_domains`, `test_define_grid_default_settings` (default mode equals MATLAB's grid exactly).
 - Fix available now: `define_grid(..., pml_rounding="floor")` keeps the odd point in the core (`N + 1` points, PML one thinner, same full size; tests `test_define_grid_floor_keeps_the_domain` and the oracle `"floor"` checks). The default flips to `"floor"` in 1.x (D-19); every downstream index changes for odd-padding axes.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (last grid point of the domain lost) · native: `pml_rounding="floor"` — **implemented** (option follows the switch).
 
 <!-- Q-130 and Q-131 were fixed under D-23: see docs/PARITY.md (homogeneous propagation divergences). -->
 
@@ -139,6 +160,7 @@ Format:
 - Ported in: `pyproteus.acoustic.homogeneous._source_spectra` (same spectral derivative).
 - Test: covered by every `calc_scatter_attenuated` oracle case (the Gaussian test sources are not exactly zero at the ends).
 - Planned fix (proposal for after parity): pad the source (e.g. to the `2·Nt` propagation length) or taper it before differentiating, or use a finite-difference derivative; changes results for sources truncated at the end of the record.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (Gibbs ringing for truncated sources) · native: pad or taper before differentiating, or a finite-difference derivative · 1.1 work, effort M (needs a short accuracy study).
 
 ## Q-170 — self-sense runs evaluate the band-limited delta with the global grid's period
 - MATLAB: `acoustic-module/compute_self_sense_pressure.m:35` (`Grid_local.full_size = Grid.full_size`), used by `update_sensor.m` → `evaluate_delta_function(..., Grid.full_size)` (oracle commit 8d37938).
@@ -146,6 +168,7 @@ Format:
 - Ported in: `pyproteus.acoustic.full.compute_self_sense_pressure` (reproduced: `full_size` from the global grid).
 - Test: `tests/oracle/test_full_pieces.py::test_self_sense_matches_matlab` (global `full_size` 49×44×41, local 32³).
 - Planned fix (proposal for after parity): use the local grid's full size (`Nx_local + 20`, ...) in the self-sense weights, so the subtracted self term matches what the local grid actually propagates.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (≈ 0.2 % of the self-sensed pressure) · native: the local grid's own period — **implemented** (`local_self_sense_period`).
 
 ## Q-150 — the PROTEUS transducer source has no staggered-grid compensation unless `Transducer.SourceType` is set
 - MATLAB: `acoustic-module/define_source_transducer.m:34-66,115-139` (oracle 8d37938).
@@ -153,6 +176,7 @@ Format:
 - Ported in: `pyproteus.acoustic.define_source_transducer` (absent `SourceType` reproduced).
 - Test: `tests/oracle/test_source.py::test_define_source_transducer[*-absent]` (MATLAB parity; mask equals the sensor mask), `tests/unit/test_sensor_source.py::test_source_types_and_masks`.
 - Planned fix (after parity, proposal): default `SourceType` to `'dipole'` (with the shift) or `'monopole'`; changes the transmitted field by a half-cell (≈ λ/(2·PPW)) offset and the corresponding arrival times.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (source half a cell off; arrival times shift by ≈ dx/(2c)) · native: absent `SourceType` means `'dipole'` (staggered shift) — **implemented** (`staggered_source`).
 
 ## Q-210 — `draw_random_radii`: a zero-probability first radius still anchors the first interval; the sum check is one-sided
 - MATLAB: `streamline-module/private/draw_random_radii.m:19-30` (oracle commit 8d37938).
@@ -160,6 +184,7 @@ Format:
 - Ported in: `pyproteus.flow.draw_random_radii` (same construction with `numpy.unique` first occurrences and `numerics.interp1`).
 - Test: `tests/oracle/test_flow.py::test_draw_random_radii_same_stream` (same stream, P with zero entries at both ends); `tests/unit/test_flow.py::test_draw_random_radii_distribution`.
 - Planned fix (proposal for after parity): sample the bins by `randi_weighted` on `P` and place the radius at the bin (or interpolate within the bin only), so zero-probability radii are never drawn; changes the radius distribution by the mass in the first interval.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (radius distribution off by the mass of the first interval) · native: sample the bins (`randi_weighted`) and place radii within a bin · 1.1 work, effort S–M (changes the random stream).
 
 ## Q-230 — `get_probability_density`: the inlet cells are filtered by the x component of the velocity only
 - MATLAB: `streamline-module/get_probability_density.m:81-82` (oracle commit 8d37938): `logical(vtuStruct.velocities(vtuIndGrid))`.
@@ -167,4 +192,5 @@ Format:
 - Ported in: `pyproteus.flow.get_probability_density(..., nonzero_velocity="x_component")`; `"any"` tests the speed.
 - Test: `tests/oracle/test_streamlines.py::test_get_probability_density` (shim of the script); `tests/unit/test_streamlines.py::test_probability_density_x_component_quirk`.
 - Planned fix (proposal for after parity): default to `"any"` (the speed); changes the inlet only for geometries whose inlet is not along x.
+- 1.1 (D-41): **drop in 1.1** · cost: none (inlets not along x lose cells) · native: `nonzero_velocity="any"` — **implemented** (option follows the switch).
 
