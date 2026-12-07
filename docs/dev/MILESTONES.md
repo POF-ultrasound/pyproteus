@@ -208,7 +208,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 - [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 (bubble-part diagnostic 1.4–1.9e-3) and B-321 (one brain position 4e-10 m) await a class decision; `*_full` sizes are for the cluster
 - [ ] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (D-41)
 - [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix
-- [ ] Example notebooks for every run mode and use case (not MATLAB example ports)
+- [x] Example notebooks for every run mode and use case (not MATLAB example ports) (2026-12-07: `examples/01`–`06`, index `examples/README.md`, executed in CI on ubuntu)
 - [ ] One T-UFFC figure reproduced (piece C, 2026-12-04: Part I Fig. 7 done locally; Fig. 10, Fig. 11 brain, Part II Fig. 4 bundles and plot scripts in `tools/v1/figures/`, GPU runs pending; `docs/dev/v1-paper-figure.md`)
 - [ ] GPU and cluster runs on a university machine (M5 hardware validation)
 - [ ] CHANGELOG; tag `v1.0.0` on GitHub (no PyPI, no announcement yet)
