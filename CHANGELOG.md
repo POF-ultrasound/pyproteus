@@ -20,15 +20,16 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   `import-matlab`): TOML settings, one resumable run folder with HDF5 RF output, multi-process runs,
   memory and time estimate from the settings plus a calibration run. See `docs/CLI.md`.
 - **Hardware**: CPU on Linux, Windows and macOS (Apple Silicon); CUDA through CuPy on Linux and Windows;
-  single-precision kernels (`DATA_CAST = single`) on CPU and GPU. `tools/validate_install.py` checks an
-  install. Status: `docs/dev/hardware-validation.md`.
+  single-precision kernels (`DATA_CAST = single`) on CPU and GPU. Validated so far on macOS CPU only;
+  `tools/validate_install.py` checks an install. Status: `docs/dev/hardware-validation.md`.
 - **`compat = "matlab" | "native"`** switch (default `"matlab"`): `"native"` selects the native choice of
   every parity-only behaviour. Inventory: `docs/PARITY.md` ("compat inventory") and `docs/QUIRKS.md`.
 - **Memory and speed**: one-way recording trimmed on disk per run, bubble blocks
   (`SimulationParameters.BubbleBlockSize`), threaded CPU receive; results unchanged
   (`docs/dev/performance-scaling.md`).
-- **Example notebooks and paper-figure scripts**: `examples/`, `tools/v1/figures/`
-  (`docs/dev/v1-paper-figure.md`).
+- **Example notebooks and paper-figure scripts**: three notebooks in `examples/` (end to end, streamlines,
+  paper figures; more per run mode to follow) and `tools/v1/figures/` (`docs/dev/v1-paper-figure.md`;
+  only Part I Fig. 7 reproduced so far).
 
 ### Parity status
 - Every ported function has an oracle test (same inputs through MATLAB and Python); measured error
