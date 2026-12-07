@@ -194,3 +194,27 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Planned fix (proposal for after parity): default to `"any"` (the speed); changes the inlet only for geometries whose inlet is not along x.
 - 1.1 (D-41): **drop in 1.1** · cost: none (inlets not along x lose cells) · native: `nonzero_velocity="any"` — **implemented** (option follows the switch).
 
+
+## Q-240 — the medium and flow draws come from MATLAB's Mersenne-Twister stream
+- MATLAB: `medium` draws (`rand`/`randn` after the default start-up seed) and the `streamline-module` draws (oracle commit 8d37938).
+- Behaviour: results depend on MATLAB's global `rand` stream and on how many numbers were drawn before.
+- Ported in: `pyproteus.numerics.random.MatlabRNG` (MT19937 with MATLAB's seeding and conversions); `medium.random`, `flow.draw_*` take an `rng`.
+- Test: `tests/oracle/test_numerics_random.py`, `tests/oracle/test_medium_random.py` (same stream, exact).
+- Planned fix: NumPy `Generator` (PCG64) everywhere; untruncated normals for an infinite cutoff.
+- 1.1 (D-41): **drop in 1.1** · cost: none (speed negligible; the stream is not reproducible against other tools) · native: `NumpyRNG(seed)` — **implemented** (`rng` option follows the switch, `make_rng`); remove `MatlabRNG` in 1.1.
+
+## Q-241 — the CPU hybrid receive rounds the distances to the time grid
+- MATLAB: `acoustic-module/hybrid_simulator.m:84` (`run_param.gridded = true` for the last stage, oracle commit 8d37938); the GPU path uses exact distances.
+- Behaviour: receive distances are rounded to the grid of the propagation stage, a sub-sample error (D-31).
+- Ported in: `pyproteus.acoustic.simulators` (`gridded_receive`, default from the `compat` mode and `DATA_CAST`).
+- Test: `tests/oracle/test_main_rf.py` (both paths, RF within 1e-3 × max); `tests/unit/test_simulators.py::test_hybrid_receive_gridded_default`.
+- Planned fix: exact distances on the CPU as on the GPU.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (sub-sample rounding), the gridded path is faster · native: exact on the CPU — **implemented** (`exact_cpu_receive`, B-313); `gridded_receive=True` keeps the rounded path.
+
+## Q-242 — streamline velocity is the nearest voxel of the PROTEUS grid
+- MATLAB: `streamline-module/private/get_velocity.m`, used by `generate_streamlines.m` (oracle commit 8d37938).
+- Behaviour: the velocity at a point is that of the nearest grid voxel (piecewise constant), integrated with serial `ode23`.
+- Ported in: `pyproteus.flow` (`GridFlowField(interpolation="nearest")`, `integrator="ode23"` for parity, `cell_crossing` default on this field, D-39).
+- Test: `tests/oracle/test_streamlines.py`, `tests/oracle/test_flow.py`; `tests/unit/test_streamlines.py::test_native_grid_velocity_is_trilinear`.
+- Planned fix: trilinear interpolation with the `rk4_cfl` integrator (D-37).
+- 1.1 (D-41): **drop in 1.1** · cost: precision (piecewise-constant velocity); trilinear is 14.8× slower to integrate (1000 bubbles × 200 frames: 103 s vs 7 s) but ≈ 0.2 % of a `main_RF` run · native: `grid_velocity="trilinear"` — **implemented** (B-313).
