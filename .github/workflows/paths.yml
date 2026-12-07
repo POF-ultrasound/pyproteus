@@ -1,0 +1,17 @@
+name: personal-paths
+
+# Runs on every PR, docs-only ones included (ci.yml skips those).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/check_personal_paths.py

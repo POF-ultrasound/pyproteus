@@ -33,7 +33,7 @@ Set them in your shell profile; no personal path is tracked in the repo
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `PYPROTEUS_ORACLE` | read-only MATLAB PROTEUS checkout (oracle) | sibling `../PROTEUS-cleaning/PROTEUS-oracle` of the repo (tools and tests; set it explicitly from a git worktree) |
+| `PYPROTEUS_ORACLE` | read-only MATLAB PROTEUS checkout (oracle) | sibling `../PROTEUS-cleaning/PROTEUS-oracle` of the repo (tools and tests; set it explicitly from a git worktree; `tools/investigations/*.m` require it, no default) |
 | `PYPROTEUS_ORACLE_COMMIT` | expected oracle commit (`any` skips the check) | `8d37938` |
 | `KWAVE_MATLAB_PATH` | k-Wave MATLAB toolbox folder (`.../k-Wave`) | sibling `../PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave` |
 | `PYPROTEUS_KWAVE_BINARY_DIR`, `PYPROTEUS_KWAVE_BINARY` | k-Wave C++ binary location | `tools/tracer_bullet/bin` |
