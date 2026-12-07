@@ -30,12 +30,19 @@ REPO = HERE.parents[1]
 ORACLE = Path(
     os.environ.get(
         "PYPROTEUS_ORACLE",
-        "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle",
+        str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle"),
     )
 )
 KWAVE = os.environ.get(
     "KWAVE_MATLAB_PATH",
-    "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave",
+    str(
+        Path(__file__).resolve().parents[2].parent
+        / "PROTEUS-cleaning"
+        / "PROTEUS"
+        / "external"
+        / "k-wave"
+        / "k-Wave"
+    ),
 )
 DX = 0.00010266666666666666  # grid size of these settings (ppw 6, 2.5 MHz)
 

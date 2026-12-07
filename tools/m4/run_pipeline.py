@@ -29,7 +29,9 @@ from tests.oracle.main_rf_case import (  # noqa: E402
 
 from m4 import pipeline_case as pc  # noqa: E402
 
-ORACLE = Path("/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle")
+ORACLE = Path(
+    str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle")
+)
 MODS = (
     "GUIfunctions",
     "acoustic-module",

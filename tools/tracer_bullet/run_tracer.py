@@ -22,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
 from tracer_bullet import cases
 from tracer_bullet import kwave_tracer as kt
 
-ORACLE = Path("/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle")
+ORACLE = Path(
+    str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle")
+)
 
 
 def main() -> int:
