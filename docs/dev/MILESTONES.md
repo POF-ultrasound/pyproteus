@@ -203,15 +203,16 @@ Cluster tooling (Slurm templates, containers) and `pyproteus sweep` moved out of
 Plan: D-41. Parity confirmed; nothing published yet.
 
 ### Release checklist
-- [ ] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited
-- [ ] Parity report generated from test output; every module within its comparison class
-- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 (bubble-part diagnostic 1.4–1.9e-3) and B-321 (one brain position 4e-10 m) await a class decision; `*_full` sizes are for the cluster
-- [ ] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (D-41)
-- [ ] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix
+- [x] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited (`docs/dev/v1-mode-audit.md`: G2 closed, curved arrays and pulse inversion end to end in `test_main_rf.py`; G4 minimal port `microbubble.single_bubble_response`, redesign in 1.1; G5 visualisation only, GUI 1.1). Open: G3 (GPU solver vs MATLAB, needs an NVIDIA machine)
+- [x] Parity report generated from test output (`docs/parity-report.md`, `tools/parity_report.py`, regenerated 2026-12-07 on main after #68); every module within its comparison class
+- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 and B-321 closed by D-42; `*_full` sizes are for the cluster (pending, with the GPU runs)
+- [x] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (`config.compat`, `docs/PARITY.md` "compat inventory", `docs/QUIRKS.md`; #62)
+- [x] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix (audited 2026-12-07 against `config.compat.OPTIONS` and #64–#68; Q-240..Q-242 added)
 - [x] Example notebooks for every run mode and use case (not MATLAB example ports) (2026-12-07: `examples/01`–`06`, index `examples/README.md`, executed in CI on ubuntu)
-- [ ] One T-UFFC figure reproduced (piece C, 2026-12-04: Part I Fig. 7 done locally; Fig. 10, Fig. 11 brain, Part II Fig. 4 bundles and plot scripts in `tools/v1/figures/`, GPU runs pending; `docs/dev/v1-paper-figure.md`)
-- [ ] GPU and cluster runs on a university machine (M5 hardware validation)
-- [ ] CHANGELOG; tag `v1.0.0` on GitHub (no PyPI, no announcement yet)
+- [ ] One T-UFFC figure reproduced: Part I Fig. 7 done locally; blocked on the developer's GPU runs for Fig. 10, Fig. 11 brain and Part II Fig. 4 bundles (scripts in `tools/v1/figures/`, `docs/dev/v1-paper-figure.md`)
+- [ ] GPU and cluster runs on a university machine (M5 hardware validation): blocked on the developer; only the Mac CPU row of `docs/dev/hardware-validation.md` is filled (Windows CPU/CUDA, Linux CPU/CUDA, cluster open); includes G3 and "Medium case on GPU" (`tools/m3/gpu_medium_case.py`)
+- [x] CHANGELOG drafted (`CHANGELOG.md`, 1.0.0 unreleased)
+- [ ] Tag `v1.0.0` on GitHub (no PyPI, no announcement yet): after the open items above
 
 ## Post-parity improvements (1.x backlog)
 
