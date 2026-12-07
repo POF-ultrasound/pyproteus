@@ -23,7 +23,7 @@ Checks run in CI and by pre-commit:
 ```bash
 ruff check . && ruff format --check .
 python tools/check_bans.py
-pytest -m "not oracle"
+pytest -m "not oracle and not notebooks"
 ```
 
 ### Environment variables
