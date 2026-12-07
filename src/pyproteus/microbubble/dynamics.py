@@ -86,6 +86,7 @@ class Pulse:
     f: float | None = None
     fs: float | None = None
     dispProgress: bool = False
+    dp: np.ndarray | None = None  # time derivative of p (``getPulse.m``), not used by the solver
 
 
 @dataclass
