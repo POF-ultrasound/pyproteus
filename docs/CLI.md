@@ -111,7 +111,7 @@ In Python: `pyproteus.config.load_settings_toml`, `save_settings_toml`, `setting
 
 - **PROTEUS geometry** (default): the folder `<geometries-path>/<Geometry.Folder>` (`vtu.mat`, `inlet.mat`, `GeometryProperties.mat`; fetch with `tools/fetch_geometries.py --vtu`). `--geometries-path` or `PYPROTEUS_GEOMETRIES_PATH`. `--integrator ode23|ode23_batch|cell_crossing|rk4_cfl` (default `cell_crossing`).
 - **Example** (PROTEUS renal tree, 300 bubbles, reproducible): `pyproteus streamlines settings.toml --geometries-path ~/geometries --seed 7 --out ground_truth.h5`. The command prints a progress line per frame and the file it wrote. The ground truth holds the bubble positions and radii per frame and pulse, the flow parameters and the random seed; `pyproteus run` reads it.
-- **General flow**: `--flow FILE` (VTU, XDMF, Gmsh, OpenFOAM, SimVascular folder; repeat for a time series, needs `pip install pyproteus[flow]`). The mesh is placed like the vessel STL (`Geometry.STLunit`, `Rotation`, `BoundingBox.Center`, `Center`); `--length-scale` overrides the unit. `--velocity`, `--pressure` name the fields; `--inlets/--outlets/--walls` give boundary tags; `--periodic/--period`; `--warmup SECONDS`.
+- **General flow**: `--flow FILE` (VTU, XDMF, Gmsh, OpenFOAM, SimVascular folder; repeat for a time series, needs `pip install pyproteus[flow]`). The positions stay in the mesh's frame, scaled to metres by `Geometry.STLunit` (`--length-scale` overrides it); `run` places them like the vessel STL (`BoundingBox.Center`, `Rotation`, `Center`), so mesh and STL must share a frame. `--velocity`, `--pressure` name the fields; `--inlets/--outlets/--walls` give boundary tags; `--periodic/--period`; `--warmup SECONDS`.
 
 ## `estimate`
 
