@@ -108,7 +108,7 @@ def test_calc_scatter(matlab_engine, nearfield: bool) -> None:
     eng.eval(
         "pyp_resp = struct('t', pyp_t, 'R', pyp_R, 'Rdot', pyp_Rd);"
         "[pyp_l, ~] = getMaterialProperties();"
-        "pyp_b.r0 = 0.0123; pyp_pu = struct('fs', 50e6, 'f', 3e6);"
+        "pyp_b = struct('r0', 0.0123); pyp_pu = struct('fs', 50e6, 'f', 3e6);"
         "warning('off','all');"
         f"pyp_s = calc_scatter(pyp_resp, pyp_l, pyp_b, pyp_pu, {str(nearfield).lower()});"
         "warning('on','all');",

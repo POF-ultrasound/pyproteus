@@ -620,7 +620,7 @@ No MATLAB counterpart (PROTEUS is driven from MATLAB scripts and the GUI); nothi
 | settings files | `.mat` written by the GUI / `write_to_file` | TOML (edited), JSON (machines); `.mat` only through `import-matlab`; derived fields filled at run time | D-40, B-260 |
 | ground truth input | `Frame_<m>.mat` folder | `import-matlab` → `ground_truth.h5` | D-38 |
 | run | `main_RF(settings, folder, save)` scripts | `pyproteus run SETTINGS --ground-truth FILE --out RUN_DIR`, resumable run folder | D-40 |
-| time/memory planning | `time-estimation/` fitted model | `estimate`: memory from the settings (k-Wave line measured against the binary), time from a calibration run on the user's machine | D-40, B-281, B-282 |
+| time/memory planning | `time-estimation/` fitted model | `estimate`: memory from the settings (k-Wave line measured against the binary), time from a calibration run on the user's machine | D-40, B-281, B-282; #65: memory per stage (recording, bubble blocks, CUDA device memory), calibrated time per frame, scaling benchmark `tools/bench/scaling.py` |
 
 
 ## compat inventory (D-41: `compat = "matlab" | "native"`, every item **drop in 1.1**)
@@ -649,7 +649,7 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | D-20 | nearest-sample DAS (`compute_das_matrix*`) | precision | `interpolation="linear"` | follows `compat` |
 | Q-100 | time to peak `I/Fs` (`time_to_peak`) | precision (4 ns) | `(I-1)/Fs` | follows `compat`; rest of D-30 (one `V_ref` rate, k-Wave correction per grid): 1.1, M |
 | Q-102 | `atan(\|Δy\|/X)` keeps pixels at `X ≤ 0` (`compute_das_matrix`) | precision | `atan2(\|Δy\|, X)` | follows `compat` |
-| medium stream | `MatlabRNG(seed)` (MT19937, MATLAB's `rand` stream) for the medium draws | none (speed negligible) | `NumpyRNG(seed)` (PCG64 `default_rng`), also untruncated normals for an infinite cutoff | follows `compat` (`make_rng`); flow draws were already NumPy by default |
+| Q-240 (medium stream) | `MatlabRNG(seed)` (MT19937, MATLAB's `rand` stream) for the medium draws | none (speed negligible) | `NumpyRNG(seed)` (PCG64 `default_rng`), also untruncated normals for an infinite cutoff | follows `compat` (`make_rng`); flow draws were already NumPy by default |
 | Q-230 | inlet filter on `v_x` only (`get_probability_density`) | none (wrong cells) | `nonzero_velocity="any"` | follows `compat` |
 | Q-30 | tissue name by substring (`assign_medium_properties`) | none | exact match | follows `compat` |
 | Q-31 | unknown transducer type / liquid unchanged | none | raise | follows `compat` |
@@ -663,8 +663,8 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | self-sense | one k-Wave run per bubble per interaction (`self_sense="strict"`) | speed (N_int × runs) | impulse responses (D-27) | already default; remove in 1.1, S |
 | D-21 | PROTEUS DAS axes, unused `Tx.apod` (`proteus_compat=True`) | precision | domain axes, apodization mask | already default; remove in 1.1, S |
 | streamlines | serial `ode23` on the PROTEUS grid (`integrator="ode23"`) | speed | `cell_crossing` (D-39) | already default; keep `ode23` as a test reference or remove, 1.1, S |
-| hybrid receive | gridded receive distances on the CPU (D-31) | precision (sub-sample rounding) | exact distances (`gridded_receive=False`) | **native**: exact on the CPU (option `exact_cpu_receive`, developer decision B-313); `gridded_receive=True` keeps the faster rounded path |
-| grid velocity | nearest-voxel velocity on the PROTEUS grid | precision | `GridFlowField(interpolation="trilinear")` (D-37) + `rk4_cfl` | **native** (option `grid_velocity`, B-313): 14.8× slower to integrate (1000 bubbles × 200 frames: 103 s vs 7 s) but 0.2 % of the `main_RF` run (≥ 12.7 h); `interpolation="nearest"` keeps `cell_crossing` |
+| Q-241 (hybrid receive) | gridded receive distances on the CPU (D-31) | precision (sub-sample rounding) | exact distances (`gridded_receive=False`) | **native**: exact on the CPU (option `exact_cpu_receive`, developer decision B-313); `gridded_receive=True` keeps the faster rounded path |
+| Q-242 (grid velocity) | nearest-voxel velocity on the PROTEUS grid | precision | `GridFlowField(interpolation="trilinear")` (D-37) + `rk4_cfl` | **native** (option `grid_velocity`, B-313): 14.8× slower to integrate (1000 bubbles × 200 frames: 103 s vs 7 s) but 0.2 % of the `main_RF` run (≥ 12.7 h); `interpolation="nearest"` keeps `cell_crossing` |
 | resampling | dense `sinc_interpolation`/`resample_signal` matrices (blocks of 2^22) | speed, memory | FFT or polyphase resampler | 1.1, M (result change to check against the k-Wave class) |
 | Q-132 | spectral derivative of the periodic mass source | precision | pad/taper or finite differences | 1.1, M (accuracy study) |
 | Q-81 | voltage and impulse response assumed at one rate | precision | resample the impulse response | 1.1, S–M |
