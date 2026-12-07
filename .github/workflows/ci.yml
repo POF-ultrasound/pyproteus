@@ -122,4 +122,6 @@ jobs:
       - name: Check the k-Wave binary starts
         run: tools/m3/bin/kspaceFirstOrder-OMP --version
       - name: Execute the notebooks
+        env:
+          PYPROTEUS_EXAMPLES_QUICK: "1"  # smaller grid and fewer bubbles (examples/example_case.py)
         run: python -m pytest tests/examples -m notebooks -n 2 --durations=0

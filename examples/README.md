@@ -32,4 +32,6 @@ runs through k-wave-python's binary. On macOS, if it cannot find its libraries, 
 `PYPROTEUS_KWAVE_BINARY` as described in `docs/CLI.md` ("Install").
 
 Every notebook writes its files to a fresh temporary folder. Commit notebooks without outputs.
-CI executes them on Ubuntu (`pytest tests/examples -m notebooks`).
+CI executes them on Ubuntu (`pytest tests/examples -m notebooks`) with `PYPROTEUS_EXAMPLES_QUICK=1`,
+which makes the shared case smaller (thinner PML, 8 elements, fewer bubbles) so the job fits a
+small runner; the notebooks as written use the sizes described in them.

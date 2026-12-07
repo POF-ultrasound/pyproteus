@@ -11,6 +11,7 @@ Needs ``meshio`` (``pip install pyproteus[flow]``).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,11 @@ __all__ = ["PIPE_LENGTH", "PIPE_RADIUS", "tiny_settings", "write_pipe_geometry"]
 PIPE_RADIUS = 0.6e-3  # m
 PIPE_LENGTH = 4e-3  # m, along y (lateral: the bubbles cross the image plane x-y)
 PIPE_VMAX = 0.03  # m/s, centreline speed (Poiseuille)
+
+#: CI switch (``PYPROTEUS_EXAMPLES_QUICK=1``): a thinner PML (6 instead of 15 points), 8
+#: elements, a shallower and narrower box and at most 8 bubbles, so the notebooks run on a small
+#: CI runner. Same code paths; the images are poorer, which the CI smoke test does not check.
+QUICK = os.environ.get("PYPROTEUS_EXAMPLES_QUICK", "") not in ("", "0")
 
 
 def _pipe_volume_mesh(radius: float, length: float, n: int = 6, ny: int = 10):
@@ -138,5 +144,10 @@ def tiny_settings(
     n_pulses = {"Standard": 1, "Pulse inversion": 2}.get(pulsing_scheme, 3)
     s.Acquisition.NumberOfPulses = float(n_pulses)
     s.Acquisition.PulsingScheme = pulsing_scheme
-    s.Microbubble.Number = float(n_bubbles)
+    s.Microbubble.Number = float(min(n_bubbles, 8) if QUICK else n_bubbles)
+    if QUICK:
+        s.SimulationParameters.PMLmin = 6.0
+        s.Transducer.NumberOfElements = 8
+        g.BoundingBox.Diagonal = np.array([[1.4e-3], [2.4e-3], [1.4e-3]])
+        g.startDepth = 2e-3
     return update_derived_settings(s) if derived else s
