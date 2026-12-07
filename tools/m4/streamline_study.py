@@ -38,7 +38,9 @@ from pyproteus.flow.streamlines import acquisition_times
 from pyproteus.flow.vessel import load_vessel_data
 from pyproteus.numerics import MatlabRNG
 
-ORACLE = Path("/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS-oracle")
+ORACLE = Path(
+    str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle")
+)
 P = np.array([0.2, 0.5, 0.3])
 R = np.array([1.0e-6, 2.0e-6, 3.0e-6])
 

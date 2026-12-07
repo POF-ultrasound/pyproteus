@@ -40,7 +40,14 @@ REPO = HERE.parents[1]
 MATLAB_DIR = HERE / "matlab"
 TRACER_BIN = REPO / "tools" / "tracer_bullet" / "bin"
 DEFAULT_KWAVE_MATLAB = Path(
-    "/Users/theodoremichel/Repos/TWENTE/Ultrasound/PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave"
+    str(
+        Path(__file__).resolve().parents[2].parent
+        / "PROTEUS-cleaning"
+        / "PROTEUS"
+        / "external"
+        / "k-wave"
+        / "k-Wave"
+    )
 )
 KWAVE_SOLVER = "kspaceFirstOrder3DC"
 KWAVE_BINARY_NAME = "kspaceFirstOrder-OMP"  # name kspaceFirstOrder3DC runs on Linux/macOS
