@@ -11,7 +11,8 @@
         pressure_maps.h5      mode="pressure_field"
         run.log               one line per event, from every process
         timing.json           seconds per stage and per job, one entry per call of run()
-        cache/                shared stage: context.pkl, medium.h5, worker reports
+        cache/                shared stage: context.pkl, medium.h5, worker reports,
+                              recording/ (first k-Wave run per pulse, read by the workers)
 
 Finished frames are found by reading ``rf.h5`` and the part files (complete
 frame groups only, :class:`pyproteus.io.frames.RFFileSet`), so a restarted run
@@ -89,6 +90,7 @@ class RunFolder:
     timing_file = property(lambda self: self.root / "timing.json")
     cache = property(lambda self: self.root / "cache")
     context = property(lambda self: self.root / "cache" / "context.pkl")
+    recording = property(lambda self: self.root / "cache" / "recording")
 
     def parts(self) -> list[Path]:
         return rf_part_files(self.root)

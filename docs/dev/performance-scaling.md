@@ -251,6 +251,73 @@ Items 1–3 and 5 are native improvements that keep the "matlab" results (D-41) 
 with 1.1. Items 4, 6 and 7 are the 1.1/1.x performance milestone. Items 8–10 need validation runs and
 developer decisions on accuracy versus speed.
 
+### 8.1 Items 1, 2, 3 and 5 implemented (2026-12-04)
+
+What changed (results bit-equal to the code before, on CPU, checked on both cases below and in the
+unit tests):
+
+- **1 + 5, lazy one-way recording.** `jobs.run` writes the first k-Wave run of each pulse to
+  `cache/recording/first_<k>_{mb,trans}.npy` (`acoustic.recording`): bubble voxels for the
+  one-way window `Nt1` only, transducer voxels for the round trip. The k-Wave output is read in
+  time blocks (it is compressed per time step) and transposed through row-major tiles with
+  bounded memory (256 MB blocks). Workers read only their frame's rows (plain reads, no memory
+  map) and `context.pkl` no longer holds the recording. `main_RF` keeps it in memory, trimmed.
+- **2, bubble blocks.** `SimulationParameters.BubbleBlockSize` (0 or absent: a quarter of the
+  available RAM, divided by the workers). Blocks are runs of the radius order, rounded down to a
+  multiple of `BatchSize`, so the ODE batches don't change (also with `step_control="shared"`).
+  The ODE input stays one interpolation product over all bubbles: a product with fewer columns
+  can change the last bit (BLAS), and the adaptive ODE steps amplify that to about 1e-4 of the
+  mass source (seen with float64 data in review). With blocks the output interpolation may still
+  differ in the last bit for float64 data (≤ 1e-14 × max); float32 (k-Wave data) was bit-equal.
+- **3, threaded receive propagation.** Profiling the P4-1 bubble stage showed the per-bubble
+  gather/accumulate onto the 43 865 transducer voxels (1.3 GB per bubble) costs about 3x the FFT.
+  The gridded CPU path now splits the Green's function, FFT and gather/accumulate into row blocks
+  on a thread pool (`numerics.parallel`, the worker's thread budget). NumPy's FFT is used:
+  `scipy.fft` with `workers` is not bit-equal to it (different pocketfft build). Row splits are.
+
+Corrections to sections 2 and 5: the bubble stage needs about 24 B per bubble per microbubble
+sample in a block, plus 4 B per sample for every bubble (the ODE input), plus a fixed working set of about 130 MB (tracemalloc on P4-1: 133 MB at 15 bubbles, 167 MB
+at 400, 116 MB at 400 in blocks of 30). That is about 0.45 MB per bubble, not 8.6 MB (the old
+estimate constant had absorbed other per-bubble arrays), so 10 000 bubbles need about 4.5 GB
+without blocks. The mass source uses the `Nt1` sensed samples (19 069 at 250 MHz here), not `Nt2`.
+`pyproteus estimate` now lists the recording on disk, the rows of one frame in RAM, one bubble block
+and the bubble echo at the transducer voxels.
+
+Measured on the Apple M5 Pro (`tools/perf/memory_benchmark.py`: shared stage, then a fresh
+worker process loading `context.pkl` and computing frames 1–2; k-Wave replayed from a cache so both
+code versions see the same output). Other sessions were running k-Wave on the same machine, so
+times are indicative (±30 %).
+
+| P4-1, 100 bubbles × 1000 frames, 3DC (143 607 sensor voxels, Nt 7593, Nt1 3967) | before | after |
+|---|---|---|
+| `context.pkl` | 7.7 GB | 3.3 GB (the rest is the medium arrays, 2.8 GB) |
+| recording on disk | in the pickle (4.4 GB) | 2.9 GB (`cache/recording`) |
+| shared stage peak RSS (k-Wave input writing ≈ 13 GB in both) | 11.6 GB | 15.3 GB (writer: +2.4 GB at 512 MB blocks; now 256 MB) |
+| worker RSS after loading the context | 7.8 GB | 3.5 GB |
+| worker peak RSS (frames 1–2) | 21.1 GB | 17.2 GB |
+| bubble stage per frame (18 threads) | 35 s / 30 s | 24 s / 15 s |
+| same, `--threads 1` | | 32 s / 27 s |
+| RF of frames 1–2 | | bit-equal |
+
+The shared-stage peak needs care: before the change the old run's k-Wave took 1.9 h while other
+jobs compressed memory, after it the output was replayed; the transpose itself costs about two
+blocks.
+
+| Small case (synthetic pipe, 40 bubbles × 20 frames, 3591 sensor voxels, Nt 428) | before | after |
+|---|---|---|
+| `context.pkl` | 6.7 MB | 0.63 MB + 4.4 MB recording |
+| shared stage peak RSS | 263 MB | 264 MB |
+| worker peak RSS (4 frames) | 432 MB | 447 MB |
+| RF of frames 1–4 | | bit-equal |
+
+Synthetic bubble stage on the P4-1 grid (`tools/perf/bubble_stage_bench.py`, 100 bubbles, no
+k-Wave): 56 s before, 20 s after (18 threads), 30 s in blocks of 15 (each block recomputes the two
+sinc matrices, about 1.5 s); output bit-equal in all three.
+
+Still open: the per-worker peak is now dominated by the transducer arrays (first-run transducer
+rows, bubble echo and `sensor_weights @ p`: 1.3 + 2.7 + 5 GB at P4-1) and the medium arrays in the
+pickle; items 4, 6 and 7 are unchanged.
+
 ## 9. Validation needed before changing the grid or the cache
 
 - PPW 4 / 6 / 8 and CFL 0.3 / 0.5 on the P4-1 case and on the renal tree. Compare the transmit field at the

@@ -80,7 +80,8 @@ def run_simulation(
     *,
     binary_env: Mapping[str, str] | None = None,
     num_threads: int | None = None,
-) -> dict[str, np.ndarray]:
+    p_sink: Any = None,
+) -> dict[str, Any]:
     """Port of ``run_simulation.m``.
 
     Options as MATLAB: ``PMLInside=false``, ``PMLAlpha=PML.Alpha``,
@@ -89,7 +90,9 @@ def run_simulation(
     fields are present. ``binary_env`` and ``num_threads`` are forwarded to
     :func:`~pyproteus.backends.kwave.kspace_first_order` (not in MATLAB:
     environment of the binary, e.g. the macOS wrapper's ``KWAVE_LIBS``, and
-    ``NumThreads``).
+    ``NumThreads``). ``p_sink``: see
+    :func:`~pyproteus.backends.kwave.kspace_first_order` (not with an empty
+    mask, whose zeros are returned as an array).
 
     Returns ``sensor_data`` as a dict: ``{"p": (n_sensor, Nt) float32, ...}``,
     rows in ``find(sensor.mask)`` order. An all-zero sensor mask returns
@@ -127,4 +130,5 @@ def run_simulation(
         binary=os.fspath(binary) if binary else None,
         binary_env=binary_env,
         data_path=data_path or None,
+        p_sink=p_sink,
     )

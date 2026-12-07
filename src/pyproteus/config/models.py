@@ -492,7 +492,9 @@ class SimulationParameters(MatStruct):
 
     ``SamplingRate`` is set by ``update_simulation_parameters``, ``GridSize`` by
     ``write_to_file``; ``MaxPrime`` and ``PMLmin`` are optional overrides read
-    by ``define_grid`` (``isfield``).
+    by ``define_grid`` (``isfield``). ``BubbleBlockSize`` (not in PROTEUS):
+    bubbles whose mass sources are computed at once, 0 or absent = sized from
+    the available RAM; results do not depend on it.
     """
 
     IndependentVariable: str | None = None
@@ -509,6 +511,7 @@ class SimulationParameters(MatStruct):
     GridSize: Double | None = None
     MaxPrime: Double | None = None
     PMLmin: Double | None = None
+    BubbleBlockSize: Double | None = None
 
 
 _SimulationParameters = SimulationParameters

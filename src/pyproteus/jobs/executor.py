@@ -10,7 +10,8 @@ interpreter starts, so libraries read it at import:
 * ``OMP_NUM_THREADS``, ``MKL_NUM_THREADS``, ``OPENBLAS_NUM_THREADS``,
   ``VECLIB_MAXIMUM_THREADS``, ``NUMEXPR_NUM_THREADS`` = the worker's thread
   budget; :mod:`threadpoolctl` (optional) applies the same limit to the BLAS
-  and OpenMP pools already loaded, and the k-Wave binary gets ``-t <threads>``.
+  and OpenMP pools already loaded, the same count caps pyproteus' own thread
+  pool (receive propagation), and the k-Wave binary gets ``-t <threads>``.
 
 Workers report through a JSON file each (``cache/worker_<i>.json``: frames
 done, seconds per frame, or the traceback of a failure), so nothing has to
@@ -89,14 +90,18 @@ _LIMITER: Any = None  # keeps the threadpoolctl limit alive for the worker's lif
 
 
 def limit_threads(threads: int | None) -> bool:
-    """Cap the loaded BLAS/OpenMP pools with :mod:`threadpoolctl` if it is installed.
+    """Cap the loaded BLAS/OpenMP pools with :mod:`threadpoolctl` if it is installed, and
+    pyproteus' own thread pool (:mod:`pyproteus.numerics.parallel`) in any case.
 
-    Returns whether the limit was applied. The environment variables of
+    Returns whether the threadpoolctl limit was applied. The environment variables of
     :func:`worker_env` already cap pools started after them.
     """
     global _LIMITER
     if threads is None:
         return False
+    from pyproteus.numerics.parallel import set_num_threads
+
+    set_num_threads(threads)  # pyproteus' own row-parallel NumPy work (receive propagation)
     try:
         from threadpoolctl import threadpool_limits
     except ImportError:
@@ -150,7 +155,8 @@ def run_workers(specs: list[WorkerSpec]) -> list[dict[str, Any]]:
             proc = ctx.Process(
                 target=worker_main, args=(spec,), name=f"pyproteus-worker-{spec.index}"
             )
-            with _environ(worker_env(spec.device, spec.threads)):
+            env = {**worker_env(spec.device, spec.threads), "PYPROTEUS_WORKERS": str(len(specs))}
+            with _environ(env):
                 proc.start()
             procs.append(proc)
         for proc in procs:

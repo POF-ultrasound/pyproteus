@@ -300,7 +300,7 @@ def _frame_group_name(frame: int, num_frames: int) -> str:
 #: so ``Continue``, another start frame or another GPU does not refuse a valid file.
 RUN_CONTROL_FIELDS: dict[str, tuple[str, ...]] = {
     "Acquisition": ("Continue", "StartFrame", "EndFrame"),
-    "SimulationParameters": ("DeviceNumber",),
+    "SimulationParameters": ("DeviceNumber", "BubbleBlockSize"),
     "Microbubble": ("BatchSize", "UseParfor"),
     "Transducer": ("OnGrid", "IntegrationDensity"),
     "Geometry": ("GeometriesPath",),
