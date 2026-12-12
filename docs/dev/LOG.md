@@ -186,3 +186,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
   - Max relative difference: p ≤ 9.1e-16 and RF ≤ 7.4e-16 in double; p ≤ 1.9e-13 and RF ≤ 2.4e-12 in single.
   - Propagation speedup: ×4–4.4 gridded and ×20–41 exact on the test case; ×8.7 gridded and ×64 exact on the benchmark (1000 bubbles, 864 points, single).
   - On the GPU the exact path is faster than the gridded one (gridded loops per source in small blocks): candidate for wave 2 / 1.x (e.g. exact by default on GPU, or a batched gridded kernel). M2 is done.
+
+## 2026-12-12 — v1 one-frame `*_full` runs (B-322)
+- renal_full (10 frames, Mac): RF total 8.6e-7, bubble part 3.9e-7 × max, DAS 5.4e-8: pass. Ground truth 6.0e-9 m on 2 of 500 bubbles (stream 2), over the 1e-9 m class: same cause as B-321; the class decision is open with the developer.
+- The Mac runs of `brain_full` and `pipe_full` take hours (MATLAB references), so they now run with `--frames 1`. pipe_full crashed in the DAS comparison (B-322, fixed); its RF outputs were already on disk.

@@ -232,7 +232,8 @@ def matlab_das(eng: Any, folder: Path, settings: Path) -> tuple[np.ndarray, np.n
         np.asarray(eng.workspace[k], dtype=np.float64) for k in ("pyp_I__", "pyp_x__", "pyp_y__")
     )
     eng.eval("clear pyp_I__ pyp_x__ pyp_y__", nargout=0)
-    return out  # type: ignore[return-value]
+    # MATLAB drops a trailing singleton dimension: one frame comes back 2-D (B-322)
+    return (np.atleast_3d(out[0]), out[1], out[2])
 
 
 def bubble_errors_vs_total(ref: list, py: list, t_py: list, t_ref: list) -> np.ndarray:
@@ -322,6 +323,7 @@ def run_case(
             )
         ),
     }
+    (root / f"{case.name}_result.json").write_text(json.dumps(res, indent=2))  # RF numbers kept
     if das:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

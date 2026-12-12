@@ -581,3 +581,7 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Where: `brain_ci` (mouse brain): 1 of 40 bubbles, one entry (last pulse of the last frame, stream number 2 after outlet re-entry): 4.1e-10 m = 3.2e-3 of the brain mesh cell (1.28e-7 m). All other positions, stream numbers, radii and velocities equal to 1e-12. Renal tree 6.6e-13 cells and pipe 2.2e-13 cells.
 - Decision (user, 2026-12-02, D-42 amended): the ground-truth position tolerance is 1e-9 m absolute (replaces 1e-9 cells); brain passes.
 - Cause: ode23 step selection (`RelTol` 1e-3 error control) amplifies rounding differences over a long streamline; same stream, same RNG. Not probed (D-12). 4e-10 m is λ/2e5 at 18 MHz: no acoustic effect.
+
+## B-322 — v1 one-frame cases: MATLAB returns a 2-D DAS image (fixed)
+- Where: `tools/v1/run_case.py pipe_full --frames 1` (2026-12-12): all stages ran, then the DAS comparison raised a broadcast error, (124,250,1) vs (124,250). MATLAB drops a trailing singleton dimension, so `DAS_reconstruction` returns 2-D for one frame.
+- Fix: `cases.matlab_das` returns `np.atleast_3d` of the image. `run_case` now writes `<case>_result.json` before the DAS stage, so an error there keeps the RF numbers. Test tooling only; pyproteus itself is unchanged.
