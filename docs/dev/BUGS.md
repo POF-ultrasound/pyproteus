@@ -585,3 +585,11 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-322 — v1 one-frame cases: MATLAB returns a 2-D DAS image (fixed)
 - Where: `tools/v1/run_case.py pipe_full --frames 1` (2026-12-12): all stages ran, then the DAS comparison raised a broadcast error, (124,250,1) vs (124,250). MATLAB drops a trailing singleton dimension, so `DAS_reconstruction` returns 2-D for one frame.
 - Fix: `cases.matlab_das` returns `np.atleast_3d` of the image. `run_case` now writes `<case>_result.json` before the DAS stage, so an error there keeps the RF numbers. Test tooling only; pyproteus itself is unchanged.
+
+## B-323 — brain_full DAS, same RF through both beamformers: one pixel at depth 0 differs (open)
+- Where: `brain_full --frames 1` (2026-12-12), image 303 × 767. Every pixel matches to ≤ 1e-8 × peak except one: row 0 (depth 0), column 550. There MATLAB gives exactly 0 (−Inf dB), and pyproteus gives 1.2e-4 × peak (−78 dB). Row 0 is almost all −Inf in both (MATLAB 1145 −Inf pixels, pyproteus 1144). The gate is 1e-6 (D-18); brain_ci passed at 6.4e-8.
+- Likely an edge case: at depth 0 a delay falls exactly on the boundary of the valid sample range, and the two codes treat that boundary differently (inclusive vs exclusive). Not investigated yet.
+
+## B-324 — brain_full DAS end to end: 2.3e-2 × peak, over the 1e-2 bound (explained: pulse inversion amplifies the k-Wave floor)
+- Where: `brain_full --frames 1`. The RF per pulse matches to 7.1e-7 × max. After pulse inversion, the summed RF is only 8.6e-6 of a pulse's peak, so the same absolute error becomes 10 % of the summed RF; in the image it is 2.3e-2 × peak. pipe_full: summed RF 1.8e-4 of peak, error 3.5e-3. Same mechanism as B-320 (k-Wave floor ≈ 5e-7 × max divided by the signal fraction).
+- End to end has no parity class of its own (v1-real-data: "none (bound 1e-2)"). Proposed: report it as a diagnostic, with the summed-RF fraction next to it; developer to decide.
