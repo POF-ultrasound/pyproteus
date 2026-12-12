@@ -27,9 +27,13 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
 - **Memory and speed**: one-way recording trimmed on disk per run, bubble blocks
   (`SimulationParameters.BubbleBlockSize`), threaded CPU receive; results unchanged
   (`docs/dev/performance-scaling.md`).
-- **Example notebooks and paper-figure scripts**: three notebooks in `examples/` (end to end, streamlines,
-  paper figures; more per run mode to follow) and `tools/v1/figures/` (`docs/dev/v1-paper-figure.md`;
-  only Part I Fig. 7 reproduced so far).
+- **Example notebooks**: one per run mode and use case in `examples/` (index `examples/README.md`):
+  hybrid RF from a geometry, full vs hybrid, pressure field, DAS options and pulsing schemes, single
+  bubble, running at scale with the CLI; plus end to end (renal tree), streamlines and paper figures.
+  They share a tiny pipe case (`examples/example_case.py`), run on a laptop CPU in minutes and are
+  executed in CI (`pytest -m notebooks`).
+- **Paper-figure scripts**: `tools/v1/figures/` (`docs/dev/v1-paper-figure.md`; only Part I Fig. 7
+  reproduced so far).
 
 ### Parity status
 - Every ported function has an oracle test (same inputs through MATLAB and Python); measured error

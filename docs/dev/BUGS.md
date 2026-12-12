@@ -594,3 +594,14 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 ## B-324 — brain_full DAS end to end: 2.3e-2 × peak, over the 1e-2 bound (explained: pulse inversion amplifies the k-Wave floor)
 - Where: `brain_full --frames 1`. The RF per pulse matches to 7.1e-7 × max. After pulse inversion, the summed RF is only 8.6e-6 of a pulse's peak, so the same absolute error becomes 10 % of the summed RF; in the image it is 2.3e-2 × peak. pipe_full: summed RF 1.8e-4 of peak, error 3.5e-3. Same mechanism as B-320 (k-Wave floor ≈ 5e-7 × max divided by the signal fraction).
 - End to end has no parity class of its own (v1-real-data: "none (bound 1e-2)"). Proposed: report it as a diagnostic, with the summed-RF fraction next to it; developer to decide.
+
+## B-330 — `pyproteus streamlines --flow` placed the ground truth twice (fixed)
+- Where: `cli/main.py` (`streamlines --flow`), with `main_RF`/`pyproteus run` (`acoustic.setup.transform_microbubbles`).
+- Symptom: with settings whose derived `Geometry.Center` is set (any file from `settings new`), `run` found no bubble in the grid and failed (`cannot reshape array of size 0`, B-331). The ground truth held positions already in the simulation frame.
+- Cause: the command built the flow placement with `Placement.from_geometry` (scale, `BoundingBox.Center`, `Rotation`, `Center`), and `main_RF` applies the same placement to the ground truth again (PROTEUS convention: ground truth in the vessel frame). The validation case and the CLI test used an identity placement (centre 0, rotation eye, derived fields stored), which hid it.
+- Fix: the command applies only the unit (`Placement(length_scale=STLunit)`); the ground truth stays in the vessel frame, in metres, and `main_RF` places it like the STL. Test: `tests/unit/test_cli.py::test_streamlines_general_flow_vessel_frame` (rotation and a real `Center`; fails on the old code). Python users of `load_flow` do the same (`examples/01_hybrid_rf.ipynb`).
+
+## B-331 — a frame with no bubble in the grid crashes the RF simulation (open)
+- Where: `acoustic.main._simulate_frame` → `hybrid_simulator` → `homogeneous.propagate_homogeneous` (`mass_source.reshape(0, -1)`).
+- Symptom: `ValueError: cannot reshape array of size 0 into shape (0,newaxis)` when all bubbles of a frame/pulse are outside the grid (e.g. after they leave the bounding box).
+- Expected: the RF of that frame is the transmit and tissue echo alone. Tried in the notebooks PR and reverted: skipping the bubble stage when the frame has no bubble moves the failure to `compute_RF` (`sensor_weights @ p` with 0 rows in the transducer data of the first-run recording, hybrid and full); cause not traced. MATLAB behaviour not checked.

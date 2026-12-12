@@ -74,4 +74,54 @@ jobs:
           done
           exit 1
       - name: Tests (oracle tests skip without MATLAB)
-        run: python -m pytest -m "not oracle" -n auto
+        run: python -m pytest -m "not oracle and not notebooks" -n auto
+
+  notebooks:
+    name: example notebooks (ubuntu, py3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: conda-incubator/setup-miniconda@v3  # runners no longer ship conda; sets $CONDA
+        with:
+          miniforge-version: latest
+          auto-activate-base: false
+      - name: k-Wave runtime libraries
+        # The Linux k-Wave binary links Ubuntu 22.04's HDF5 1.10 sonames (libhdf5_serial.so.103,
+        # libhdf5_serial_hl.so.100), absent on newer runners (B-188): use the repo's isolated
+        # conda prefix and wrappers (tools/m3/setup_linux_libs.sh, tools/m3/bin).
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libfftw3-dev libgomp1
+          test -x "$CONDA/bin/conda" || { echo "no conda at '$CONDA'"; exit 1; }
+          CONDA_EXE="$CONDA/bin/conda" sh tools/m3/setup_linux_libs.sh
+          echo "PYPROTEUS_KWAVE_BINARY=$GITHUB_WORKSPACE/tools/m3/bin" >> "$GITHUB_ENV"
+      - name: Install
+        run: python -m pip install -e ".[dev,notebooks]"
+      - name: k-Wave binary folder
+        id: kwbin
+        shell: bash
+        run: echo "dir=$(python -c "import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec('kwave').origin).parent / 'bin')")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.kwbin.outputs.dir }}
+          key: kwave-bin-${{ runner.os }}-k-wave-python-0.6.2
+      - name: Fetch k-Wave binaries (with retries)
+        shell: bash
+        run: |
+          for i in 1 2 3 4; do
+            python -c "import kwave" && exit 0
+            echo "k-Wave binary download failed (attempt $i), retrying in 30 s"
+            sleep 30
+          done
+          exit 1
+      - name: Check the k-Wave binary starts
+        run: tools/m3/bin/kspaceFirstOrder-OMP --version
+      - name: Execute the notebooks
+        env:
+          PYPROTEUS_EXAMPLES_QUICK: "1"  # smaller grid and fewer bubbles (examples/example_case.py)
+        run: python -m pytest tests/examples -m notebooks -n 2 --durations=0

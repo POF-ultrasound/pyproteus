@@ -451,7 +451,10 @@ def streamlines(
     if flow:
         from pyproteus.flow import Placement, generate_trajectories, load_flow
 
-        placement = Placement.from_geometry(s.Geometry)
+        # The ground truth stays in the vessel frame (metres), as PROTEUS streamlines:
+        # main_RF places it like the STL (BoundingBox.Center, Rotation, Center), so only
+        # the unit is applied here (B-330).
+        placement = Placement(length_scale=_scalar(s.Geometry.STLunit or 1.0))
         if length_scale is not None:
             from dataclasses import replace
 

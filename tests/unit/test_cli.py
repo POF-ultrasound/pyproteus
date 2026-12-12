@@ -323,6 +323,45 @@ def test_streamlines_general_flow(tiny, tmp_path: Path) -> None:
     )  # same seed, same bubbles
 
 
+def test_streamlines_general_flow_vessel_frame(tiny, tmp_path: Path) -> None:
+    """B-330: the ground truth is in the vessel frame; main_RF applies the placement.
+
+    With derived settings (``Geometry.Center`` set) and a rotation, the positions must not
+    be placed: only ``STLunit`` scales them (here mm -> m)."""
+    meshio = pytest.importorskip("meshio")
+    from pyproteus.acoustic.setup import transform_microbubbles
+    from pyproteus.config import update_derived_settings
+    from pyproteus.flow import rotation_matrix
+    from tests.unit.flow_cases import pipe_mesh, poiseuille
+
+    pts, cells = pipe_mesh(radius=1e-3, length=4e-3, n=4, nz=6, kind="tetra")
+    mesh = meshio.Mesh(pts * 1e3, cells, point_data={"u": poiseuille(pts, 1e-3, 0.2) * 1e3})
+    vtu = tmp_path / "pipe_mm.vtu"
+    meshio.write(vtu, mesh)
+    s = load_settings_json(TINY)
+    s.Microbubble.Number = 8.0
+    s.Acquisition.NumberOfFrames = 2.0
+    s.Acquisition.NumberOfPulses = 1.0
+    s.Acquisition.FrameRate = 100.0
+    s.Geometry.Rotation = rotation_matrix([90, 0, 0])  # pipe axis z -> y (lateral)
+    s.Geometry.STLunit = 1e-3
+    s.Geometry.BoundingBox.Center = np.array([[0.0], [0.0], [2e-3]])
+    s = update_derived_settings(s)
+    assert float(s.Geometry.Center[0, 0]) > 1e-3  # a real placement (start depth)
+    f = tmp_path / "flow.toml"
+    save_settings_toml(s, f)
+    out = tmp_path / "gt.h5"
+    invoke("streamlines", f, "--flow", vtu, "--out", out, "--seed", 3)
+    p = read_ground_truth(out).positions.reshape(-1, 3)
+    assert np.hypot(p[:, 0], p[:, 1]).max() <= 1e-3 * (1 + 1e-9)  # vessel frame, metres
+    assert p[:, 2].min() >= -1e-12 and p[:, 2].max() <= 4e-3 + 1e-12
+    placed = transform_microbubbles(
+        {"Points": p, "Velocity": np.zeros_like(p), "Radius": np.ones(len(p))}, s.Geometry
+    )["points"]
+    d = s.Geometry.Domain
+    assert (placed[:, 0] > d.Xmin).all() and (placed[:, 0] < d.Xmax).all()
+
+
 def _again(settings: Path, vtu: Path, out: Path) -> Path:
     invoke("streamlines", settings, "--flow", vtu, "--out", out, "--seed", 3)
     return out

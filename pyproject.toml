@@ -39,6 +39,8 @@ gui = ["nicegui>=2"]
 flow = ["meshio>=5.3"]
 # MATLAB Engine for R2025a; needs a local MATLAB install and Python <=3.12.
 oracle = ["matlabengine==25.1.*"]
+# Execute the example notebooks (examples/*.ipynb) and their plots.
+notebooks = ["nbclient>=0.10", "nbformat>=5.9", "ipykernel>=6", "matplotlib>=3.8"]
 docs = ["mkdocs-material>=9", "mkdocstrings[python]>=0.25"]
 dev = [
     "meshio>=5.3",
@@ -71,6 +73,7 @@ markers = [
     "oracle: compares against MATLAB PROTEUS through the MATLAB Engine (needs MATLAB; skipped otherwise)",
     "slow: long-running test",
     "gpu: needs CuPy and a CUDA device (skipped otherwise; run on the cluster, D-16)",
+    "notebooks: executes the example notebooks (needs the notebooks extra; CI: ubuntu job)",
 ]
 xfail_strict = true
 filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
