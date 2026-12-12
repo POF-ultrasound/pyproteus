@@ -323,7 +323,8 @@ def run_case(
             )
         ),
     }
-    (root / f"{case.name}_result.json").write_text(json.dumps(res, indent=2))  # RF numbers kept
+    # RF numbers kept if the DAS stage fails; "partial" is dropped by the final write
+    (root / f"{case.name}_result.json").write_text(json.dumps({**res, "partial": True}, indent=2))
     if das:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
