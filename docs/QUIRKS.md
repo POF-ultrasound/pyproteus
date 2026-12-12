@@ -223,4 +223,5 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - MATLAB: `delay-and-sum/compute_das_matrix.m` (oracle commit 8d37938): `alpha = atan(abs(y_el-Y)./X); v(alpha > alpha_th) = 0`.
 - Behaviour: at depth `X = 0`, every element gives `atan(Inf) = pi/2` and is excluded, except an element whose lateral position equals the pixel's exactly. There `atan(0/0)` is NaN, `NaN > alpha_th` is false, and the element is kept. Whether a pixel coincides with an element depends on the last ulp of the colon-operator pixel axis, so the two codes can disagree on that one pixel (B-323, brain_full: y = 2.85 mm vs element 92, 4e-19 m). Not reproduced at ulp level (D-12).
 - Ported in: `pyproteus.reconstruction.das.compute_das_matrix` (same NaN rule; `abs_depth_angle` uses `arctan2`).
+- Fixed upstream: PROTEUS `revamp` branch (PROTEUS-SIM/PROTEUS#9, commit 041e4bd, 2026-12-12). Both beamformers there drop pixels that are not strictly in front of an element. The oracle (8d37938) and pyproteus keep the old rule.
 - Test: none (ulp tie, D-12); the real-data DAS gate (`tools/v1/cases.py`) leaves out pixels at depth exactly 0.
