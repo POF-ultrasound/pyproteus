@@ -232,7 +232,8 @@ def matlab_das(eng: Any, folder: Path, settings: Path) -> tuple[np.ndarray, np.n
         np.asarray(eng.workspace[k], dtype=np.float64) for k in ("pyp_I__", "pyp_x__", "pyp_y__")
     )
     eng.eval("clear pyp_I__ pyp_x__ pyp_y__", nargout=0)
-    return out  # type: ignore[return-value]
+    # MATLAB drops a trailing singleton dimension: one frame comes back 2-D (B-322)
+    return (np.atleast_3d(out[0]), out[1], out[2])
 
 
 def bubble_errors_vs_total(ref: list, py: list, t_py: list, t_ref: list) -> np.ndarray:
@@ -322,6 +323,8 @@ def run_case(
             )
         ),
     }
+    # RF numbers kept if the DAS stage fails; "partial" is dropped by the final write
+    (root / f"{case.name}_result.json").write_text(json.dumps({**res, "partial": True}, indent=2))
     if das:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -337,11 +340,13 @@ def run_case(
             img_pp, _, _ = das_reconstruction(root / "py" / "rf", sfile, proteus_compat=True)
         stamp("python_das")
         lm = linear_image(img_m)
+        # Pixels at depth exactly 0 are left out: their apodization is an ulp tie (Q-243, B-323)
+        deep = np.asarray(xm).ravel() > 0
         res["das"] = {
             "shape": list(lm.shape),
             "axes_equal": bool(np.allclose(xp, xm.ravel()) and np.allclose(yp, ym.ravel())),
-            "same_rf_max_abs": float(np.abs(linear_image(img_pm) - lm).max()),
-            "end_to_end_max_abs": float(np.abs(linear_image(img_pp) - lm).max()),
+            "same_rf_max_abs": float(np.abs(linear_image(img_pm) - lm)[deep].max()),
+            "end_to_end_max_abs": float(np.abs(linear_image(img_pp) - lm)[deep].max()),
         }
         np.savez_compressed(
             root / f"{case.name}_images.npz", matlab=img_m, py_same_rf=img_pm, py=img_pp, x=xm, y=ym

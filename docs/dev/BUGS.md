@@ -582,6 +582,19 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Decision (user, 2026-12-02, D-42 amended): the ground-truth position tolerance is 1e-9 m absolute (replaces 1e-9 cells); brain passes.
 - Cause: ode23 step selection (`RelTol` 1e-3 error control) amplifies rounding differences over a long streamline; same stream, same RNG. Not probed (D-12). 4e-10 m is λ/2e5 at 18 MHz: no acoustic effect.
 
+## B-322 — v1 one-frame cases: MATLAB returns a 2-D DAS image (fixed)
+- Where: `tools/v1/run_case.py pipe_full --frames 1` (2026-12-12): all stages ran, then the DAS comparison raised a broadcast error, (124,250,1) vs (124,250). MATLAB drops a trailing singleton dimension, so `DAS_reconstruction` returns 2-D for one frame.
+- Fix: `cases.matlab_das` returns `np.atleast_3d` of the image. `run_case` now writes `<case>_result.json` before the DAS stage, so an error there keeps the RF numbers. Test tooling only; pyproteus itself is unchanged.
+
+## B-323 — brain_full DAS, same RF through both beamformers: one pixel at depth 0 differs (closed: ulp tie, Q-243)
+- Where: `brain_full --frames 1` (2026-12-12), image 303 × 767. Every pixel matches to ≤ 1e-8 × peak except one: row 0 (depth 0), column 550. There MATLAB gives exactly 0 (−Inf dB), and pyproteus gives 1.2e-4 × peak (−78 dB). Row 0 is almost all −Inf in both (MATLAB 1145 −Inf pixels, pyproteus 1144). The gate is 1e-6 (D-18); brain_ci passed at 6.4e-8.
+- Cause (investigated 2026-12-12): the apodization angle in `compute_das_matrix.m` is `alpha = atan(|y_el - Y| / X)`. At depth `X = 0` it is `atan(Inf) = pi/2`, above the pi/3 threshold, so the element is excluded. The exception is a pixel exactly on an element: there it is `atan(0/0) = NaN`, `NaN > pi/3` is false, and that one element is kept. Pixel y = 2.85 mm coincides with element 92 of the L22-14v to 4e-19 m, one ulp. The pixel axis comes from the colon operator, and the two codes' axes differ at the ulp, so this exact match lands differently in each: pyproteus keeps the element, MATLAB drops it. This is an ulp tie in a degenerate pixel (on the transducer face, depth exactly 0). Under D-12 it is not to be reproduced.
+- Decision (user, 2026-12-12): closed as an ulp tie, recorded as Q-243. The real-data DAS check (`tools/v1/cases.py`) leaves out pixels at depth exactly 0. pyproteus is unchanged.
+
+## B-324 — brain_full DAS end to end: 2.3e-2 × peak, over the 1e-2 bound (explained: pulse inversion amplifies the k-Wave floor)
+- Where: `brain_full --frames 1`. The RF per pulse matches to 7.1e-7 × max. After pulse inversion, the summed RF is only 8.6e-6 of a pulse's peak, so the same absolute error becomes 10 % of the summed RF; in the image it is 2.3e-2 × peak. pipe_full: summed RF 1.8e-4 of peak, error 3.5e-3. Same mechanism as B-320 (k-Wave floor ≈ 5e-7 × max divided by the signal fraction).
+- End to end has no parity class of its own (v1-real-data: "none (bound 1e-2)"). Proposed: report it as a diagnostic, with the summed-RF fraction next to it; developer to decide.
+
 ## B-330 — `pyproteus streamlines --flow` placed the ground truth twice (fixed)
 - Where: `cli/main.py` (`streamlines --flow`), with `main_RF`/`pyproteus run` (`acoustic.setup.transform_microbubbles`).
 - Symptom: with settings whose derived `Geometry.Center` is set (any file from `settings new`), `run` found no bubble in the grid and failed (`cannot reshape array of size 0`, B-331). The ground truth held positions already in the simulation frame.
