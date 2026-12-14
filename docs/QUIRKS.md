@@ -102,7 +102,7 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Ported in: `pyproteus.reconstruction.compute_das_matrix`.
 - Test: `tests/oracle/test_das.py::test_compute_das_matrix_realistic` (axial grid with `X < 0` and `X = 0`), `tests/unit/test_reconstruction.py::test_compute_das_matrix_matches_brute_force`.
 - Planned fix (1.x, developer D-18: keep in 1.0): use `abs(X)` or drop pixels with `X ≤ 0` (the general beamformer uses `atan2` with a threshold on `|alpha|`).
-- 1.1 (D-41): **drop in 1.1** · cost: precision (DAS pixels at or above the array face) · native: `atan2(|Δy|, X)` as the general beamformer — **implemented** (`das_abs_depth_angle`).
+- 1.1 (D-41): **drop in 1.1** · cost: precision (DAS pixels at or above the array face) · native: `atan2(|Δy|, X)` as the general beamformer — **implemented** (`das_abs_depth_angle`); with it, `das_face_mask` drops pixels with `X <= 0` (Q-243).
 
 ## Q-80 — any `Configuration` other than exactly `'Curved'` gives a linear array
 - MATLAB: `GUIfunctions/get_element_geometry.m` (`is_curved`: `strcmp(Transducer.Configuration,'Curved')`).
@@ -223,5 +223,6 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - MATLAB: `delay-and-sum/compute_das_matrix.m` (oracle commit 8d37938): `alpha = atan(abs(y_el-Y)./X); v(alpha > alpha_th) = 0`.
 - Behaviour: at depth `X = 0`, every element gives `atan(Inf) = pi/2` and is excluded, except an element whose lateral position equals the pixel's exactly. There `atan(0/0)` is NaN, `NaN > alpha_th` is false, and the element is kept. Whether a pixel coincides with an element depends on the last ulp of the colon-operator pixel axis, so the two codes can disagree on that one pixel (B-323, brain_full: y = 2.85 mm vs element 92, 4e-19 m). Not reproduced at ulp level (D-12).
 - Ported in: `pyproteus.reconstruction.das.compute_das_matrix` (same NaN rule; `abs_depth_angle` uses `arctan2`).
-- Fixed upstream: PROTEUS `revamp` branch (PROTEUS-SIM/PROTEUS#9, commit 041e4bd, 2026-12-12). Both beamformers there drop pixels that are not strictly in front of an element. The oracle (8d37938) and pyproteus keep the old rule.
-- Test: none (ulp tie, D-12); the real-data DAS gate (`tools/v1/cases.py`) leaves out pixels at depth exactly 0.
+- Fixed upstream: PROTEUS `revamp` branch (PROTEUS-SIM/PROTEUS#9, commits 041e4bd and b18526e, 2026-12-14). After review (R. Zorgdrager), one pixel mask instead of a per-element plane test: pixels on or behind the transducer face keep no element (on or inside the circle of curvature for a curved array, at or above the element plane for a linear one; `X <= 0` in `compute_das_matrix`). The oracle (8d37938) keeps the old rule.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (DAS pixels on the transducer face) · native: the upstream face mask in both beamformers — **implemented** (`das_face_mask`, also the Q-102 planned fix).
+- Test: `tests/unit/test_reconstruction.py::test_pixels_on_the_transducer_face`, `tests/unit/test_compat.py::test_q102_q243_and_linear_interpolation_in_the_reference_das_matrix`; no oracle test (ulp tie, D-12). The real-data DAS gate (`tools/v1/cases.py`) leaves out pixels at depth exactly 0.

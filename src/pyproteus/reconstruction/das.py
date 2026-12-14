@@ -282,6 +282,7 @@ def compute_das_matrix(
     interpolation: str | None = None,
     block_size: int = DEFAULT_BLOCK_SIZE,
     abs_depth_angle: bool | None = None,
+    face_mask: bool | None = None,
 ) -> sp.csr_array:
     """Reference delay-and-sum matrix for a linear array (``compute_das_matrix.m``).
 
@@ -301,12 +302,19 @@ def compute_das_matrix(
     beamformer's, so pixels above the array face (``X < 0``) keep no element and
     a pixel on it (``X = 0``) only the element below it.
 
+    ``face_mask`` (Q-102, Q-243 fix; default from the compat mode, off under
+    ``"matlab"``): pixels on or behind the transducer face (``X <= 0``) keep no
+    element, the linear case of :func:`compute_das_matrix_general`'s mask. A
+    pixel on an element has no defined direction, so without it the result
+    there depends on the last bit of the coordinates.
+
     ``interpolation``: ``'nearest'`` (MATLAB) or ``'linear'`` (D-20: weights
     split between the two samples around the delay); default from the compat
     mode (``'nearest'`` under ``"matlab"``, ``'linear'`` under ``"native"``).
     """
     interpolation = resolve("interpolation", interpolation)
     abs_depth_angle = resolve("das_abs_depth_angle", abs_depth_angle)
+    face_mask = resolve("das_face_mask", face_mask)
     t = _row(t)
     y = _row(y)
     x = _row(x)
@@ -343,6 +351,8 @@ def compute_das_matrix(
             else:
                 alpha = np.arctan(np.abs(y_el - Y) / X)
         v = (~(alpha > alpha_th)).astype(np.float64)
+        if face_mask:
+            v[X[:, 0] <= 0, :] = 0
         r, cidx, val = _block_entries(p, s, v, Nt, interpolation)
         rows.append(r)
         cols.append(cidx)
@@ -358,6 +368,7 @@ def compute_das_matrix_general(
     interpolation: str | None = None,
     proteus_compat: bool = False,
     block_size: int = DEFAULT_BLOCK_SIZE,
+    face_mask: bool | None = None,
 ) -> sp.csr_array:
     """General delay-and-sum matrix (``compute_das_matrix_general.m``).
 
@@ -377,6 +388,14 @@ def compute_das_matrix_general(
     insonified only by switched-off elements (:func:`transmit_apodization_weight`,
     D-21 (amended)). ``proteus_compat=True``
     ignores it, as PROTEUS does (``docs/PARITY.md``, D-21 (amended)).
+
+    Pixels behind a curved array (inside the circle of curvature) keep no
+    element. ``face_mask`` (Q-243 fix; default from the compat mode, off under
+    ``"matlab"``) closes that mask and extends it to linear arrays: pixels on or
+    behind the transducer face (on or inside the circle, or at or above the
+    element plane) keep no element. A pixel on an element has no defined
+    direction (``atan2(0, 0) = 0``), so without it the result there depends on
+    the last bit of the coordinates.
     """
     x = _row(_field(recon, "x"))
     y = _row(_field(recon, "y"))
@@ -385,6 +404,7 @@ def compute_das_matrix_general(
     Fs = float(_field(recon, "Fs"))
     alpha_th = float(_field(recon, "alpha_th"))
     interpolation = resolve("interpolation", interpolation)
+    face_mask = resolve("das_face_mask", face_mask)
     _check_interpolation(interpolation)
     apodization = _field(recon, "apodization", "cosine")
     if apodization not in ("cosine", "binary"):
@@ -430,9 +450,13 @@ def compute_das_matrix_general(
         else:
             v = np.ones((p.size, Nelem))
         v[np.abs(alpha) > alpha_th] = 0
+        # No pixels behind the transducer face; on it too with face_mask (Q-243):
         if np.isfinite(radius):
-            inside = (Y**2 + (X - center) ** 2 < radius**2).reshape(-1)
-            v[inside, :] = 0
+            r2 = Y**2 + (X - center) ** 2
+            behind = r2 <= radius**2 if face_mask else r2 < radius**2
+            v[behind.reshape(-1), :] = 0
+        elif face_mask:
+            v[X[:, 0] <= x_el.max(), :] = 0  # at or above the element plane
         if tx_apod is not None:
             w_tx = transmit_apodization_weight(X[:, 0], Y[:, 0], tr_apod, {**tx, "apod": tx_apod})
             v = v * w_tx[:, None]

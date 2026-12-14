@@ -64,6 +64,7 @@ OPTIONS: dict[str, tuple[Any, Any]] = {
     "segers_table_closed_ends": (False, True),  # Q-120
     "zero_based_time_to_peak": (False, True),  # Q-100 (index part)
     "das_abs_depth_angle": (False, True),  # Q-102
+    "das_face_mask": (False, True),  # Q-102, Q-243
     "validate_pulse_amplitude": (False, True),  # Q-82
     "validate_size_distribution": (False, True),  # Q-84
     "staggered_source": (False, True),  # Q-150

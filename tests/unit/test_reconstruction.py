@@ -183,6 +183,30 @@ def test_general_curved_ignores_pixels_inside_circle() -> None:
     assert not used[inside].any() and used[~inside].any()
 
 
+@pytest.mark.parametrize("face_mask", [False, True])
+def test_pixels_on_the_transducer_face(face_mask) -> None:
+    """Q-243: a depth-0 pixel on an element keeps that element (PROTEUS 1.0),
+    and no element with ``face_mask``, in both beamformers; deeper pixels are
+    unchanged."""
+    recon, tr = general_linear(8)
+    recon["x"] = np.concatenate([[0.0], recon["x"]])
+    recon["y"] = recon["y"].copy()
+    recon["y"][0] = tr["y_el"][2]  # a pixel exactly on an element
+    args = (recon["t"], recon["y"], recon["x"], tr["y_el"], C, FS, np.inf)
+    M0 = compute_das_matrix(*args, face_mask=face_mask)
+    M1 = compute_das_matrix_general(recon, tr, {}, face_mask=face_mask)
+    Nx, Ny = recon["x"].size, recon["y"].size
+    face0 = np.arange(Ny)  # reference rows iy + Ny*ix at ix = 0
+    face1 = np.arange(Ny) * Nx  # general rows ix + Nx*iy at ix = 0
+    expected = 0 if face_mask else 1
+    assert M0[face0].nnz == expected and M1[face1].nnz == expected
+    deep0 = compute_das_matrix(*args, face_mask=not face_mask)
+    deep1 = compute_das_matrix_general(recon, tr, {}, face_mask=not face_mask)
+    deep = np.setdiff1d(np.arange(Nx * Ny), face1)
+    assert (M0[Ny:] != deep0[Ny:]).nnz == 0
+    assert (M1[deep] != deep1[deep]).nnz == 0
+
+
 def test_general_samples_stay_within_their_element() -> None:
     recon, tr = general_linear(8, t=(np.arange(61) + 199) / FS)
     M = compute_das_matrix_general(recon, tr, {"focus": np.inf, "steer": 0.17}).tocoo()
