@@ -202,7 +202,7 @@ def test_q100_time_to_peak_zero_based() -> None:
     assert time_to_peak(tx, tr, zero_based=True) == pytest.approx(10 / 100e6)
 
 
-def test_q102_and_linear_interpolation_in_the_reference_das_matrix() -> None:
+def test_q102_q243_and_linear_interpolation_in_the_reference_das_matrix() -> None:
     from pyproteus.reconstruction import compute_das_matrix
 
     t = np.arange(64) / 10e6
@@ -217,7 +217,10 @@ def test_q102_and_linear_interpolation_in_the_reference_das_matrix() -> None:
         N = compute_das_matrix(*args).tocsr()
         L = compute_das_matrix(*args, interpolation="nearest").tocsr()
     rows = np.diff(L.indptr).tolist()
-    assert rows[:2] == [0, 1]  # atan2: nothing above the face, the element below on it
+    assert rows[:2] == [0, 0]  # face mask (Q-243): nothing on or above the face
+    with compat_mode("native"):
+        A = compute_das_matrix(*args, interpolation="nearest", face_mask=False).tocsr()
+    assert np.diff(A.indptr).tolist()[:2] == [0, 1]  # atan2 alone keeps the element below
     assert rows[2] == nnz_per_pixel[2]  # pixels below the face unchanged
     assert np.diff(N.indptr)[2] == 2 * rows[2]  # native default: linear (two samples)
     assert N.sum() == pytest.approx(L.sum())

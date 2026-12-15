@@ -350,11 +350,21 @@ def _das_reconstruction(
     t = das_time_axis(Nt, S.SimulationParameters, S.Transducer, S.Transmit, c)
     tgc = time_gain_compensation(t, S.Medium, f0, c)
     abs_angle = resolve("das_abs_depth_angle")
-    key = _cache_key("reference", t, y, x, y_el, c, Fs, focus, interpolation, abs_angle)
+    face_mask = resolve("das_face_mask")
+    key = _cache_key("reference", t, y, x, y_el, c, Fs, focus, interpolation, abs_angle, face_mask)
     M = cached_das_matrix(
         key,
         lambda: compute_das_matrix(
-            t, y, x, y_el, c, Fs, focus, interpolation=interpolation, abs_depth_angle=abs_angle
+            t,
+            y,
+            x,
+            y_el,
+            c,
+            Fs,
+            focus,
+            interpolation=interpolation,
+            abs_depth_angle=abs_angle,
+            face_mask=face_mask,
         ),
         cache,
     )

@@ -153,8 +153,8 @@ def das_reconstruction_general(
     the pixels (D-21 (amended)); ``proteus_compat=True`` restores PROTEUS's behaviour
     (PARITY D-21 (amended)). ``cache``: reuse the DAS matrix of an identical call.
     ``compat``: as in :func:`~pyproteus.reconstruction.das_reconstruction` (the
-    general matrix has no Q-102 quirk; ``"native"`` changes the sampling and the
-    time to peak).
+    general matrix has no Q-102 quirk; ``"native"`` changes the sampling, the
+    time to peak and drops pixels on the transducer face, Q-243).
     """
     S = _settings(filename_parameters, folder)
     with compat_mode(compat if compat is not None else S.compat):
@@ -183,16 +183,22 @@ def _das_reconstruction_general(
         proteus_compat=proteus_compat,
     )
     tgc = time_gain_compensation(recon.t, S.Medium, float(S.Transmit.CenterFrequency), recon.c)
+    face_mask = resolve("das_face_mask")
     key = _cache_key(
         "general", recon.x, recon.y, recon.c, recon.t, recon.Fs, recon.alpha_th,
         recon.apodization, trans.x_el, trans.y_el, trans.azimuth, trans.center,
         trans.radius, tx.focus, tx.steer, tx.apod, tx.axis_delay, interpolation,
-        proteus_compat,
+        proteus_compat, face_mask,
     )  # fmt: skip
     M = cached_das_matrix(
         key,
         lambda: compute_das_matrix_general(
-            recon, trans, tx, interpolation=interpolation, proteus_compat=proteus_compat
+            recon,
+            trans,
+            tx,
+            interpolation=interpolation,
+            proteus_compat=proteus_compat,
+            face_mask=face_mask,
         ),
         cache,
     )
