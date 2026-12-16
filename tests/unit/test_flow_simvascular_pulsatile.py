@@ -312,6 +312,7 @@ def test_vmr_period_detection(case):
     assert m.field.period == pytest.approx(pv.PERIOD)
 
 
+@pytest.mark.filterwarnings("ignore:the flow series is coarse")  # 20 steps per cycle (B-334)
 def test_vmr_step_cap(model):
     """Every rk4_cfl call gets max_step = half the stored step, and a slow bubble's
     steps reach it (2 × RHS-time gap is a lower bound of its accepted steps)."""
@@ -322,6 +323,7 @@ def test_vmr_step_cap(model):
     assert h.max() >= 0.999 * cap
 
 
+@pytest.mark.filterwarnings("ignore:the flow series is coarse")  # 20 steps per cycle (B-334)
 def test_vmr_linear_vs_cubic(case):
     """20 steps per cycle: the two interpolations part by a few % of the path length
     (median; 3.3 % in the note's 300-bubble run), more for bubbles near branches."""
@@ -330,6 +332,7 @@ def test_vmr_linear_vs_cubic(case):
     assert 1e-4 < r["diff_rel_path_median"] < 0.1
 
 
+@pytest.mark.filterwarnings("ignore:the flow series is coarse")  # 20 steps per cycle (B-334)
 def test_vmr_tracking_reentry_walls_pressure(case):
     r = pv.tracking(case, 200, 31, 100.0)
     st = r["bench"]["stats"]

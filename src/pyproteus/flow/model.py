@@ -39,14 +39,40 @@ __all__ = ["FlowModel", "MeshSeriesField", "load_flow"]
 #: periodic series is taken to include the cycle's end point
 PERIOD_MATCH_TOL = 1e-3
 #: closing change (last step → step 0) over the smaller neighbouring step change
-#: (step 0 → 1, last-1 → last) below which the last step repeats the first (B-332);
-#: a warning between this and :data:`PERIOD_AMBIGUOUS`
+#: (step 0 → 1, last-1 → last) below which the last step repeats the first (B-332)
 PERIOD_CLOSED_RATIO = 0.25
+#: closing change over the smaller neighbouring step change from which, up to
+#: :data:`PERIOD_JUMP`, the cycle is stored without its end point; outside, a warning
 PERIOD_AMBIGUOUS = 0.5
+PERIOD_JUMP = 4.0
+#: ratio of quadratic-extrapolation errors (end point stored or not) below which the
+#: second opinion is decisive, and below which it makes a contrary verdict unsure
+#: (D-43; 0.6-0.7 never silently wrong on test sines and silent on test cycles)
+PERIOD_EXTRAPOLATION_RATIO = 0.25
+PERIOD_EXTRAPOLATION_VETO = 0.65
 #: largest velocity change between consecutive stored steps, relative to the peak
 #: speed, above which :func:`~pyproteus.flow.trajectories.generate_trajectories`
 #: warns that the series is coarse in time (B-334)
 COARSE_STEP_CHANGE = 0.25
+
+
+def _speed(u: np.ndarray) -> float:
+    """Largest pointwise speed of ``u`` (velocity rows, or scalars)."""
+    u = np.asarray(u)
+    return float(np.linalg.norm(u.reshape(u.shape[0], -1), axis=1).max(initial=0))
+
+
+def _dist(a: np.ndarray, b: np.ndarray) -> float:
+    return _speed(np.asarray(a) - np.asarray(b))
+
+
+def _warn_period(evidence: str, *, without_end: bool) -> None:
+    how = "without its end point" if without_end else "with its end point (last step = first)"
+    warnings.warn(
+        f"periodic series: cannot tell whether the last step repeats the first ({evidence}); "
+        f"taken as stored {how}; pass period=",
+        stacklevel=5,
+    )
 
 
 def _sub(loc: Location, sel: np.ndarray) -> Location:
@@ -63,10 +89,9 @@ class MeshSeriesField:
     Time: ``times`` strictly increasing. Non-periodic (default): defined on
     ``[t0, t_last]``, ``ValueError`` outside. Periodic: wrapped into one cycle;
     ``period=None`` detects it: ``t_last - t0`` when the last step repeats the
-    first (their difference is below a quarter of the neighbouring step changes),
-    else
-    ``t_last - t0 + mean step`` (cycle stored without its end point; the
-    closing interval interpolates back to step 0). One step: steady.
+    first, else ``t_last - t0 + mean step`` (cycle stored without its end point;
+    the closing interval interpolates back to step 0); warns when unsure
+    (:meth:`_detect_period`). One step: steady.
     ``interpolation="linear"`` (default) or ``"cubic"`` (Hermite with
     finite-difference slopes over the neighbouring steps, C¹ in time).
     """
@@ -98,6 +123,8 @@ class MeshSeriesField:
         self._cache_size = max(4, int(cache_size))
         self._loc: tuple[np.ndarray, Location] | None = None
         self.loads = 0
+        #: largest speed over the steps read so far
+        self.peak_speed = 0.0
         self.periodic = bool(periodic) and self.times.size > 1
         n = self.times.size
         span = float(self.times[-1] - self.times[0])
@@ -121,37 +148,72 @@ class MeshSeriesField:
 
     def _detect_period(self, span: float) -> float:
         """``span`` if the last stored step repeats the first (cycle stored with its end
-        point), else ``span + mean step`` (stored without it).
+        point), else ``span + mean step`` (stored without it). Warns when unsure: give
+        ``period=`` for real data.
 
-        Test (B-332): the closing change ``|u_0 - u_last|`` against the neighbouring
-        step changes ``|u_1 - u_0|`` and ``|u_last - u_last-1|`` (max norms). A repeated
-        end point differs from step 0 by far less than a step (closed: ratio to the
-        smaller neighbour below :data:`PERIOD_CLOSED_RATIO`, or identical within
-        :data:`PERIOD_MATCH_TOL` of the largest speed); a cycle stored without it
-        differs by about one step (open). Warns between :data:`PERIOD_CLOSED_RATIO`
-        and :data:`PERIOD_AMBIGUOUS`: give ``period=`` for real data when in doubt.
+        Two tests (B-332, D-43), with ``d(a, b)`` the largest pointwise speed of
+        ``a - b``:
+
+        * closing change ``d(u_last, u_0)`` against the neighbouring step changes
+          ``d(u_1, u_0)`` and ``d(u_last, u_last-1)``. A repeated end point differs from
+          step 0 by far less than a step: closed when identical within
+          :data:`PERIOD_MATCH_TOL` of the peak speed or below
+          :data:`PERIOD_CLOSED_RATIO` of the smaller neighbour. A cycle stored without
+          its end point differs by about a step: open from :data:`PERIOD_AMBIGUOUS`
+          to :data:`PERIOD_JUMP` times the smaller neighbour. Otherwise (half a step
+          or less; a jump at the seam next to a flat step) unsure, taken as open.
+        * second opinion (four steps or more): the last three steps extrapolated one
+          step forward and the first three one step back (quadratic). Stored without
+          its end point the next step is ``u_0`` and the previous ``u_last``; with it,
+          ``u_1`` and ``u_last-1``. When the smaller total error is below
+          :data:`PERIOD_EXTRAPOLATION_RATIO` of the larger, that hypothesis settles
+          an unsure first test, or overrides a sure one (then unsure: an extremum
+          between the last and first steps makes them nearly equal). Below
+          :data:`PERIOD_EXTRAPOLATION_VETO` against a sure first test, unsure.
         """
         n = self.times.size
         u0, ul = self.step(0)[0], self.step(n - 1)[0]
-        ref = max(float(np.abs(u0).max(initial=0)), float(np.abs(ul).max(initial=0)))
-        d_closed = float(np.abs(ul - u0).max(initial=0))
+        ref = max(_speed(u0), _speed(ul))
+        d_closed = _dist(ul, u0)
         open_period = span + span / (n - 1)
-        if ref == 0 or d_closed <= PERIOD_MATCH_TOL * ref:
+        if ref == 0:
             return span
+        match = d_closed <= PERIOD_MATCH_TOL * ref
         if n < 3:
-            return open_period
-        c_first = float(np.abs(self.step(1)[0] - u0).max(initial=0))
-        c_last = float(np.abs(ul - self.step(n - 2)[0]).max(initial=0))
-        neighbour = min(c_first, c_last)
-        ratio = d_closed / neighbour if neighbour > 0 else np.inf
-        if PERIOD_CLOSED_RATIO <= ratio < PERIOD_AMBIGUOUS:
-            warnings.warn(
-                "periodic series: cannot tell whether the last step repeats the first "
-                f"(closing change {d_closed:.3g}, neighbouring steps {c_first:.3g} and "
-                f"{c_last:.3g}); taken as stored without its end point; pass period=",
-                stacklevel=4,
+            if not match:
+                _warn_period(f"two steps (change {d_closed:.3g})", without_end=True)
+            return span if match else open_period
+        u1, um = self.step(1)[0], self.step(n - 2)[0]
+        c_first, c_last = _dist(u1, u0), _dist(ul, um)
+        small = min(c_first, c_last)
+        r_small = d_closed / small if small > 0 else np.inf
+        evidence = (
+            f"closing change {d_closed:.3g}, neighbouring steps {c_first:.3g} and {c_last:.3g}"
+        )
+        if match or r_small < PERIOD_CLOSED_RATIO:
+            closed, sure = True, True
+        elif PERIOD_AMBIGUOUS <= r_small <= PERIOD_JUMP:
+            closed, sure = False, True
+        else:  # half a step or less, or a jump at the seam
+            closed, sure = False, False
+        if n >= 4:
+            u2, um2 = self.step(2)[0], self.step(n - 3)[0]
+            fwd, back = 3 * ul - 3 * um + um2, 3 * u0 - 3 * u1 + u2
+            e_open = _dist(fwd, u0) + _dist(back, ul)
+            e_closed = _dist(fwd, u1) + _dist(back, um)
+            q = min(e_open, e_closed) / max(e_open, e_closed, np.finfo(float).tiny)
+            favours_closed = e_closed < e_open
+            evidence += (
+                f"; extrapolation error {e_open:.3g} without the end point, {e_closed:.3g} with it"
             )
-        return span if ratio < PERIOD_CLOSED_RATIO else open_period
+            if q < PERIOD_EXTRAPOLATION_RATIO and not (sure and favours_closed == closed):
+                # decisive: settles an unsure first test, contradicts a sure one
+                closed, sure = favours_closed, not sure
+            elif favours_closed != closed and q < PERIOD_EXTRAPOLATION_VETO:
+                sure = False
+        if not sure:
+            _warn_period(evidence, without_end=not closed)
+        return span if closed else open_period
 
     # ------------------------------------------------------------------ steps
     def step(self, k: int) -> tuple[np.ndarray, np.ndarray | None]:
@@ -163,6 +225,7 @@ class MeshSeriesField:
         if p is not None:
             p = self.mesh.check_values(p, self.pressure_center, f"pressure step {k}")
         self.loads += 1
+        self.peak_speed = max(self.peak_speed, _speed(u))
         self._cache[k] = (u, p)
         while len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)
@@ -202,27 +265,49 @@ class MeshSeriesField:
         a = (tau - self._knots[k]) / (self._knots[k + 1] - self._knots[k])
         return k, np.clip(a, 0.0, 1.0)
 
-    def step_change(self, t_start: float, t_end: float) -> float:
-        """Largest max-norm velocity change between consecutive stored steps whose
-        interval meets the CFD times ``[t_start, t_end]`` (wrapped if periodic),
-        relative to the largest speed of those steps. 0 for a steady field. Reads
-        only the steps of that window (through the step cache)."""
-        if self.times.size == 1:
+    def intervals(self, t_start: float, t_end: float) -> np.ndarray:
+        """Knot intervals (``k``: from knot ``k`` to ``k + 1``) that meet the CFD times
+        ``[t_start, t_end]``, in time order (wrapped if periodic; all of them once
+        the window spans a period)."""
+        t_start, t_end = sorted((float(t_start), float(t_end)))
+        nk = self._knots.size
+        if nk == 1:
+            return np.zeros(0, dtype=int)
+        if self.periodic and t_end - t_start >= self.period:
+            return np.arange(nk - 1)
+        tau = float(self.wrap(t_start))
+        k0 = int(self._bracket(np.asarray(tau))[0])
+        if self.periodic:
+            # knots unwrapped over two cycles, walked up to the window end
+            ext = np.concatenate([self._knots[:-1], self._knots + self.period])
+            end = tau + (t_end - t_start)
+            k1 = max(k0, int(np.searchsorted(ext, end, side="left")) - 1)
+            return np.arange(k0, k1 + 1) % (nk - 1)
+        k1 = int(np.searchsorted(self._knots, self.wrap(t_end), side="left")) - 1
+        return np.arange(k0, min(max(k0, k1), nk - 2) + 1)
+
+    def step_change(self, t_start: float, t_end: float, max_intervals: int = 64) -> float:
+        """Largest velocity change (pointwise speed of the difference) between
+        consecutive stored steps over :meth:`intervals` ``(t_start, t_end)``, relative
+        to the largest speed of all steps read so far (these included: a flow
+        starting from rest is compared with its peak, not with the quiet window).
+        0 for a steady field.
+
+        Reads the two steps of up to ``max_intervals`` intervals, evenly spread over
+        the window when it has more (a long window may miss its steepest interval),
+        from the last to the first so that the window start stays in the step cache.
+        """
+        ks = self.intervals(t_start, t_end)
+        if ks.size == 0:
             return 0.0
-        span = float(t_end) - float(t_start)
-        if self.periodic and span >= self.period:
-            ks = np.arange(self._knots.size - 1)
-        else:
-            n = max(2, int(np.ceil(span / (0.5 * self.dt_min))) + 1)
-            ks = np.unique(self._bracket(self.wrap(np.linspace(t_start, t_end, n)))[0])
-        worst, peak = 0.0, 0.0
-        for k in ks:
-            a = self.step(int(self._knot_step[k]))[0]
+        if ks.size > max_intervals:
+            ks = ks[np.unique(matlab_round(np.linspace(0, ks.size - 1, max_intervals)).astype(int))]
+        worst = 0.0
+        for k in ks[::-1]:
             b = self.step(int(self._knot_step[k + 1]))[0]
-            worst = max(worst, float(np.abs(b - a).max(initial=0)))
-            peak = max(peak, float(np.linalg.norm(a, axis=-1).max(initial=0)),
-                       float(np.linalg.norm(b, axis=-1).max(initial=0)))  # fmt: skip
-        return worst / peak if peak > 0 else 0.0
+            a = self.step(int(self._knot_step[k]))[0]
+            worst = max(worst, _dist(b, a))
+        return worst / self.peak_speed if self.peak_speed > 0 else 0.0
 
     def _hermite_terms(self, k: int) -> tuple[list[int], list[float]]:
         """Steps and time spans for the slopes at knots ``k`` and ``k + 1``."""

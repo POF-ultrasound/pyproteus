@@ -59,7 +59,7 @@ the appended data stay memory-mapped and each array is decoded on first access.
 | Inlet vs outlet flux, each stored step | max imbalance **0.44 %** (step 8, valve closure, 1.4 mL/s); all others < 0.01 % |
 | Physiology | mean inflow over the cycle **1.853 L/min** (record: 1.85); coronary share **4.04 %** (record: 4.0); peak inflow 114 mL/s, peak speed 2.03 m/s (systole) |
 | Flow reversal | none at the aortic inlet (min inflow +1.4 mL/s); brief backflow at two coronary caps (−0.03, −0.05 mL/s, early systole). B-247's reversed-inflow cap is not exercised by this case |
-| Period detection vs known 0.603 s | old rule: 0.5729 s without a warning (B-332: the closing interval lies in flat late diastole). New rule (D-43, closing change vs neighbouring step changes, ratio 1.0): **0.603 s** |
+| Period detection vs known 0.603 s | old rule: 0.5729 s without a warning (B-332: the closing interval lies in flat late diastole). New rule (D-43, closing change vs neighbouring step changes, 0.65× the smaller; extrapolation no opinion): **0.603 s**, no warning |
 | Step cap | `max_step` 0.015075 s = ½ × 0.03015 s (stored step), passed to every `rk4_cfl` call (spy). A slow bubble at 10 Hz output reaches it: twice the largest gap between its RHS times, a lower bound of its accepted steps, equals the cap. That no step exceeds the cap rests on `rk4_cfl`'s `max_step` contract (unit-tested there) |
 | Linear vs cubic time interpolation | 300 bubbles, same seeds, up to the first re-entry (median 0.1 s, path 28.5 mm): end-point distance median **0.89 mm = 3.3 %** of the path, p95 31 %, max 36 mm (another branch). The 30 ms sampling under-resolves systole (40–58 % velocity change between stored steps): B-334 |
 | Re-entry | 1000 × 200: 6047 re-entries, 979 of 1000 bubbles re-entered at least once (most bubbles leave the short aortic segment within a cycle), 0 frozen, 0 failed. Injection at the inflow face, flux-weighted (D-35); the injected positions were not checked separately here |
@@ -93,10 +93,11 @@ aortic inflow waveform at the 20 stored steps:
 
 1. **B-332, period detection** on real data: was wrong without warning when the cycle starts
    in a flat phase. Fixed by the developer's choice (D-43): compare the closing change with
-   the neighbouring step changes.
+   the neighbouring step changes, with a quadratic extrapolation from both ends as a second
+   opinion; it warns whenever the two disagree or the first is unclear.
 2. **B-334, time resolution**: 20 steps per cycle make the interpolation choice matter
    (3 % median, 31 % p95 of the path). `generate_trajectories` now warns above a 25 %
-   peak-speed change per stored step (here 50–52 %) and records it (D-43). The saved CFD
+   peak-speed change per stored step (here 56 %) and records it (D-43). The saved CFD
    step must resolve the waveform (≥ ~100 steps per cycle here); matching the PRF is not
    needed: the tracker integrates continuously between saved steps.
 3. Memory is dominated by the mesh (1.2 kB per tet measured), not the series: by

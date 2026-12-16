@@ -302,7 +302,7 @@ def test_reentry_delay_reserved():
 # ------------------------------------------------------------------ time
 
 
-def womersley_model(kind, nsteps, interpolation="linear", periodic=True, closed=False):
+def womersley_model(kind, nsteps, interpolation="linear", periodic=True, closed=False, period=None):
     pts, cells = pipe_mesh(R, L, 8, 4, kind)
     T = 0.1
     omega, alpha, a0, a1 = 2 * np.pi / T, 4.0, 0.01, 0.008
@@ -317,6 +317,7 @@ def womersley_model(kind, nsteps, interpolation="linear", periodic=True, closed=
     m = load_flow(
         source_from_arrays(pts, cells, times, steps),
         periodic=periodic,
+        period=period,
         time_interpolation=interpolation,
     )
     return m, (T, omega, alpha, a0, a1)
@@ -379,16 +380,17 @@ def test_periodic_detection_and_series_limits():
         )
     with pytest.raises(ValueError, match="outside the flow series"):
         m_np.field.velocity(x, 2 * T)
-    gt = generate_trajectories(
-        m_np,
-        n_bubbles=5,
-        n_frames=5,
-        frame_rate=100,
-        warmup=0.02,
-        random_phase=True,
-        size_distribution=DIST,
-        rng=1,
-    )
+    with pytest.warns(UserWarning, match="coarse in time"):  # 8 steps per cycle
+        gt = generate_trajectories(
+            m_np,
+            n_bubbles=5,
+            n_frames=5,
+            frame_rate=100,
+            warmup=0.02,
+            random_phase=True,
+            size_distribution=DIST,
+            rng=1,
+        )
     ct = gt.extra["cfd_time"][0]
     assert ct.min() >= 0.02 - 1e-12 and ct.max() <= T + 1e-12
     assert np.ptp(ct[0]) > 0  # bubbles have different phases
@@ -397,7 +399,7 @@ def test_periodic_detection_and_series_limits():
 def test_mesh_series_field_matches_time_interpolator():
     from pyproteus.flow.timefield import TimeInterpolator
 
-    m, _ = womersley_model("tetra", 8)
+    m, _ = womersley_model("tetra", 8, period=0.1)  # 8 steps: detection unsure
     f = m.field
     ti = TimeInterpolator(
         f.times, lambda k: f.step(k)[0], mesh=f.mesh, periodic=True, period=f.period
@@ -526,13 +528,109 @@ def test_period_detection_cycle_starting_in_a_flat_phase(closed):
     assert m.field.period == pytest.approx(T)
 
 
+def _amp_field(amps, dt, **kw):
+    """MeshSeriesField of a Poiseuille profile scaled by ``amps`` (one per step)."""
+    pts, cells = pipe_mesh(R, L, 2, 2)
+    base = poiseuille(pts, R, U)
+    times = np.arange(len(amps)) * dt
+    return MeshSeriesField(
+        UnstructuredMesh(pts, cells), times, lambda k: (base * amps[k], None), **kw
+    )
+
+
+def _detect(amps, dt):
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        f = _amp_field(amps, dt, periodic=True)
+    unsure = [x for x in w if "cannot tell" in str(x.message)]
+    return f.period, bool(unsure)
+
+
+@pytest.mark.parametrize("shift", [0.9, 1.0, 1.1])
+def test_period_detection_extremum_at_the_seam(shift):
+    """An open series whose peak falls between the last and first steps: they are
+    (nearly) equal, so the first test says closed; the extrapolation says open, wins,
+    and the result is flagged."""
+    n = 20
+    amps = 1 + 0.5 * np.cos(2 * np.pi * (np.arange(n) + shift - 0.5) / n)
+    period, unsure = _detect(amps, 1 / n)
+    assert period == pytest.approx(1.0)
+    assert unsure
+
+
+@pytest.mark.parametrize("eps", [0.002, 0.02])
+def test_period_detection_flat_start_with_perturbed_end_warns(eps):
+    """A closed cycle at rest at both ends whose end point is off by a little: the
+    closing change equals the last step change and dwarfs the first; cannot tell."""
+    ph = np.arange(21) / 20
+    amps = 0.25 + 2 * np.exp(-(((ph - 0.5) / 0.08) ** 2))
+    amps[-1] += eps
+    assert _detect(amps, 0.05)[1]
+
+
+def test_period_detection_two_steps_warns():
+    assert _detect(np.array([1.0, 2.0]), 0.5) == (pytest.approx(1.0), True)
+    assert _detect(np.array([1.0, 1.0]), 0.5) == (pytest.approx(0.5), False)
+
+
+@pytest.mark.parametrize("n", [5, 8, 12, 20, 40])
+def test_period_detection_never_silently_wrong_on_a_sine(n):
+    """Open and closed cycles of a sine at 12 phases: right, or flagged."""
+    wrong = []
+    for ph0 in np.arange(12) / 12:
+        for closed in (False, True):
+            amps = 1 + 0.5 * np.cos(2 * np.pi * (np.arange(n + closed) / n + ph0))
+            period, unsure = _detect(amps, 1 / n)
+            if period != pytest.approx(1.0) and not unsure:
+                wrong.append((ph0, closed, period))
+    assert not wrong
+
+
+def test_flow_intervals_and_step_change_window():
+    """B-334: step_change covers exactly the stored intervals the run's CFD times meet
+    (wrapping round the closing interval of a periodic series) and compares with the
+    peak speed read so far, not the window's."""
+    amps = np.full(10, 0.1)
+    amps[6] = 1.0  # one steep interval each side of step 6
+    for periodic in (False, True):
+        f = _amp_field(amps, 1.0, periodic=periodic, period=10.0 if periodic else None)
+        assert f.intervals(0.5, 2.5).tolist() == [0, 1, 2]
+        assert f.intervals(5.5, 5.6).tolist() == [5]
+        assert f.intervals(2.5, 0.5).tolist() == [0, 1, 2]
+        assert f.step_change(0.5, 2.5) == 0.0
+        assert f.step_change(4.0, 6.0) == pytest.approx(0.9)
+        assert f.step_change(7.0, 8.5) == 0.0  # quiet window, peak already seen
+    f = _amp_field(amps, 1.0, periodic=True, period=10.0)
+    assert f.intervals(8.5, 11.5).tolist() == [8, 9, 0, 1]
+    assert f.intervals(0.0, 25.0).tolist() == list(range(10))
+    amps[0] = 1.0  # steep closing interval (step 9 -> step 0)
+    f = _amp_field(amps, 1.0, periodic=True, period=10.0)
+    assert f.step_change(9.2, 9.8) == pytest.approx(0.9)
+
+
+def test_step_change_from_rest_and_reads():
+    """A flow starting from rest is compared with its peak; a short window in a long
+    series reads only its own steps; a long one at most 2 * max_intervals."""
+    n = 1000
+    amps = np.minimum(np.arange(n) / 100.0, 1.0)  # ramp from rest, then steady
+    f = _amp_field(amps, 1e-3)
+    f.step(n - 1)  # peak seen (load_flow's detection reads steps across the series)
+    assert f.step_change(0.0, 0.01) == pytest.approx(0.01)
+    loads = f.loads
+    f.step_change(0.5, 0.502)
+    assert f.loads - loads == 3
+    loads = f.loads
+    f.step_change(0.0, 0.999, max_intervals=16)
+    assert f.loads - loads <= 32
+
+
 @pytest.mark.parametrize(("n_steps", "coarse"), [(8, True), (64, False)])
 def test_coarse_flow_series_warns(n_steps, coarse):
     """B-334: the run warns when the velocity changes by more than COARSE_STEP_CHANGE
     of the peak speed between stored steps, and records the change."""
     from pyproteus.flow.model import COARSE_STEP_CHANGE
 
-    m, _ = womersley_model("hexahedron", n_steps)
+    m, _ = womersley_model("hexahedron", n_steps, period=0.1)
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
         gt = generate_trajectories(

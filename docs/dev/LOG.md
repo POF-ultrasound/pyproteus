@@ -10,6 +10,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - Full chain (`tools/m4/pulsatile_rf.py`): boundary STL, left-coronary box, tiny settings, hybrid `main_RF` (10 s, 3 frames, CPU) and DAS; figures `docs/dev/figures/flow-pulsatile-{paths,das}.png`.
 - Found: period detection picks 0.573 s instead of 0.603 s without a warning (B-332, open, proposal for the developer); with 20 steps per cycle linear and cubic interpolation part by 3.3 % (median) / 31 % (p95) of the path (B-334, data resolution). No inflow reversal at the inlet in this case (B-247 path not exercised).
 - Developer decisions (D-43): period detection compares the closing change with the neighbouring step changes (B-332 fixed; VMR 0140 now 0.603 s); `generate_trajectories` warns on coarse series and records `flow_step_change` (B-334). Saved CFD step vs PRF: the saved step must resolve the waveform; PRF-level output is not needed.
+- Review of D-43: two silent wrong verdicts (extremum at the seam; closed cycle at rest with a perturbed end) → extrapolation second opinion and a jump band, warns when unsure; `step_change` uses the series' peak, the exact stored intervals and ≤ 64 reads (B-332, B-334, D-43 amended).
 - Tests: `tests/unit/test_flow_simvascular_pulsatile.py` (11 synthetic reader tests always run, 6 decoder variants; 8 VMR tests skip without the data, period detection now passes).
 
 ## 2026-12-07 — 1.0 example notebooks, one per run mode (v1/notebooks)
