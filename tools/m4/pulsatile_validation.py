@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import resource
 import sys
 import time
 import warnings
@@ -79,6 +78,12 @@ def open_model(case: Path, *, interpolation: str = "linear", period: float | Non
 
 
 def peak_rss_mb() -> float:
+    """Peak resident memory of this process (MB); NaN where ``resource`` is missing
+    (Windows)."""
+    try:
+        import resource
+    except ImportError:
+        return float("nan")
     r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return r / 1e6 if sys.platform == "darwin" else r / 1e3
 
