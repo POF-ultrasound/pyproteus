@@ -230,6 +230,10 @@ class LazyVTU:
     def cell_names(self) -> list[str]:
         return list(self._cell)
 
+    def n_components(self, name: str, where: str = "point") -> int:
+        el = (self._point if where == "point" else self._cell)[name]
+        return int(el.get("NumberOfComponents", "1"))
+
     def _decode(self, el: ET.Element) -> np.ndarray:
         if self._mm is None:
             raise ValueError(f"{self.path} is closed")

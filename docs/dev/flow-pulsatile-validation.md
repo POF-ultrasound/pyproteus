@@ -54,18 +54,18 @@ the appended data stay memory-mapped and each array is decoded on first access.
 | Check | Result |
 |---|---|
 | Lazy loading | 8 loads in `load_flow`; 27 for 300 bubbles × 61 frames (one cycle at 100 Hz); 72 for 1000 × 200 (3.3 cycles); LRU of 8 steps |
-| Memory | peak RSS 1.38 GB after `load_flow`, of which the 583 k-tet mesh and its locator ≈ 0.62 GB and Python/NumPy ≈ 0.13 GB; all 20 steps uncompressed would be 68 MB (velocity + pressure), so the series is not the memory cost, the mesh is |
+| Memory | peak RSS 1.38 GB after `load_flow`. Split (`--memory`, fresh process): interpreter and imports 0.13 GB, reading the header and mesh arrays +0.12 GB, decoding all 20 steps' velocity + pressure +0.10 GB (68 MB as float64; stored as float64), building the 583 k-tet mesh and point locator +0.71 GB (1.2 kB per tet). The series is not the memory cost, the mesh is |
 | Boundary roles from `mesh-surfaces` | `inflow` → inlet (name), 7 `cap_*` → outlet (flux detection), 7 `wall_*` → wall; wall flux 0 (no-slip nodes) |
 | Inlet vs outlet flux, each stored step | max imbalance **0.44 %** (step 8, valve closure, 1.4 mL/s); all others < 0.01 % |
-| Physiology | mean inflow over the cycle **1.853 L/min** (record: 1.85); coronary share **4.04 %** (record: 4.0); peak inflow 114 mL/s, peak speed 2.0 m/s (systole) |
+| Physiology | mean inflow over the cycle **1.853 L/min** (record: 1.85); coronary share **4.04 %** (record: 4.0); peak inflow 114 mL/s, peak speed 2.03 m/s (systole) |
 | Flow reversal | none at the aortic inlet (min inflow +1.4 mL/s); brief backflow at two coronary caps (−0.03, −0.05 mL/s, early systole). B-247's reversed-inflow cap is not exercised by this case |
 | Period detection vs known 0.603 s | **detected 0.5729 s, no warning** (B-332): the closing interval lies in flat late diastole; `period=` needed |
-| Step cap | `max_step` 0.015075 s = ½ × 0.03015 s (stored step); largest realized RK4 step of a slow bubble at 10 Hz output = the cap exactly; 0.3 % of its steps at the cap (the rest CFL-limited) |
+| Step cap | `max_step` 0.015075 s = ½ × 0.03015 s (stored step), passed to every `rk4_cfl` call (spy). A slow bubble at 10 Hz output reaches it: twice the largest gap between its RHS times, a lower bound of its accepted steps, equals the cap. That no step exceeds the cap rests on `rk4_cfl`'s `max_step` contract (unit-tested there) |
 | Linear vs cubic time interpolation | 300 bubbles, same seeds, up to the first re-entry (median 0.1 s, path 28.5 mm): end-point distance median **0.89 mm = 3.3 %** of the path, p95 31 %, max 36 mm (another branch). The 30 ms sampling under-resolves systole (40–58 % velocity change between stored steps): B-334 |
 | Re-entry | 1000 × 200: 6047 re-entries, 979 of 1000 bubbles re-entered at least once (most bubbles leave the short aortic segment within a cycle), 0 frozen, 0 failed. Injection at the inflow face, flux-weighted (D-35); the injected positions were not checked separately here |
 | Wall contacts | 1000 × 200: 98 contacts on 45 bubbles (slide), 0 stuck |
 | Inside the lumen | 100 % of 200 000 positions |
-| Pressure per bubble | 4.73–11.45 kPa, inside the field's range 4.72–11.54 kPa (35–87 mmHg gauge of the LPN; the record's 40–76 mmHg is the aortic pressure, consistent), all finite |
+| Pressure per bubble | 4.73–11.45 kPa, inside the field's range 4.72–11.54 kPa (35–87 mmHg), all finite. svSolver pressure is relative to the LPN's reference, taken as gauge here (not checked); the record's aortic 40–76 mmHg is of the same order |
 | Runtime, 1000 bubbles × 200 frames (2 s at 100 Hz) | **70 s**, peak RSS 1.71 GB (+0.37 GB over `load_flow`) |
 
 ## Full chain: hybrid `main_RF` + DAS
@@ -98,8 +98,8 @@ aortic inflow waveform at the 20 stored steps:
    (3 % median, 31 % p95 of the path). Whether pyproteus should warn when the stored
    step is long compared with the flow's change (e.g. relative change per step > 20 %)
    is a design question; for now documented.
-3. Memory is dominated by the mesh (≈ 1 kB per tet), not the series: a 5 M-tet
-   patient mesh would need ≈ 5 GB before any step is read.
+3. Memory is dominated by the mesh (1.2 kB per tet measured), not the series: by
+   extrapolation a 5 M-tet patient mesh would need ≈ 6 GB before any step is read.
 4. Not covered by this case: inflow reversal at the inlet (B-247 path), a deforming
    wall (the FSI result of the same model is available, 179 MB, but moving meshes are
    out of scope, D-33), several cycles with cycle-to-cycle variation.

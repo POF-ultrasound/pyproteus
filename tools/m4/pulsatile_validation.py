@@ -124,22 +124,31 @@ def flux_summary(model) -> dict:
         "coronary_split_pct": float(100 * qcor.mean() / qin.mean()),
         "min_inflow_ml_s": float(qin.min() * 1e6),
         "min_patch_outflow_ml_s": {n: float(q[n].min() * 1e6) for n in CORONARY_CAPS},
+        "peak_speed_m_s": float(
+            max(np.linalg.norm(model.field.step(k)[0], axis=1).max() for k in range(len(qin)))
+        ),
     }
 
 
-def realized_steps(model, **kw) -> tuple[np.ndarray, float]:
-    """Accepted-step bound of one bubble: 2 × the largest gap between RHS times.
+def realized_steps(model, **kw) -> tuple[np.ndarray, list[float], float]:
+    """Step check of one bubble: ``(2 × gaps between its RHS times, max_step values
+    passed to rk4_cfl, the run's max_step)``.
 
-    RK4 evaluates at t, t+h/2, t+h; retried (shorter) attempts only add times, so
-    twice the largest gap between sorted distinct RHS times bounds every step.
+    RK4 evaluates at t, t+h/2, t+h. Rejected (longer) attempts add times that split
+    later gaps, so ``2 × gap`` is a lower bound of the accepted steps, not an upper
+    one: it shows the steps reach the cap; that no step exceeds it rests on the
+    ``max_step`` passed to every ``rk4_cfl`` call (recorded here) and its contract.
     """
     import pyproteus.flow.trajectories as tr
     from pyproteus.flow import generate_trajectories
 
     seen: list[np.ndarray] = []
+    passed: list[float] = []
     orig = tr.rk4_cfl
 
     def spy(fun, t_out, Y0, **k):
+        passed.append(float(k.get("max_step") or np.inf))
+
         def f(s, Y):
             seen.append(np.array(s, dtype=float))
             return fun(s, Y)
@@ -152,7 +161,29 @@ def realized_steps(model, **kw) -> tuple[np.ndarray, float]:
     finally:
         tr.rk4_cfl = orig
     s = np.unique(np.concatenate(seen))
-    return 2 * np.diff(s), float(gt.settings["max_step"])
+    return 2 * np.diff(s), passed, float(gt.settings["max_step"])
+
+
+def memory_split(case: Path) -> dict:
+    """Peak RSS (MB) after each stage, in this (fresh) process: read, all steps decoded,
+    mesh + point locator built. ``ru_maxrss`` is a process peak, so run alone."""
+    from pyproteus.flow.mesh import UnstructuredMesh
+
+    out = {"start": peak_rss_mb()}
+    src = open_source(case)
+    out["read"] = peak_rss_mb()
+    steps = [
+        (src.fields(k)["velocity"].values, src.fields(k)["pressure"].values)
+        for k in range(src.n_steps)
+    ]
+    out["all_steps_decoded"] = peak_rss_mb()
+    out["steps_mb_float64"] = sum(u.nbytes + p.nbytes for u, p in steps) / 1e6
+    mesh = UnstructuredMesh(src.points * PLACEMENT["length_scale"], src.cells)
+    mesh.locate(src.points[:10] * PLACEMENT["length_scale"])
+    out["mesh_and_locator"] = peak_rss_mb()
+    n_cells = sum(len(c) for _, c in src.cells)
+    out["mesh_kb_per_cell"] = (out["mesh_and_locator"] - out["all_steps_decoded"]) * 1e3 / n_cells
+    return out
 
 
 def compare_interpolation(case: Path, n_bubbles: int, n_frames: int, frame_rate: float) -> dict:
@@ -232,12 +263,13 @@ def run(quick: bool = False, figure: Path | None = None) -> dict:
     res["period_warnings"] = [str(x.message) for x in w if issubclass(x.category, UserWarning)]
 
     # --- step cap (slow diastolic flow, long frame intervals)
-    h, cap = realized_steps(model, n_frames=4, frame_rate=10.0, rng=5)
+    h, passed, cap = realized_steps(model, n_frames=4, frame_rate=10.0, rng=5)
     res["step_cap"] = {
         "max_step": cap,
         "half_cfd_step": 0.5 * float(np.diff(model.field.times).min()),
-        "largest_step": float(h.max()),
-        "fraction_at_cap": float(np.mean(h >= 0.999 * cap)),
+        "max_step_passed_to_rk4": max(passed),
+        "largest_step_lower_bound": float(h.max()),
+        "fraction_of_rhs_gaps_at_cap": float(np.mean(h >= 0.999 * cap)),
         "n_rhs_gaps": int(h.size),
     }
 
@@ -357,10 +389,13 @@ def main() -> None:
         "--bench", action="store_true",
         help="only the 1000 bubbles x 200 frames tracking run (fresh process: peak RSS)",
     )  # fmt: skip
+    ap.add_argument("--memory", action="store_true", help="only the memory split (fresh process)")
     ap.add_argument("--out", type=Path, default=None, help="write the numbers as JSON here")
     ap.add_argument("--figure", type=Path, default=None, help="PNG of the bubble paths")
     a = ap.parse_args()
-    if a.bench:
+    if a.memory:
+        res = memory_split(case_dir())
+    elif a.bench:
         case = case_dir()
         res = {"rss_start_mb": peak_rss_mb(), **tracking(case, 1000, 200, 100.0)}
     else:

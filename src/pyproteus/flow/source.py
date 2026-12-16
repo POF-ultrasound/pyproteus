@@ -512,39 +512,107 @@ def _sv_patches(
 
 
 _STEP_ARRAY = re.compile(r"(.+?)_(\d+)$")
+_HEADER_TAG = re.compile(rb"<(/?)(PointData|CellData|Piece|AppendedData|DataArray)\b([^>]*)>")
 
 
-def _multistep_names(names: Sequence[str]) -> dict[int, dict[str, str]]:
-    """``{step: {base name: array name}}`` of ``<base>_<digits>`` arrays.
+def _multistep_names(
+    arrays: Sequence[tuple[str, int]], label: str = "file"
+) -> dict[int, dict[str, str]]:
+    """``{step: {base name: array name}}`` of svPost-style ``<base>_<digits>`` arrays.
 
-    Only bases stored at two or more steps count (a single ``Velocity_1`` is a
-    plain name).
+    ``arrays`` are ``(name, number of components)``. A base counts when stored at two
+    or more steps; the file is a series only if one such base is a 3-vector (a
+    velocity), so split components (``Velocity_0``, ``Velocity_1``, ``Velocity_2``) or
+    region arrays (``Material_1``, ``Material_2``) are not taken for steps. Steps
+    missing a base are dropped with a warning; two arrays with the same base and step
+    number (``velocity_4000``, ``velocity_04000``) raise.
     """
     by_base: dict[str, dict[int, str]] = {}
+    ncomp: dict[str, set[int]] = {}
+    for n, nc in arrays:
+        m = _STEP_ARRAY.fullmatch(n)
+        if not m:
+            continue
+        base, k = m.group(1), int(m.group(2))
+        per = by_base.setdefault(base, {})
+        if k in per:
+            raise ValueError(f"{label}: arrays {per[k]!r} and {n!r} have the same step {k}")
+        per[k] = n
+        ncomp.setdefault(base, set()).add(int(nc))
+    bases = {b: per for b, per in by_base.items() if len(per) >= 2}
+    if not any(ncomp[b] == {3} for b in bases):
+        return {}
+    every = set.intersection(*(set(per) for per in bases.values()))
+    union = set.union(*(set(per) for per in bases.values()))
+    if every != union:
+        warnings.warn(
+            f"{label}: steps {sorted(union - every)} lack some of the arrays "
+            f"{sorted(bases)}; they are skipped",
+            stacklevel=4,
+        )
+    return {k: {b: per[k] for b, per in bases.items()} for k in sorted(every)}
+
+
+def _all_step_arrays(names: Sequence[str]) -> list[list[str]]:
+    """Names of every ``<base>_<digits>`` array whose base occurs at two or more steps
+    (also at steps skipped by :func:`_multistep_names`: not static fields)."""
+    by_base: dict[str, list[str]] = {}
     for n in names:
         m = _STEP_ARRAY.fullmatch(n)
         if m:
-            by_base.setdefault(m.group(1), {})[int(m.group(2))] = n
-    steps: dict[int, dict[str, str]] = {}
-    for base, per in by_base.items():
-        if len(per) >= 2:
-            for k, n in per.items():
-                steps.setdefault(k, {})[base] = n
-    return steps
+            by_base.setdefault(m.group(1), []).append(n)
+    return [v for v in by_base.values() if len(v) >= 2]
+
+
+def _vtu_header_arrays(path: str | os.PathLike[str]) -> list[tuple[str, int]] | None:
+    """``(name, components)`` of the point and cell arrays of a VTK XML
+    ``UnstructuredGrid``, from its tags only: streamed in 1 MB chunks up to the
+    appended data (or the end of the piece for inline data), never decoded or
+    XML-parsed. ``None`` if not one."""
+    out: list[tuple[str, int]] = []
+    section: bytes | None = None
+    buf = b""
+    first = True
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if first:
+                if (
+                    b"<VTKFile" not in chunk[:4096]
+                    or b'type="UnstructuredGrid"' not in chunk[:4096]
+                ):
+                    return None
+                first = False
+            buf += chunk
+            last = 0
+            for m in _HEADER_TAG.finditer(buf):
+                close, tag, attrs = m.groups()
+                last = m.end()
+                if (tag == b"AppendedData" and not close) or (tag == b"Piece" and close):
+                    return out
+                if tag in (b"PointData", b"CellData"):
+                    section = None if close else tag
+                elif tag == b"DataArray" and section is not None:
+                    name = re.search(rb'Name="([^"]*)"', attrs)
+                    nc = re.search(rb'NumberOfComponents="(\d+)"', attrs)
+                    out.append(
+                        (name.group(1).decode() if name else "", int(nc.group(1)) if nc else 1)
+                    )
+            if not chunk:
+                return out
+            buf = buf[max(last, len(buf) - 4096) :]  # a tag may straddle the chunks
 
 
 def is_multistep_vtu(path: str | os.PathLike[str]) -> bool:
-    """Whether a ``.vtu`` holds several steps as ``<name>_<step>`` point/cell arrays."""
-    from pyproteus.flow._vtkxml import LazyVTU
-
+    """Whether a ``.vtu`` holds several steps as svPost ``<name>_<step>`` arrays
+    (see :func:`_multistep_names`); reads the tags only."""
     try:
-        f = LazyVTU(path)
-    except (ValueError, ET.ParseError):
+        arrays = _vtu_header_arrays(path)
+    except OSError:
         return False
-    try:
-        return len(_multistep_names(f.point_names + f.cell_names)) >= 2
-    finally:
-        f.close()
+    if not arrays:
+        return False
+    return len(_multistep_names(arrays, os.fspath(path))) >= 2
 
 
 class _LazyFields(Mapping[str, FieldData]):
@@ -571,13 +639,16 @@ def _open_multistep_vtu(
     dt: float | None,
     times: Any,
     surfaces: str | os.PathLike[str] | None,
+    stacklevel: int = 3,
 ) -> FlowSource:
     """svPost's multi-step ``.vtu``: geometry once, step arrays decoded on demand.
 
     Step ``k`` holds the ``<base>_<step>`` arrays under their base names
-    (``velocity``, ``pressure``, ``vWSS``, ...) plus the arrays without a step suffix
-    (``GlobalNodeID``). Time = step number × ``dt`` (``dt`` from the argument or a
-    ``solver.inp`` next to the file).
+    (``velocity``, ``pressure``, ``vWSS``, ...) plus the arrays without a step suffix,
+    unchanged at every step (``GlobalNodeID`` and other point arrays, cell arrays but
+    ``GlobalElementID``). Time = step number × ``dt`` (``dt`` from the argument or a
+    ``solver.inp`` next to the file). The fields of the last two steps read are kept
+    (each array is decoded once per step).
     """
     from pyproteus.flow._vtkxml import LazyVTU
 
@@ -586,11 +657,19 @@ def _open_multistep_vtu(
         pts = _clean_points(f.points())
         all_blocks = f.cells()
         pnames, cnames = f.point_names, f.cell_names
-        psteps, csteps = _multistep_names(pnames), _multistep_names(cnames)
-        numbers = sorted(set(psteps) | set(csteps))
+        label = os.fspath(path)
+        both = _multistep_names(
+            [(n, f.n_components(n, "point")) for n in pnames]
+            + [(n, f.n_components(n, "cell")) for n in cnames],
+            label,
+        )
+        pset = set(pnames)
+        psteps = {k: {b: n for b, n in d.items() if n in pset} for k, d in both.items()}
+        csteps = {k: {b: n for b, n in d.items() if n not in pset} for k, d in both.items()}
+        numbers = sorted(both)
         if len(numbers) < 2:
-            raise ValueError(f"{path}: no multi-step <name>_<step> arrays")
-        stepped = {n for d in (*psteps.values(), *csteps.values()) for n in d.values()}
+            raise ValueError(f"{path}: no multi-step <name>_<step> arrays with a vector field")
+        stepped = {n for g in (*_all_step_arrays(pnames), *_all_step_arrays(cnames)) for n in g}
         static_p = [n for n in pnames if n not in stepped]
         static_c = [n for n in cnames if n not in stepped]
         vol = _volume_blocks(all_blocks)
@@ -606,7 +685,7 @@ def _open_multistep_vtu(
                 warnings.warn(
                     f"{path}: solver time step not found (solver.inp next to the file); "
                     "time = step number (pass dt=)",
-                    stacklevel=3,
+                    stacklevel=stacklevel,
                 )
                 dt = 1.0
             times = np.array(numbers, dtype=float) * float(dt)
@@ -636,13 +715,21 @@ def _open_multistep_vtu(
 
         return get
 
+    recent: dict[int, _LazyFields] = {}
+
     def read_step(k: int) -> Mapping[str, FieldData]:
+        if k in recent:
+            return recent[k]
         n = numbers[k]
         load: dict[str, Any] = {name: point(name) for name in static_p}
         load.update({name: cell(name) for name in static_c if name != "GlobalElementID"})
         load.update({base: point(a) for base, a in psteps.get(n, {}).items()})
         load.update({base: cell(a) for base, a in csteps.get(n, {}).items()})
-        return _LazyFields(load)
+        out = _LazyFields(load)
+        recent[k] = out
+        while len(recent) > 2:
+            recent.pop(next(iter(recent)))
+        return out
 
     return FlowSource(
         pts,
@@ -672,7 +759,7 @@ def _open_simvascular(
         single = sorted(folder.glob("*.vtu"))
         multi = [f for f in single if is_multistep_vtu(f)]
         if len(multi) == 1:
-            return _open_multistep_vtu(multi[0], kind, dt, times, surfaces)
+            return _open_multistep_vtu(multi[0], kind, dt, times, surfaces, stacklevel=4)
         if len(multi) > 1:
             raise ValueError(
                 f"{folder}: several multi-step .vtu files {[f.name for f in multi]}; pass one file"
@@ -845,7 +932,7 @@ class FieldMap:
     velocity: str | tuple[str, str, str]
     pressure: str | None = None
 
-    def velocity_data(self, fields: dict[str, FieldData]) -> FieldData:
+    def velocity_data(self, fields: Mapping[str, FieldData]) -> FieldData:
         if isinstance(self.velocity, str):
             f = fields[self.velocity]
             if f.values.ndim != 2 or f.values.shape[1] != 3:
@@ -856,7 +943,7 @@ class FieldMap:
             raise ValueError("velocity components have different centres")
         return FieldData(np.stack([c.values for c in comps], axis=1), comps[0].center)
 
-    def pressure_data(self, fields: dict[str, FieldData]) -> FieldData | None:
+    def pressure_data(self, fields: Mapping[str, FieldData]) -> FieldData | None:
         if self.pressure is None:
             return None
         f = fields[self.pressure]
@@ -866,7 +953,7 @@ class FieldMap:
 
 
 def detect_field_names(
-    fields: dict[str, FieldData],
+    fields: Mapping[str, FieldData],
     velocity: str | Sequence[str] | None = None,
     pressure: str | bool | None = None,
 ) -> FieldMap:
