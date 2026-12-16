@@ -6,6 +6,8 @@ tetrahedral meshes generated here (``flow_cases``).
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy import integrate, stats
@@ -500,6 +502,46 @@ def test_period_detection_tolerates_imperfect_cycles():
     steps = [{"velocity": poiseuille(pts, R, U) * a} for a in amp]
     m = load_flow(source_from_arrays(pts, cells, times, steps), periodic=True)
     assert m.field.period == pytest.approx(T)
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_period_detection_cycle_starting_in_a_flat_phase(closed):
+    """B-332: a coarse cardiac-like cycle (systolic peak, slow diastolic decay) starting
+    in late diastole. Stored without its end point the closing change is a small but
+    normal step; the former quadratic-extrapolation rule took it for a repeated end
+    point without a warning (extrapolation error 2.2x the closing change)."""
+    pts, cells = pipe_mesh(R, L, 2, 2)
+    T, n = 0.6, 20
+    times = np.arange(n + int(closed)) * T / n
+
+    def amp(t):
+        ph = (t / T) % 1.0
+        # systolic peak, diastolic ripple (as the VMR 0140 coronary inflow)
+        return 0.25 + 2.0 * np.exp(-(((ph - 0.25) / 0.08) ** 2)) + 0.02 * np.cos(8 * np.pi * ph)
+
+    steps = [{"velocity": poiseuille(pts, R, U) * amp(t)} for t in times]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        m = load_flow(source_from_arrays(pts, cells, times, steps), periodic=True)
+    assert m.field.period == pytest.approx(T)
+
+
+@pytest.mark.parametrize(("n_steps", "coarse"), [(8, True), (64, False)])
+def test_coarse_flow_series_warns(n_steps, coarse):
+    """B-334: the run warns when the velocity changes by more than COARSE_STEP_CHANGE
+    of the peak speed between stored steps, and records the change."""
+    from pyproteus.flow.model import COARSE_STEP_CHANGE
+
+    m, _ = womersley_model("hexahedron", n_steps)
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        gt = generate_trajectories(
+            m, n_bubbles=5, n_frames=3, frame_rate=100, size_distribution=DIST, rng=1
+        )
+    hit = [x for x in w if "coarse in time" in str(x.message)]
+    change = gt.settings["flow_step_change"]
+    assert bool(hit) == coarse
+    assert (change > COARSE_STEP_CHANGE) == coarse and change > 0
 
 
 def test_generator_state_recorded():

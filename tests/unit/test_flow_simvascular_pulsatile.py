@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import lzma
+import warnings
 import zlib
 from pathlib import Path
 
@@ -302,9 +303,12 @@ def test_vmr_flux_balance_and_physiology(model):
     assert f["min_inflow_ml_s"] > 0  # no reversal at the aortic inlet in this case
 
 
-@pytest.mark.xfail(strict=True, reason="B-332: closing interval in flat late diastole")
 def test_vmr_period_detection(case):
-    m = pv.open_model(case, period=None)
+    """B-332: the cycle starts in flat late diastole; the closing change (1.6 % of the
+    max speed) is a normal step there, not a repeated end point."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        m = pv.open_model(case, period=None)
     assert m.field.period == pytest.approx(pv.PERIOD)
 
 
@@ -340,8 +344,10 @@ def test_vmr_tracking_reentry_walls_pressure(case):
 
 
 def test_vmr_ground_truth_cfd_time_follows_acquisition(model):
-    gt = generate_trajectories(
-        model, n_bubbles=20, n_frames=5, frame_rate=50.0, size_distribution=pv.SIZES, rng=1
-    )
+    with pytest.warns(UserWarning, match="coarse in time"):  # B-334: 20 steps per cycle
+        gt = generate_trajectories(
+            model, n_bubbles=20, n_frames=5, frame_rate=50.0, size_distribution=pv.SIZES, rng=1
+        )
+    assert gt.settings["flow_step_change"] > 0.4
     t = gt.extra["cfd_time"][0][:, 0]
     np.testing.assert_allclose(np.diff(t), 1 / 50.0, rtol=1e-9)
