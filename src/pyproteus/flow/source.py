@@ -6,7 +6,10 @@ Layer 1 of the general flow loader. ``read_flow_source`` opens
 * an XDMF time series (via ``meshio.xdmf.TimeSeriesReader``);
 * a ParaView ``.pvd`` collection or a list of snapshot files (one per step);
 * a SimVascular results folder (``all_results_NNNNN.vtu`` of svSolver/svPost or
-  ``result_NNN.vtu`` of svMultiPhysics, faces from ``mesh-surfaces/*.vtp``);
+  ``result_NNN.vtu`` of svMultiPhysics, faces from ``mesh-surfaces/*.vtp``), or
+  svPost's single multi-step ``.vtu`` (``velocity_04000``, ``pressure_04000``, ...
+  arrays in one file, as the Vascular Model Repository ships results), read one
+  array at a time from a memory map;
 * an OpenFOAM case folder (ASCII, :mod:`pyproteus.flow._openfoam`).
 
 Points and cells are read once; ``fields(k)`` reads step ``k`` only, so a long
@@ -27,7 +30,7 @@ import os
 import re
 import warnings
 import xml.etree.ElementTree as ET
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -217,8 +220,9 @@ class FlowSource:
     def n_steps(self) -> int:
         return int(self.times.size)
 
-    def fields(self, k: int = 0) -> dict[str, FieldData]:
-        """Named fields of step ``k`` (reads that step only)."""
+    def fields(self, k: int = 0) -> Mapping[str, FieldData]:
+        """Named fields of step ``k`` (reads that step only; some readers decode each
+        array on first access)."""
         n = self.n_steps
         if not -n <= k < n:
             raise IndexError(f"step {k} out of range for {n} step(s)")
@@ -507,6 +511,150 @@ def _sv_patches(
     return patches
 
 
+_STEP_ARRAY = re.compile(r"(.+?)_(\d+)$")
+
+
+def _multistep_names(names: Sequence[str]) -> dict[int, dict[str, str]]:
+    """``{step: {base name: array name}}`` of ``<base>_<digits>`` arrays.
+
+    Only bases stored at two or more steps count (a single ``Velocity_1`` is a
+    plain name).
+    """
+    by_base: dict[str, dict[int, str]] = {}
+    for n in names:
+        m = _STEP_ARRAY.fullmatch(n)
+        if m:
+            by_base.setdefault(m.group(1), {})[int(m.group(2))] = n
+    steps: dict[int, dict[str, str]] = {}
+    for base, per in by_base.items():
+        if len(per) >= 2:
+            for k, n in per.items():
+                steps.setdefault(k, {})[base] = n
+    return steps
+
+
+def is_multistep_vtu(path: str | os.PathLike[str]) -> bool:
+    """Whether a ``.vtu`` holds several steps as ``<name>_<step>`` point/cell arrays."""
+    from pyproteus.flow._vtkxml import LazyVTU
+
+    try:
+        f = LazyVTU(path)
+    except (ValueError, ET.ParseError):
+        return False
+    try:
+        return len(_multistep_names(f.point_names + f.cell_names)) >= 2
+    finally:
+        f.close()
+
+
+class _LazyFields(Mapping[str, FieldData]):
+    """Fields of one step, each array decoded on first access."""
+
+    def __init__(self, load: dict[str, Any]) -> None:
+        self._load, self._done = load, {}
+
+    def __getitem__(self, name: str) -> FieldData:
+        if name not in self._done:
+            self._done[name] = self._load[name]()
+        return self._done[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._load)
+
+    def __len__(self) -> int:
+        return len(self._load)
+
+
+def _open_multistep_vtu(
+    path: Path,
+    kind: str | None,
+    dt: float | None,
+    times: Any,
+    surfaces: str | os.PathLike[str] | None,
+) -> FlowSource:
+    """svPost's multi-step ``.vtu``: geometry once, step arrays decoded on demand.
+
+    Step ``k`` holds the ``<base>_<step>`` arrays under their base names
+    (``velocity``, ``pressure``, ``vWSS``, ...) plus the arrays without a step suffix
+    (``GlobalNodeID``). Time = step number × ``dt`` (``dt`` from the argument or a
+    ``solver.inp`` next to the file).
+    """
+    from pyproteus.flow._vtkxml import LazyVTU
+
+    f = LazyVTU(path)
+    try:
+        pts = _clean_points(f.points())
+        all_blocks = f.cells()
+        pnames, cnames = f.point_names, f.cell_names
+        psteps, csteps = _multistep_names(pnames), _multistep_names(cnames)
+        numbers = sorted(set(psteps) | set(csteps))
+        if len(numbers) < 2:
+            raise ValueError(f"{path}: no multi-step <name>_<step> arrays")
+        stepped = {n for d in (*psteps.values(), *csteps.values()) for n in d.values()}
+        static_p = [n for n in pnames if n not in stepped]
+        static_c = [n for n in cnames if n not in stepped]
+        vol = _volume_blocks(all_blocks)
+        blocks = [all_blocks[i] for i in vol]
+        sizes = np.array([len(c) for _, c in all_blocks])
+        cell_sel = np.concatenate(
+            [np.arange(sizes[:i].sum(), sizes[: i + 1].sum()) for i in vol]
+        ) if len(vol) < len(all_blocks) else None  # fmt: skip
+        if times is None:
+            if dt is None:
+                dt = _sv_time_step(path.parent)
+            if dt is None:
+                warnings.warn(
+                    f"{path}: solver time step not found (solver.inp next to the file); "
+                    "time = step number (pass dt=)",
+                    stacklevel=3,
+                )
+                dt = 1.0
+            times = np.array(numbers, dtype=float) * float(dt)
+        times = np.asarray(times, dtype=np.float64).ravel()
+        if times.size != len(numbers):
+            raise ValueError(f"{path}: {times.size} times for {len(numbers)} stored steps")
+        if np.any(np.diff(times) <= 0):
+            raise ValueError(f"{path}: times must be strictly increasing")
+        sdir = Path(surfaces) if surfaces is not None else _sv_surfaces_dir(path.parent)
+        patches: Patches | None = None
+        if sdir is not None:
+            gid = f.point_array("GlobalNodeID") if "GlobalNodeID" in pnames else None
+            patches = _sv_patches(sdir, gid, pts.shape[0])
+        if patches is None:
+            patches = {}
+    except Exception:
+        f.close()
+        raise
+
+    def point(name: str) -> Any:
+        return lambda: FieldData(_shape_values(f.point_array(name)), "point")
+
+    def cell(name: str) -> Any:
+        def get() -> FieldData:
+            a = f.cell_array(name)
+            return FieldData(_shape_values(a if cell_sel is None else a[cell_sel]), "cell")
+
+        return get
+
+    def read_step(k: int) -> Mapping[str, FieldData]:
+        n = numbers[k]
+        load: dict[str, Any] = {name: point(name) for name in static_p}
+        load.update({name: cell(name) for name in static_c if name != "GlobalElementID"})
+        load.update({base: point(a) for base, a in psteps.get(n, {}).items()})
+        load.update({base: cell(a) for base, a in csteps.get(n, {}).items()})
+        return _LazyFields(load)
+
+    return FlowSource(
+        pts,
+        blocks,
+        times,
+        _resolve_kind(kind, len(numbers)),
+        patches=patches,
+        _read_step=read_step,
+        _close=f.close,
+    )
+
+
 def _open_simvascular(
     folder: Path,
     kind: str | None,
@@ -521,6 +669,14 @@ def _open_simvascular(
         if m:
             groups.setdefault(m.group(1), []).append((int(m.group(2)), f))
     if not groups:
+        single = sorted(folder.glob("*.vtu"))
+        multi = [f for f in single if is_multistep_vtu(f)]
+        if len(multi) == 1:
+            return _open_multistep_vtu(multi[0], kind, dt, times, surfaces)
+        if len(multi) > 1:
+            raise ValueError(
+                f"{folder}: several multi-step .vtu files {[f.name for f in multi]}; pass one file"
+            )
         raise ValueError(f"{folder}: no numbered .vtu result files")
     prefix = next((p for p in _SV_PREFIXES if p in groups), None)
     if prefix is None:
@@ -624,6 +780,10 @@ def read_flow_source(
       folder (numbered ``.vtu``; time step from ``dt``, ``solver.inp`` or the
       svMultiPhysics XML; faces from ``surfaces`` or a ``mesh-surfaces`` folder
       found next to it).
+    * svPost's multi-step ``.vtu`` (``<name>_<step>`` arrays, e.g. Vascular Model
+      Repository results): ``dt`` (or a ``solver.inp`` next to it) gives the
+      times, ``surfaces`` the ``mesh-surfaces`` folder; arrays are decoded one at
+      a time from a memory map.
 
     ``kind`` defaults to ``"steady"`` for one step and ``"series"`` for several;
     pass ``"mean"`` or ``"instantaneous"`` to label a single snapshot. ``part``
@@ -649,6 +809,8 @@ def read_flow_source(
         return _open_simvascular(Path(p), kind, dt, times, surfaces)
     if p.lower().endswith(".pvd"):
         return _open_pvd(p, kind, part)
+    if p.lower().endswith(".vtu") and is_multistep_vtu(p):
+        return _open_multistep_vtu(Path(p), kind, dt, times, surfaces)
     if p.lower().endswith(_XDMF_SUFFIXES):
         src = _open_xdmf_series(p, kind)
         if src is not None:
