@@ -44,7 +44,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from pyproteus.flow.boundary import CELL_FACES, INLET, OUTLET, WALL, _cell_centroids
-from pyproteus.flow.model import FlowModel
+from pyproteus.flow.model import COARSE_STEP_CHANGE, FlowModel
 from pyproteus.flow.sampling import draw_random_radii as _draw_random_radii
 from pyproteus.flow.seeding import InletInjector, bubble_count, uniform_in_volume
 from pyproteus.io.groundtruth import GroundTruth, write_ground_truth
@@ -424,6 +424,22 @@ def generate_trajectories(
             )
     if max_step is None and not steady:
         max_step = 0.5 * fld.dt_min
+    step_change = 0.0
+    if not steady:
+        lo = time_offset - warmup
+        hi = time_offset + duration + (fld.period if fld.periodic and random_phase else 0.0)
+        hi += phase.max(initial=0.0) if not fld.periodic else 0.0
+        step_change = fld.step_change(lo, hi)
+        if step_change > COARSE_STEP_CHANGE:
+            interval = 1.0 / float(frame_rate)
+            warnings.warn(
+                f"the flow series is coarse in time for this run: the velocity changes by "
+                f"up to {100 * step_change:.0f} % of the peak speed between stored steps "
+                f"(stored step {fld.dt_min:.3g} s, frame interval {interval:.3g} s). Paths "
+                "depend on the time interpolation between steps (linear vs cubic); store "
+                "the CFD result more often for quantitative work (B-334)",
+                stacklevel=2,
+            )
 
     tracker = _Tracker(
         model,
@@ -504,6 +520,7 @@ def generate_trajectories(
         "integrator": "rk4_cfl",
         "cfl": float(cfl),
         "max_step": None if max_step is None else float(max_step),
+        "flow_step_change": float(step_change),
         "cell_size": cell_size if isinstance(cell_size, str) else float(cell_size),
         "max_wall_contacts": int(max_wall_contacts),
         "max_reentries": int(max_reentries),

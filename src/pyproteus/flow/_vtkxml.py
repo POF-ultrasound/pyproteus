@@ -1,17 +1,21 @@
-"""Minimal VTK XML reader for ``PolyData`` (``.vtp``): points, polygons and point data.
+"""Minimal VTK XML readers: ``PolyData`` (``.vtp``) and a lazy ``UnstructuredGrid``.
 
 meshio reads ``.vtu`` but not ``.vtp``; SimVascular stores its mesh faces
 (``mesh-complete/mesh-surfaces/*.vtp``) as PolyData with a ``GlobalNodeID``
-point array that maps them onto the volume mesh. This reader covers what those
-files use: ``ascii``, inline ``binary`` (base64) and ``appended`` (raw or
-base64) data arrays, ``UInt32``/``UInt64`` headers, zlib or lzma compression,
+point array that maps them onto the volume mesh. :class:`LazyVTU` reads one
+``.vtu`` array at a time from a memory map: svPost's multi-step output (one file
+with ``velocity_04000``, ``velocity_04050``, ... arrays) is not loaded whole.
+These readers cover ``ascii``, inline ``binary`` (base64) and ``appended`` (raw
+or base64) data arrays, ``UInt32``/``UInt64`` headers, zlib or lzma compression,
 either byte order. Written from the VTK file-format documentation.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import lzma
+import mmap
 import os
 import xml.etree.ElementTree as ET
 import zlib
@@ -81,7 +85,7 @@ class _Decoder:
                 raw = base64.b64decode(data[: _b64size(hs + n)])[hs : hs + n]
             else:
                 n = int(np.frombuffer(data[:hs], self.header)[0])
-                raw = data[hs : hs + n]
+                raw = bytes(data[hs : hs + n])  # a copy: ``data`` may be a memory map
             return np.frombuffer(raw, dtype)
         # compressed: [nblocks, block size, last block size, sizes...] then the blocks
         first = base64.b64decode(data[: _b64size(3 * hs)]) if b64 else data[: 3 * hs]
@@ -164,3 +168,123 @@ def read_vtp(path: str | os.PathLike[str]) -> dict[str, Any]:
     order = np.argsort(cell_sizes, kind="stable")
     cell_data = {k: v[order] for k, v in cell_data_raw.items() if v.shape[0] == cell_sizes.size}
     return {"points": points, "faces": faces, "point_data": point_data, "cell_data": cell_data}
+
+
+#: VTK cell type id -> meshio cell type (linear and quadratic tetrahedra, linear others)
+VTK_CELL_TYPES = {
+    1: "vertex", 3: "line", 5: "triangle", 9: "quad", 10: "tetra", 12: "hexahedron",
+    13: "wedge", 14: "pyramid", 22: "triangle6", 24: "tetra10", 25: "hexahedron20",
+}  # fmt: skip
+
+
+class LazyVTU:
+    """An ``UnstructuredGrid`` ``.vtu`` whose arrays are decoded on demand.
+
+    The XML header is parsed once; the appended data block stays memory-mapped and
+    :meth:`point_array`/:meth:`cell_array` decode one named array per call. Files
+    with inline data are parsed whole (no memory saving, same interface).
+    """
+
+    def __init__(self, path: str | os.PathLike[str]) -> None:
+        self.path = os.fspath(path)
+        self._fh = open(self.path, "rb")  # noqa: SIM115 - closed in close()
+        try:
+            self._mm: mmap.mmap | None = mmap.mmap(self._fh.fileno(), 0, access=mmap.ACCESS_READ)
+            mm = self._mm
+            i = mm.find(b"<AppendedData")
+            if i < 0:
+                xml, appended, b64 = bytes(mm[:]), None, False
+            else:
+                j = mm.find(b">", i)
+                tag = mm[i : j + 1].decode("latin-1")
+                b64 = 'encoding="base64"' in tag
+                start = mm.find(b"_", j) + 1
+                if b64:
+                    while mm[start : start + 1] in (b" ", b"\n", b"\r", b"\t"):
+                        start += 1
+                xml, appended = bytes(mm[:i]) + b"</VTKFile>", memoryview(mm)[start:]
+            root = ET.fromstring(xml)
+        except Exception:
+            self.close()
+            raise
+        if root.tag != "VTKFile" or root.get("type") != "UnstructuredGrid":
+            self.close()
+            raise ValueError(f"{self.path}: not a VTK XML UnstructuredGrid file")
+        self._appended = appended
+        self._dec = _Decoder(root, appended, b64)
+        piece = root.find("UnstructuredGrid/Piece")
+        if piece is None:
+            self.close()
+            raise ValueError(f"{self.path} has no Piece")
+        self.n_points = int(piece.get("NumberOfPoints", "0"))
+        self.n_cells = int(piece.get("NumberOfCells", "0"))
+        self._piece = piece
+        self._point = {el.get("Name"): el for el in piece.findall("PointData/DataArray")}
+        self._cell = {el.get("Name"): el for el in piece.findall("CellData/DataArray")}
+
+    @property
+    def point_names(self) -> list[str]:
+        return list(self._point)
+
+    @property
+    def cell_names(self) -> list[str]:
+        return list(self._cell)
+
+    def n_components(self, name: str, where: str = "point") -> int:
+        el = (self._point if where == "point" else self._cell)[name]
+        return int(el.get("NumberOfComponents", "1"))
+
+    def _decode(self, el: ET.Element) -> np.ndarray:
+        if self._mm is None:
+            raise ValueError(f"{self.path} is closed")
+        return np.array(self._dec.array(el))  # own the memory (not a view of the map)
+
+    def point_array(self, name: str) -> np.ndarray:
+        return self._decode(self._point[name])
+
+    def cell_array(self, name: str) -> np.ndarray:
+        return self._decode(self._cell[name])
+
+    def points(self) -> np.ndarray:
+        el = self._piece.find("Points/DataArray")
+        if el is None:
+            return np.zeros((0, 3))
+        return self._decode(el).reshape(-1, 3).astype(np.float64)
+
+    def cells(self) -> list[tuple[str, np.ndarray]]:
+        """``[(meshio type, (n, k) connectivity)]``, runs of equal type in file order."""
+        arrs = {el.get("Name"): el for el in self._piece.findall("Cells/DataArray")}
+        conn = self._decode(arrs["connectivity"]).astype(np.int64).ravel()
+        off = self._decode(arrs["offsets"]).astype(np.int64).ravel()
+        types = self._decode(arrs["types"]).astype(np.int64).ravel()
+        start = np.concatenate([[0], off[:-1]])
+        cuts = np.flatnonzero(np.diff(types)) + 1
+        out: list[tuple[str, np.ndarray]] = []
+        for a, b in zip(np.r_[0, cuts], np.r_[cuts, types.size], strict=True):
+            t = int(types[a])
+            if t not in VTK_CELL_TYPES:
+                raise ValueError(f"{self.path}: VTK cell type {t} is not supported")
+            k = int(off[a] - start[a])
+            if np.any(off[a:b] - start[a:b] != k):
+                raise ValueError(f"{self.path}: cells of type {t} with different node counts")
+            out.append((VTK_CELL_TYPES[t], conn[start[a:b, None] + np.arange(k)[None]]))
+        return out
+
+    def __del__(self) -> None:
+        self.close()
+
+    def close(self) -> None:
+        app = getattr(self, "_appended", None)
+        self._appended = None
+        if getattr(self, "_dec", None) is not None:
+            self._dec.appended = None
+        if isinstance(app, memoryview):
+            app.release()
+        if getattr(self, "_mm", None) is not None:
+            # a memoryview still alive: the map is released when it is collected
+            with contextlib.suppress(BufferError):
+                self._mm.close()
+            self._mm = None
+        fh = getattr(self, "_fh", None)
+        if fh is not None and not fh.closed:
+            fh.close()
