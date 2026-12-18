@@ -3,6 +3,14 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-18 — Documentation site skeleton and first content (claude/docs-site)
+- MkDocs + Material + mkdocstrings (D-44): `mkdocs.yml`, `docs` extra (`mkdocs<2`), hooks `tools/docs/hooks.py`, CI workflow `.github/workflows/docs.yml` (`mkdocs build --strict`, link + anchor validation, runs on docs-only PRs too), `site/` ignored.
+- Pages: Getting started (install, first simulation, run modes + notebooks), User guide (pipeline overview; geometry/streamlines, medium, transducer, transmit, k-Wave and RF, bubble stage, DAS; settings; outputs/HDF5; hardware/GPU/workers), Native build and MATLAB-compat build (every `config.compat.OPTIONS` entry plus the explicit MATLAB modes `step_control`, `self_sense`, `proteus_compat`, `integrator`, each with cost, size of the difference, class and Q/D/B ids), API reference (16 public packages, from `__all__`), Developer guide (architecture, numerics helpers, testing tiers, contributing, documentation). Existing docs published unchanged; `docs/dev/` excluded.
+- Moved: the install section of `docs/CLI.md` to `docs/getting-started/install.md` (CLI.md keeps a pointer; references in `examples/README.md` and notebook 01 updated). Not duplicated: CONTRIBUTING.md, notebooks and the PARITY inventory are linked.
+- `tests/unit/test_docs_compat.py`: both build pages name every compat option (fails when an option is added without docs).
+- Found while writing: `DATA_CAST` is set from the solver (`acoustic.setup.SOLVERS`, always single), not a settings field, although PARITY's inventory row calls it a "user setting"; the docs describe the code.
+- Next (1.1): deploy to GitHub Pages and link the site from the README; revisit Material vs Zensical (D-44).
+
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
 - New reader: svPost's one-file multi-step VTU (`<name>_<step>` arrays), memory-mapped, one array decoded on access (`flow._vtkxml.LazyVTU`, `source._open_multistep_vtu`; B-333).

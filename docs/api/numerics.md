@@ -1,0 +1,3 @@
+# pyproteus.numerics
+
+::: pyproteus.numerics

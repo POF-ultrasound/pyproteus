@@ -22,6 +22,16 @@ pytest -m "not oracle"
 
 The MATLAB oracle tests also need MATLAB R2025a and `pip install "matlabengine==25.1.*"`; they are skipped without MATLAB. Contributors never need MATLAB. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Documentation
+
+The documentation site (getting started, user guide, native and MATLAB-compat builds, API reference) is built from
+`docs/` with MkDocs; it will be published with 1.1. Read it locally:
+
+```bash
+pip install -e ".[docs]"
+mkdocs serve
+```
+
 ## License
 
 MIT, like PROTEUS. See [LICENSE](LICENSE).

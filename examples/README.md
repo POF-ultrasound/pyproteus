@@ -29,7 +29,7 @@ cd examples && jupyter lab           # or any Jupyter front end (install it sepa
 Start the notebooks from `examples/`: they import the shared tiny case from
 [`example_case.py`](example_case.py), which writes the pipe geometry and the settings. k-Wave
 runs through k-wave-python's binary. On macOS, if it cannot find its libraries, set
-`PYPROTEUS_KWAVE_BINARY` as described in `docs/CLI.md` ("Install").
+`PYPROTEUS_KWAVE_BINARY` as described in `docs/getting-started/install.md`.
 
 Every notebook writes its files to a fresh temporary folder. Commit notebooks without outputs.
 CI executes them on Ubuntu (`pytest tests/examples -m notebooks`) with `PYPROTEUS_EXAMPLES_QUICK=1`,
