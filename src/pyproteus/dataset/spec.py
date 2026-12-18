@@ -1,0 +1,502 @@
+"""Sweep spec: settings axes, sampling and seeds (``docs/dev/dataset-sweep.md``).
+
+A :class:`SweepSpec` turns base settings and axes over settings fields (MATLAB names,
+``"Group.Field[.Sub]"``) into settings points (:meth:`SweepSpec.points`) and samples
+(:meth:`SweepSpec.samples`). Every random draw and seed comes from
+``numpy.random.SeedSequence(seed, spawn_key=...)`` keyed by indices, so a sample does not
+depend on the number of samples or on the order in which they run.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import tomllib
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from os import PathLike
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from pyproteus.config.models import MatStruct, Settings
+
+__all__ = [
+    "Axis",
+    "Point",
+    "Sample",
+    "SweepSpec",
+    "apply_overrides",
+    "load_spec",
+]
+
+#: Distributions of a ``[random]`` axis.
+DISTRIBUTIONS = ("uniform", "loguniform", "int_uniform", "choice", "normal")
+
+_RANDOM_KEY, _MEDIUM_KEY, _GT_KEY = 0, 1, 2
+
+
+def _uint32(seed: int, *key: int) -> int:
+    """First 32-bit word of ``SeedSequence(seed, spawn_key=key)``."""
+    return int(np.random.SeedSequence(seed, spawn_key=key).generate_state(1, np.uint32)[0])
+
+
+@dataclass(frozen=True)
+class Axis:
+    """One swept settings field.
+
+    ``kind="grid"``: ``values`` are taken in order. ``kind="random"``: ``dist`` is one of
+    :data:`DISTRIBUTIONS` and ``values`` its parameters (``uniform``/``loguniform``/
+    ``int_uniform``: ``[low, high]``, inclusive for ``int_uniform``; ``normal``: ``[mean,
+    std]``; ``choice``: the options).
+    """
+
+    field: str
+    kind: str
+    values: tuple[Any, ...]
+    dist: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("grid", "random"):
+            raise ValueError(f"axis kind must be 'grid' or 'random', got {self.kind!r}")
+        if not self.values:
+            raise ValueError(f"axis {self.field!r} has no values")
+        if self.kind == "random":
+            if self.dist not in DISTRIBUTIONS:
+                raise ValueError(
+                    f"axis {self.field!r}: distribution must be one of {DISTRIBUTIONS}, "
+                    f"got {self.dist!r}"
+                )
+            if self.dist != "choice" and len(self.values) != 2:
+                raise ValueError(f"axis {self.field!r}: {self.dist} takes [a, b]")
+            if self.dist == "loguniform" and min(self.values) <= 0:
+                raise ValueError(f"axis {self.field!r}: loguniform bounds must be positive")
+            if self.dist in ("uniform", "loguniform", "int_uniform") and (
+                self.values[1] < self.values[0]
+            ):
+                raise ValueError(f"axis {self.field!r}: high < low")
+
+    def draw(self, rng: np.random.Generator) -> Any:
+        a = self.values
+        if self.dist == "uniform":
+            return float(rng.uniform(a[0], a[1]))
+        if self.dist == "loguniform":
+            return float(math.exp(rng.uniform(math.log(a[0]), math.log(a[1]))))
+        if self.dist == "int_uniform":
+            return int(rng.integers(int(a[0]), int(a[1]), endpoint=True))
+        if self.dist == "normal":
+            return float(rng.normal(a[0], a[1]))
+        return copy.deepcopy(a[int(rng.integers(len(a)))])  # choice
+
+    def to_json(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"field": self.field, "kind": self.kind, "values": list(self.values)}
+        if self.dist is not None:
+            d["dist"] = self.dist
+        return d
+
+
+@dataclass(frozen=True)
+class Point:
+    """One settings point: ``overrides`` (field → value) applied to the base settings.
+
+    ``grid_index``/``draw``: its grid combination and random draw; its values and seeds
+    depend only on these (not on ``index`` or the size of the sweep).
+    """
+
+    index: int
+    overrides: dict[str, Any]
+    medium_seed: int
+    grid_index: int = 0
+    draw: int = 0
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One ground-truth realisation of a point: frames ``frames`` of the point's run folder."""
+
+    index: int
+    point: int
+    realization: int
+    frames: tuple[int, ...]
+    ground_truth_seed: int
+
+
+# ------------------------------------------------------------------------ overrides
+
+
+def _resolve_field(settings: Settings, path: str) -> tuple[Any, str]:
+    """``(parent struct, leaf name)`` of ``"Group.Field[.Sub]"``; the field must exist."""
+    parts = path.split(".")
+    if len(parts) < 2 or not all(parts):
+        raise ValueError(f"field {path!r}: expected 'Group.Field' (MATLAB names)")
+    group, *rest = parts
+    if group not in Settings.GROUPS:
+        raise ValueError(f"field {path!r}: unknown settings group {group!r}")
+    obj: Any = getattr(settings, group)
+    if obj is None:
+        raise ValueError(f"field {path!r}: the base settings have no {group} group")
+    for i, name in enumerate(rest[:-1]):
+        sub = getattr(obj, name, None) if isinstance(obj, MatStruct) else None
+        if not isinstance(sub, MatStruct):
+            where = ".".join(parts[: i + 2])
+            raise ValueError(f"field {path!r}: {where} is not a settings struct")
+        obj = sub
+    leaf = rest[-1]
+    if not (isinstance(obj, MatStruct) and (obj.isfield(leaf) or leaf in type(obj).model_fields)):
+        raise ValueError(
+            f"field {path!r}: no field {leaf!r} in {'.'.join(parts[:-1])} "
+            "(MATLAB field names, case-sensitive)"
+        )
+    return obj, leaf
+
+
+def _value(v: Any) -> Any:
+    """A TOML/JSON value as the settings readers take it (flat numeric lists → row vectors)."""
+    from pyproteus.config.json_io import tree_from_jsonable
+    from pyproteus.config.toml_io import _friendly
+
+    if isinstance(v, np.generic):
+        v = v.item()
+    if isinstance(v, int) and not isinstance(v, bool):
+        v = float(v)  # MATLAB doubles
+    return tree_from_jsonable(_friendly(v))
+
+
+def check_fields(settings: Settings, fields: Sequence[str]) -> None:
+    """Raise ``ValueError`` if a field name does not exist in ``settings``."""
+    for f in fields:
+        _resolve_field(settings, f)
+
+
+def apply_overrides(
+    settings: Settings, overrides: Mapping[str, Any], *, derive: bool = True
+) -> Settings:
+    """A copy of ``settings`` with ``overrides`` set (MATLAB field names), derived fields redone.
+
+    ``derive``: run :func:`~pyproteus.config.update_derived_settings` afterwards (as the
+    GUI does after an edit), so the domain, sampling rate, grid size and delays follow the
+    new values.
+    """
+    s = settings.model_copy(deep=True)
+    for path, value in overrides.items():
+        parent, leaf = _resolve_field(s, path)
+        setattr(parent, leaf, _value(value))
+    if derive:
+        from pyproteus.config import update_derived_settings
+
+        s = update_derived_settings(s)
+    return s
+
+
+# ------------------------------------------------------------------------ spec
+
+
+def _jsonable(v: Any) -> Any:
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    if isinstance(v, np.generic):
+        return v.item()
+    if isinstance(v, Mapping):
+        return {str(k): _jsonable(x) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [_jsonable(x) for x in v]
+    if isinstance(v, Path):
+        return str(v)
+    return v
+
+
+@dataclass
+class SweepSpec:
+    """A sweep over settings fields (see ``docs/dev/dataset-sweep.md``).
+
+    ``base``: :class:`~pyproteus.config.models.Settings` (or a ``.toml``/``.json`` path).
+    ``grid``/``random``: :class:`Axis` lists (or ``{field: values}`` /
+    ``{field: {dist: params}}`` mappings). Points: the grid's Cartesian product (file
+    order, last axis fastest) times ``random_samples`` random draws. ``realizations``
+    ground-truth draws per point share the point's run folder (one k-Wave transmit run per
+    pulse); each is ``frames_per_sample`` frames. ``medium_seed``: ``"per_point"`` or a
+    fixed integer. ``ground_truth``: ``{"flow": [...], ...}``, ``{"geometry": True, ...}``,
+    ``{"file": path}`` or a callable ``(settings, seed) -> GroundTruth``.
+    ``run``: keyword arguments of :func:`pyproteus.jobs.run` (``compat`` defaults to
+    ``"native"``). ``outputs``: ``{"beamform": bool, "beamformer": "das" |
+    "das_general"}``.
+    """
+
+    base: Settings | str | PathLike[str]
+    grid: Any = field(default_factory=list)
+    random: Any = field(default_factory=list)
+    seed: int = 0
+    random_samples: int = 1
+    realizations: int = 1
+    frames_per_sample: int = 1
+    medium_seed: int | str = "per_point"
+    derive: bool = True
+    ground_truth: Any = None
+    run: dict[str, Any] = field(default_factory=dict)
+    outputs: dict[str, Any] = field(default_factory=dict)
+    root: Path | None = None  # folder relative paths are resolved against (the spec file's)
+
+    def __post_init__(self) -> None:
+        self.grid = _axes(self.grid, "grid")
+        self.random = _axes(self.random, "random")
+        names = [a.field for a in self.grid + self.random]
+        dup = {n for n in names if names.count(n) > 1}
+        if dup:
+            raise ValueError(f"fields swept twice: {sorted(dup)}")
+        for name in ("random_samples", "realizations", "frames_per_sample"):
+            v = getattr(self, name)
+            if int(v) != v or v < 1:
+                raise ValueError(f"{name} must be a positive integer, got {v!r}")
+            setattr(self, name, int(v))
+        if not self.random and self.random_samples != 1:
+            raise ValueError("random_samples needs [random] axes")
+        if int(self.seed) != self.seed or self.seed < 0:
+            raise ValueError("seed must be a non-negative integer")
+        self.seed = int(self.seed)
+        if self.medium_seed != "per_point" and (
+            isinstance(self.medium_seed, bool)
+            or not isinstance(self.medium_seed, int | np.integer)
+            or not 0 <= int(self.medium_seed) < 2**32
+        ):
+            raise ValueError("medium_seed must be 'per_point' or an integer in [0, 2**32)")
+        if self.root is not None:
+            self.root = Path(self.root)
+        unknown = set(self.outputs) - {"beamform", "beamformer"}
+        if unknown:
+            raise ValueError(f"unknown [outputs] keys {sorted(unknown)}")
+        if self.outputs.get("beamformer", "das") not in ("das", "das_general"):
+            raise ValueError("outputs.beamformer must be 'das' or 'das_general'")
+
+    # ------------------------------------------------------------------ base
+
+    def path(self, p: str | PathLike[str]) -> Path:
+        """``p`` resolved against :attr:`root` when relative."""
+        p = Path(p).expanduser()
+        return p if p.is_absolute() or self.root is None else self.root / p
+
+    def base_settings(self) -> Settings:
+        if isinstance(self.base, Settings):
+            return self.base.model_copy(deep=True)
+        path = self.path(self.base)
+        from pyproteus.config import load_settings_json, load_settings_toml
+
+        ext = path.suffix.lower()
+        if ext == ".toml":
+            return load_settings_toml(path)
+        if ext == ".json":
+            return load_settings_json(path)
+        raise ValueError(f"base settings must be .toml or .json, got {path.name}")
+
+    # ------------------------------------------------------------------ sampling
+
+    @property
+    def n_grid(self) -> int:
+        return math.prod(len(a.values) for a in self.grid)
+
+    @property
+    def n_points(self) -> int:
+        return self.n_grid * self.random_samples
+
+    @property
+    def n_samples(self) -> int:
+        return self.n_points * self.realizations
+
+    def point(self, p: int) -> Point:
+        """Point ``p`` (0-based): grid combination ``p // random_samples``, draw
+        ``p % random_samples``."""
+        if not 0 <= p < self.n_points:
+            raise IndexError(f"point {p} outside 0..{self.n_points - 1}")
+        g, j = divmod(p, self.random_samples)
+        overrides: dict[str, Any] = {}
+        if self.grid:
+            combo = _unravel(g, [len(a.values) for a in self.grid])
+            for a, k in zip(self.grid, combo, strict=True):
+                overrides[a.field] = copy.deepcopy(a.values[k])
+        if self.random:
+            rng = np.random.default_rng(
+                np.random.SeedSequence(self.seed, spawn_key=(_RANDOM_KEY, g, j))
+            )
+            for a in sorted(self.random, key=lambda a: a.field):
+                overrides[a.field] = a.draw(rng)
+            # report in spec order
+            order = [a.field for a in self.grid + self.random]
+            overrides = {k: overrides[k] for k in order}
+        medium = (
+            _uint32(self.seed, _MEDIUM_KEY, g, j)
+            if self.medium_seed == "per_point"
+            else int(self.medium_seed)
+        )
+        return Point(p, overrides, medium, g, j)
+
+    def points(self) -> list[Point]:
+        return [self.point(p) for p in range(self.n_points)]
+
+    def samples_of(self, point: int) -> list[Sample]:
+        F = self.frames_per_sample
+        g, j = divmod(point, self.random_samples)
+        return [
+            Sample(
+                index=point * self.realizations + r,
+                point=point,
+                realization=r,
+                frames=tuple(range(r * F + 1, (r + 1) * F + 1)),
+                ground_truth_seed=_uint32(self.seed, _GT_KEY, g, j, r),
+            )
+            for r in range(self.realizations)
+        ]
+
+    def samples(self) -> list[Sample]:
+        return [s for p in range(self.n_points) for s in self.samples_of(p)]
+
+    def point_settings(self, point: Point | int, *, frames: int | None = None) -> Settings:
+        """Settings of a point; ``Acquisition.NumberOfFrames`` set to ``frames`` (default
+        ``frames_per_sample``)."""
+        pt = self.point(point) if isinstance(point, int) else point
+        s = apply_overrides(self.base_settings(), pt.overrides, derive=self.derive)
+        s.Acquisition.NumberOfFrames = float(frames or self.frames_per_sample)
+        for name in ("StartFrame", "EndFrame"):
+            if s.Acquisition.isfield(name):
+                s.Acquisition.rmfield(name)
+        return s
+
+    def validate(self) -> None:
+        """Check the field names against the base settings and build point 0."""
+        base = self.base_settings()
+        check_fields(base, [a.field for a in self.grid + self.random])
+        if base.Acquisition is None:
+            raise ValueError("the base settings have no Acquisition group")
+        self.point_settings(0)
+
+    # ------------------------------------------------------------------ identity
+
+    def to_json(self) -> dict[str, Any]:
+        """JSON-able description (the ground-truth callable by its qualified name)."""
+        gt = self.ground_truth
+        if callable(gt):
+            gt = {"callable": f"{getattr(gt, '__module__', '?')}.{getattr(gt, '__qualname__', gt)}"}
+        base = self.base
+        if isinstance(base, Settings):
+            from pyproteus.io.frames import _canonical_settings
+
+            base = {
+                "settings_sha256": hashlib.sha256(_canonical_settings(base).encode()).hexdigest()
+            }
+        return _jsonable(
+            {
+                "base": base,
+                "grid": [a.to_json() for a in self.grid],
+                "random": [a.to_json() for a in self.random],
+                "seed": self.seed,
+                "random_samples": self.random_samples,
+                "realizations": self.realizations,
+                "frames_per_sample": self.frames_per_sample,
+                "medium_seed": self.medium_seed,
+                "derive": self.derive,
+                "ground_truth": gt,
+                "run": self.run,
+                "outputs": self.outputs,
+            }
+        )
+
+    def hash(self) -> str:
+        """SHA-256 of what the samples depend on (spec and base settings content)."""
+        from pyproteus.io.frames import _canonical_settings
+
+        doc = self.to_json()
+        doc["base_settings"] = _canonical_settings(self.base_settings())
+        # run-control options do not change samples
+        doc["run"] = {
+            k: v
+            for k, v in doc["run"].items()
+            if k not in ("workers", "devices", "threads_per_worker", "verbose", "binary_path")
+        }
+        return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
+
+
+def _unravel(i: int, shape: Sequence[int]) -> list[int]:
+    """Row-major (last axis fastest) multi-index of ``i``."""
+    out = []
+    for n in reversed(shape):
+        i, k = divmod(i, n)
+        out.append(k)
+    return out[::-1]
+
+
+def _axes(value: Any, kind: str) -> list[Axis]:
+    if isinstance(value, Mapping):
+        items = list(value.items())
+    else:
+        items = []
+        for a in value or []:
+            if isinstance(a, Axis):
+                if a.kind != kind:
+                    raise ValueError(f"axis {a.field!r} is a {a.kind} axis, listed under {kind}")
+                items.append(a)
+            else:
+                raise TypeError(f"{kind} axes: expected Axis objects or a mapping, got {a!r}")
+        return items
+    out = []
+    for name, v in items:
+        if kind == "grid":
+            if isinstance(v, Mapping) and "linspace" in v:
+                lo, hi, n = v["linspace"]
+                v = [float(x) for x in np.linspace(lo, hi, int(n))]
+            if not isinstance(v, list | tuple):
+                raise ValueError(f"grid axis {name!r}: expected a list of values")
+            out.append(Axis(str(name), "grid", tuple(v)))
+        else:
+            if not (isinstance(v, Mapping) and len(v) == 1):
+                raise ValueError(
+                    f"random axis {name!r}: expected {{dist = [params]}} with dist one of "
+                    f"{DISTRIBUTIONS}"
+                )
+            ((dist, params),) = v.items()
+            if not isinstance(params, list | tuple):
+                raise ValueError(f"random axis {name!r}: parameters must be a list")
+            out.append(Axis(str(name), "random", tuple(params), dist=str(dist)))
+    return out
+
+
+_SWEEP_KEYS = {
+    "base", "seed", "random_samples", "realizations", "frames_per_sample", "medium_seed",
+    "derive",
+}  # fmt: skip
+
+
+def spec_from_dict(doc: Mapping[str, Any], *, root: str | PathLike[str] | None = None) -> SweepSpec:
+    """A :class:`SweepSpec` from the TOML document layout (``[sweep]``, ``[grid]``, ...)."""
+    doc = dict(doc)
+    unknown = set(doc) - {"sweep", "grid", "random", "ground_truth", "run", "outputs"}
+    if unknown:
+        raise ValueError(f"unknown spec tables {sorted(unknown)}")
+    sweep = dict(doc.get("sweep", {}))
+    bad = set(sweep) - _SWEEP_KEYS
+    if bad:
+        raise ValueError(f"unknown [sweep] keys {sorted(bad)}")
+    if "base" not in sweep:
+        raise ValueError("[sweep] needs base = <settings file>")
+    return SweepSpec(
+        grid=doc.get("grid", {}),
+        random=doc.get("random", {}),
+        ground_truth=doc.get("ground_truth"),
+        run=dict(doc.get("run", {})),
+        outputs=dict(doc.get("outputs", {})),
+        root=Path(root) if root is not None else None,
+        **sweep,
+    )
+
+
+def load_spec(path: str | PathLike[str]) -> SweepSpec:
+    """Read a sweep spec (TOML); relative paths in it are relative to the file."""
+    p = Path(path)
+    try:
+        doc = tomllib.loads(p.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{p}: invalid TOML: {exc}") from exc
+    return spec_from_dict(doc, root=p.resolve().parent)
+
+
+GroundTruthFn = Callable[[Settings, int], Any]
