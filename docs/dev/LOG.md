@@ -3,6 +3,11 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-18 — Phase B plan (phaseb/plan, plan only)
+- `docs/dev/phase-b-plan.md`: coverage map per stage (unit tests already give analytical checks for ODEs, tracers, homogeneous Green's/KK propagation, RF delays, Poiseuille/Womersley flow; gaps: no k-Wave result vs physics, shell resonance/damping, transducer field, DAS resolution, end-to-end chain with a known answer, native frozen references).
+- 56 candidate tests (≈ 48 new, the rest existing ones kept) with references, tolerances, runtime class and must-have marks; regression references R1–R7 (≤ 2 MB in repo, rest on Zenodo, CHANGELOG-gated updates); CI tiers (PR / nightly + path filter / manual GPU pre-release), bans kept as house conventions; 10 PR-sized steps (≈ 9.75 session-days); 8 open questions for the developer.
+- No code or CI changes; nothing run (developer's Mac busy).
+
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
 - New reader: svPost's one-file multi-step VTU (`<name>_<step>` arrays), memory-mapped, one array decoded on access (`flow._vtkxml.LazyVTU`, `source._open_multistep_vtu`; B-333).
