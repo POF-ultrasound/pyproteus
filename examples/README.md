@@ -13,6 +13,7 @@ in `end_to_end.ipynb`.
 | [04_das_and_pulsing](04_das_and_pulsing.ipynb) | Pulsing schemes (Standard, pulse inversion, amplitude modulation) on point targets in tissue; `das_reconstruction` vs `das_reconstruction_general`, nearest vs linear interpolation; a hand-made `GroundTruth`. | ~40 s |
 | [05_single_bubble](05_single_bubble.ipynb) | One bubble without k-Wave (`microbubble.single_bubble_response`, PROTEUS `main.m`): radius and echo vs pressure, shell models, initial surface tension, size and resonance. | ~5 s |
 | [06_running_at_scale](06_running_at_scale.ipynb) | The command line: `settings new/show/validate`, `streamlines`, `estimate`, `run --workers`, interrupt + `status` + resume, `merge`, `--compat native`, `pyproteus.jobs.run`; GPUs (`--devices`), memory and time at real sizes. | ~1.5 min |
+| [07_dataset_sweep](07_dataset_sweep.ipynb) | A small deep-learning dataset: `pyproteus sweep` spec (grid + random axes, realisations sharing a transmit run), dry run, resumable run, manifest, `SweepDataset` (RF, DAS images, bubbles) and a PyTorch `DataLoader`. | ~1 min |
 | [streamlines](streamlines.ipynb) | The PROTEUS voxel-grid bubble tracker on a synthetic pipe, integrators, the ground-truth file. | ~5 s |
 | [paper_figures](paper_figures.ipynb) | PROTEUS paper figures: Part I Fig. 7 (runs here), Fig. 10 (plots GPU runs made with `tools/v1/figures`). | ~5 s |
 | [end_to_end](end_to_end.ipynb) | Notebook 01 on the real renal-tree geometry. Needs `python -m tools.fetch_geometries --vtu` (0.56 GB) and `PYPROTEUS_GEOMETRIES_PATH`. | ~30 s |
