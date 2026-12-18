@@ -72,16 +72,19 @@ TOML/JSON readers do. Each point is `base` + overrides, then `update_derived_set
 All seeds come from `numpy.random.SeedSequence(seed, spawn_key=...)`, keyed by indices, so
 a sample does not depend on the sample count or on the order of execution:
 
-A point is grid combination `g` and random draw `j` (`p = g · random_samples + j`):
+A point is grid combination `g` and random draw `j` (`p = g · random_samples + j`). Let
+`G` be four 32-bit words of the SHA-256 of the combination's values (`{field: value}`,
+canonical JSON) and `A` those of an axis name:
 
-- random axes of a point: `SeedSequence(seed, spawn_key=(0, g, j))`, axes drawn in sorted
-  name order;
-- medium seed of a point: first uint32 of `SeedSequence(seed, spawn_key=(1, g, j))` (or the
-  fixed `medium_seed`);
-- ground truth of realisation `r`: first uint32 of `SeedSequence(seed, spawn_key=(2, g, j, r))`.
+- random axis `A` of a point: its own stream `SeedSequence(seed, spawn_key=(0, *G, j, *A))`;
+- medium seed: first uint32 of `SeedSequence(seed, spawn_key=(1, *G, j))` (or the fixed
+  `medium_seed`; the RNGs take 32-bit seeds);
+- ground truth of realisation `r`: first uint64 of `SeedSequence(seed, spawn_key=(2, *G, j, r))`
+  (64 bits: no birthday collisions at dataset sizes).
 
-Growing `random_samples` or `realizations` keeps the values and seeds of the earlier
-draws (a new spec, so a new output folder).
+So a point's values and seeds survive adding grid values (on any axis), reordering them,
+adding random axes, and growing `random_samples` or `realizations`. Any such change is a new
+spec, so a new output folder; the common samples are equal.
 
 ## Output layout
 
@@ -100,7 +103,7 @@ CPU count, devices; no host name, so a dataset can be shared), `axes`, and per s
 `index, point, realization, group, frames, overrides` (the settings diff), `seeds`
 (`ground_truth`, `medium`). `pyproteus.dataset.read_manifest` folds `status.jsonl` into it
 (last event per sample wins; `timing` holds the sample's frame seconds and its share of the
-shared stage). Writing is incremental: a killed sweep keeps every finished event.
+shared stage, as measured by the call that finished it: frames skipped on a resume count 0). Writing is incremental: a killed sweep keeps every finished event.
 
 ## Resume
 

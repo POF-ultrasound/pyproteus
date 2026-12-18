@@ -3,8 +3,9 @@
 A :class:`SweepSpec` turns base settings and axes over settings fields (MATLAB names,
 ``"Group.Field[.Sub]"``) into settings points (:meth:`SweepSpec.points`) and samples
 (:meth:`SweepSpec.samples`). Every random draw and seed comes from
-``numpy.random.SeedSequence(seed, spawn_key=...)`` keyed by indices, so a sample does not
-depend on the number of samples or on the order in which they run.
+``numpy.random.SeedSequence(seed, spawn_key=...)`` keyed by the grid combination's values,
+the draw number, the axis name and the realisation, so a sample does not depend on the
+number of samples, the order of the grid values or the order in which samples run.
 """
 
 from __future__ import annotations
@@ -37,11 +38,26 @@ __all__ = [
 DISTRIBUTIONS = ("uniform", "loguniform", "int_uniform", "choice", "normal")
 
 _RANDOM_KEY, _MEDIUM_KEY, _GT_KEY = 0, 1, 2
+#: fields the sweep sets itself (not sweepable)
+_SWEEP_SET_FIELDS = ("Acquisition.NumberOfFrames", "Acquisition.StartFrame", "Acquisition.EndFrame")
 
 
 def _uint32(seed: int, *key: int) -> int:
     """First 32-bit word of ``SeedSequence(seed, spawn_key=key)``."""
     return int(np.random.SeedSequence(seed, spawn_key=key).generate_state(1, np.uint32)[0])
+
+
+def _uint64(seed: int, *key: int) -> int:
+    """First 64 bits of ``SeedSequence(seed, spawn_key=key)`` (ground-truth seeds: no
+    birthday collisions at dataset sizes)."""
+    return int(np.random.SeedSequence(seed, spawn_key=key).generate_state(1, np.uint64)[0])
+
+
+def _words(obj: Any) -> tuple[int, ...]:
+    """Four 32-bit words of the SHA-256 of ``obj`` as canonical JSON: a seed key that
+    depends on values (a grid combination, a field name), not on positions."""
+    digest = hashlib.sha256(json.dumps(_jsonable(obj), sort_keys=True).encode()).digest()
+    return tuple(int.from_bytes(digest[4 * i : 4 * i + 4], "little") for i in range(4))
 
 
 @dataclass(frozen=True)
@@ -102,8 +118,9 @@ class Axis:
 class Point:
     """One settings point: ``overrides`` (field → value) applied to the base settings.
 
-    ``grid_index``/``draw``: its grid combination and random draw; its values and seeds
-    depend only on these (not on ``index`` or the size of the sweep).
+    ``grid_index``/``draw``: its grid combination and random draw. Its random values and
+    seeds depend on the combination's *values*, the draw number and the axis names, not
+    on ``index`` or the size of the sweep.
     """
 
     index: int
@@ -246,6 +263,15 @@ class SweepSpec:
         dup = {n for n in names if names.count(n) > 1}
         if dup:
             raise ValueError(f"fields swept twice: {sorted(dup)}")
+        nested = sorted({a for a in names for b in names if b.startswith(a + ".")})
+        if nested:
+            raise ValueError(f"fields swept together with their sub-fields: {nested}")
+        fixed = sorted(set(names) & set(_SWEEP_SET_FIELDS))
+        if fixed:
+            raise ValueError(
+                f"{fixed} are set by the sweep (frames_per_sample × realizations); "
+                "sweep frames_per_sample instead"
+            )
         for name in ("random_samples", "realizations", "frames_per_sample"):
             v = getattr(self, name)
             if int(v) != v or v < 1:
@@ -315,17 +341,20 @@ class SweepSpec:
             combo = _unravel(g, [len(a.values) for a in self.grid])
             for a, k in zip(self.grid, combo, strict=True):
                 overrides[a.field] = copy.deepcopy(a.values[k])
+        gk = _words(overrides)  # the grid combination's values
         if self.random:
-            rng = np.random.default_rng(
-                np.random.SeedSequence(self.seed, spawn_key=(_RANDOM_KEY, g, j))
-            )
-            for a in sorted(self.random, key=lambda a: a.field):
+            for a in self.random:  # one stream per axis: adding an axis keeps the others
+                rng = np.random.default_rng(
+                    np.random.SeedSequence(
+                        self.seed, spawn_key=(_RANDOM_KEY, *gk, j, *_words(a.field))
+                    )
+                )
                 overrides[a.field] = a.draw(rng)
             # report in spec order
             order = [a.field for a in self.grid + self.random]
             overrides = {k: overrides[k] for k in order}
         medium = (
-            _uint32(self.seed, _MEDIUM_KEY, g, j)
+            _uint32(self.seed, _MEDIUM_KEY, *gk, j)
             if self.medium_seed == "per_point"
             else int(self.medium_seed)
         )
@@ -336,14 +365,15 @@ class SweepSpec:
 
     def samples_of(self, point: int) -> list[Sample]:
         F = self.frames_per_sample
-        g, j = divmod(point, self.random_samples)
+        pt = self.point(point)
+        gk = _words({a.field: pt.overrides[a.field] for a in self.grid})
         return [
             Sample(
                 index=point * self.realizations + r,
                 point=point,
                 realization=r,
                 frames=tuple(range(r * F + 1, (r + 1) * F + 1)),
-                ground_truth_seed=_uint32(self.seed, _GT_KEY, g, j, r),
+                ground_truth_seed=_uint64(self.seed, _GT_KEY, *gk, pt.draw, r),
             )
             for r in range(self.realizations)
         ]
@@ -401,12 +431,33 @@ class SweepSpec:
             }
         )
 
+    def _ground_truth_files(self) -> dict[str, int | None]:
+        """Sizes of the files a ``[ground_truth]`` table names (a cheap content check: a
+        replaced flow file changes the spec's identity)."""
+        gt = self.ground_truth
+        if not isinstance(gt, Mapping):
+            return {}
+        names: list[Any] = []
+        for key in ("flow", "file"):
+            v = gt.get(key)
+            if v:
+                names += [v] if isinstance(v, str | PathLike) else list(v)
+        out: dict[str, int | None] = {}
+        for n in names:
+            p = self.path(n)
+            if p.is_dir():
+                out[str(n)] = sum(f.stat().st_size for f in sorted(p.rglob("*")) if f.is_file())
+            else:
+                out[str(n)] = p.stat().st_size if p.is_file() else None
+        return out
+
     def hash(self) -> str:
         """SHA-256 of what the samples depend on (spec and base settings content)."""
         from pyproteus.io.frames import _canonical_settings
 
         doc = self.to_json()
         doc["base_settings"] = _canonical_settings(self.base_settings())
+        doc["ground_truth_files"] = self._ground_truth_files()
         # run-control options do not change samples
         doc["run"] = {
             k: v

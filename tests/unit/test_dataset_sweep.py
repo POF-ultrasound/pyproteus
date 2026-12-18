@@ -144,6 +144,48 @@ def test_growing_the_sweep_keeps_earlier_draws() -> None:
         assert gt_small == gt_big
 
 
+def test_seeds_follow_values_not_positions() -> None:
+    """Adding grid values (any axis), reordering them or adding a random axis keeps the
+    draws and seeds of the combinations already there."""
+    a = make_spec(
+        grid={"Transmit.CenterFrequency": [2.5e6, 3.0e6], "Medium.SpeedOfSound": [1500.0]}
+    )
+    b = make_spec(
+        grid={
+            "Transmit.CenterFrequency": [3.0e6, 2.0e6, 2.5e6],
+            "Medium.SpeedOfSound": [1540.0, 1500.0],
+        },
+        random={
+            "Microbubble.Number": {"int_uniform": [3, 6]},
+            "Medium.Density": {"uniform": [900, 1100]},
+        },
+    )
+
+    def key(sp, p):
+        o = sp.point(p).overrides
+        return (o["Transmit.CenterFrequency"], o["Medium.SpeedOfSound"], sp.point(p).draw)
+
+    by_key = {key(b, p.index): p.index for p in b.points()}
+    for p in a.points():
+        q = by_key[key(a, p.index)]
+        assert b.point(q).overrides["Microbubble.Number"] == p.overrides["Microbubble.Number"]
+        assert b.point(q).medium_seed == p.medium_seed
+        assert [s.ground_truth_seed for s in b.samples_of(q)] == [
+            s.ground_truth_seed for s in a.samples_of(p.index)
+        ]
+    assert max(s.ground_truth_seed for s in b.samples()) >= 2**32  # 64-bit seeds
+
+
+def test_fixed_medium_seed_and_int_values() -> None:
+    sp = make_spec(medium_seed=7, grid={"Transducer.NumberOfElements": [16, 32]})
+    assert {p.medium_seed for p in sp.points()} == {7}
+    s = sp.point_settings(1)
+    assert (
+        float(s.Transducer.NumberOfElements) == 16.0 or float(s.Transducer.NumberOfElements) == 32.0
+    )
+    assert sp.point(sp.random_samples).overrides["Transducer.NumberOfElements"] == 32
+
+
 @given(
     seed=st.integers(0, 2**32 - 1),
     lo=st.floats(1e-3, 1e3),
@@ -182,6 +224,14 @@ def test_random_draws_stay_in_bounds(seed, lo, span, ilo, ispan) -> None:
         ({"random": {"Medium.SpeedOfSound": {"uniform": [2, 1]}}}, "high < low"),
         ({"random": {}, "random_samples": 3}, "needs \\[random\\]"),
         ({"realizations": 0}, "positive integer"),
+        ({"grid": {"Acquisition.NumberOfFrames": [1, 2]}}, "set by the sweep"),
+        (
+            {
+                "grid": {"Geometry.BoundingBox": [1]},
+                "random": {"Geometry.BoundingBox.Center": {"choice": [1]}},
+            },
+            "sub-fields",
+        ),
         ({"medium_seed": -1}, "medium_seed"),
         (
             {
@@ -255,6 +305,9 @@ def test_load_spec_toml(tmp_path: Path) -> None:
     assert sp.hash() == sp2.hash()
     sp2.run["compat"] = "matlab"
     assert sp.hash() != sp2.hash()
+    h = sp.hash()
+    (tmp_path / "gt.h5").write_bytes(b"12345")  # a ground-truth file appears / changes
+    assert load_spec(tmp_path / "s.toml").hash() != h
     (tmp_path / "bad.toml").write_text('[sweep]\nbase = "base.toml"\nsedd = 1\n')
     with pytest.raises(ValueError, match="unknown \\[sweep\\] keys"):
         load_spec(tmp_path / "bad.toml")

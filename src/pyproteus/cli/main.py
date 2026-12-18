@@ -598,9 +598,6 @@ def _hms(seconds: float) -> str:
     return f"{h} h {m:02d} min" if h else f"{m} min {sec:02d} s"
 
 
-# ------------------------------------------------------------ import-matlab
-
-
 # ------------------------------------------------------------------- sweep
 
 
@@ -661,7 +658,7 @@ def sweep(
         typer.echo(
             f"k-Wave transmit runs: {d['transmit_runs']} (without reuse: "
             f"{d['transmit_runs_without_reuse']}); k-Wave work {d['kwave_work']:.3g} point-steps "
-            f"({d['cost_basis']})"
+            f"({d['cost_basis']}, extrapolated)"
         )
         mem = f"memory per worker: up to {format_bytes(d['max_cpu_bytes'])} RAM"
         if d["max_gpu_bytes"]:
@@ -669,7 +666,7 @@ def sweep(
         typer.echo(mem + f", {format_bytes(d['max_disk_bytes'])} temporary disk")
         if "seconds_one_worker" in d:
             typer.echo(
-                f"time on 1 worker (rough, scaled from point 0): {_hms(d['seconds_one_worker'])}"
+                f"time on 1 worker (rough: point 0 calibrated, scaled by work): {_hms(d['seconds_one_worker'])}"
             )
         return
     out_dir = out if out is not None else Path(f"{spec.stem}_dataset")
@@ -713,6 +710,9 @@ def sweep_status(
     typer.echo(f"{out}: {man.header.get('n_samples', len(man.samples))} sample(s): {counts}")
     for s in man.by_status("failed")[:10]:
         typer.echo(f"  sample {s['index']} ({s['group']}): {s.get('error', '')}")
+
+
+# ------------------------------------------------------------ import-matlab
 
 
 @app.command("import-matlab")

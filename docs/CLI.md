@@ -225,7 +225,7 @@ beamform = true             # DAS images per point (beamformer = "das" | "das_ge
 ```
 
 - A **settings point** is the base settings with the swept fields set (MATLAB names, checked against the base settings) and the derived fields recomputed. A **sample** is one ground-truth realisation of a point: `frames_per_sample` frames. The `realizations` samples of a point are the frames of one run folder `DIR/groups/p<NNNN>` (a `pyproteus run` folder), so they share the k-Wave transmit run of each pulse, and also the tissue background.
-- **Seeds**: from `numpy.random.SeedSequence(seed, spawn_key=...)` keyed by grid combination, draw and realisation; the same spec gives the same dataset, and adding draws or realisations keeps the earlier ones.
+- **Seeds**: from `numpy.random.SeedSequence(seed, spawn_key=...)` keyed by the grid combination's values, the draw, the axis name and the realisation; the same spec gives the same dataset, and adding grid values, random axes, draws or realisations keeps the earlier samples' values and seeds (in a new `--out`). Ground-truth seeds are 64-bit.
 - **Files**: `DIR/manifest.json` (per sample: point, realisation, run folder and frames, settings diff, seeds; versions, hardware without host name), `DIR/status.jsonl` (append-only: running, done with timings, failed with the error), `DIR/sweep.toml` (copy of the spec).
 - **Resume**: run the same command again; finished points are skipped, the others resume frame by frame. Another spec or base settings in an existing `DIR` is refused.
 - **`--dry-run`**: points, samples, frames, k-Wave transmit runs with and without the reuse, memory per worker (the `estimate` model), k-Wave work; `--calibrate` adds a rough time from a calibration run of the first point.
