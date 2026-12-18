@@ -1,0 +1,3 @@
+# pyproteus.geometry
+
+::: pyproteus.geometry

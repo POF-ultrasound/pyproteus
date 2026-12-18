@@ -637,9 +637,12 @@ costs against the native path. Effort for 1.1 work: S (≤ a day), M (a few days
 
 Which switch reaches which item: the run-time items (PML rounding, RNG, DAS, Q-100/102/150/170, medium
 cache) follow `Settings.compat`, `--compat` and `compat=`. The settings-construction checks (Q-30, Q-31,
-Q-32 in `default_settings`/`load_transducer_model`, Q-82, Q-84) and the flow preprocessing (Q-230,
-`generate_streamlines`/`get_probability_density`) run before or outside a run: they follow the ambient
-mode only (`with compat_mode("native"):` or `set_compat("native")`). A resolved native mode is written
+Q-32 in `default_settings`/`load_transducer_model`, Q-82, Q-84) and the inlet preprocessing (Q-230,
+`get_probability_density`) run before or outside a run: they follow the ambient mode only
+(`with compat_mode("native"):` or `set_compat("native")`). The PROTEUS-grid velocity (Q-242,
+`grid_velocity`) follows `Settings.compat` and `--compat` under `pyproteus streamlines` (the command runs
+`generate_streamlines` inside `compat_mode(settings.compat)`), and the ambient mode when
+`generate_streamlines` is called from Python. A resolved native mode is written
 into the run's settings (`settings.toml`, the RF file), so DAS of the folder uses it; settings that pin
 `compat = "matlab"` (as `pyproteus settings new` writes) outrank the ambient mode.
 
@@ -675,4 +678,4 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | `vtu.mat` | `load_vessel_data` reads the 2.8 GB MATLAB conversion | memory | `flow.read_flow_source` (meshio, lazy) | keep as importer in 1.1 (D-38) |
 | `.mat` I/O | `Frame_N.mat` RF and ground truth, settings `.mat` | none (formats) | HDF5 run folder, TOML/JSON (D-25, D-38, D-40) | keep readers as importers in 1.1, drop `.mat` exports (D-38) |
 | MATLAB semantics | `numerics` helpers (`matlab_round`, column-major `find`/`sub2ind`, stable sorts, own `interp1`/`pchip`, `colon`, `ifft_symmetric`), MATLAB field names in settings models | none (small speed) | NumPy idioms where internal; Pythonic settings API | 1.1, L (mechanical but wide) |
-| single precision | `DATA_CAST = 'single'` default (PROTEUS settings) | precision (~1e-7) for speed/memory | `'double'` | user setting, not `compat`; unchanged |
+| single precision | `DATA_CAST = 'single'` (`'gpuArray-single'` for `3DG`), set from the solver as PROTEUS's `sim_setup` does (`acoustic.setup.SOLVERS`), not a settings field | precision (~1e-7) for speed/memory | `'double'` (the code paths take it; no setting selects it) | not `compat`; unchanged |
