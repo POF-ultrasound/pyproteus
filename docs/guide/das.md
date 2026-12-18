@@ -26,11 +26,13 @@ The DAS matrix of an identical call is cached (`cache=True`, no result change; `
 - **Sample interpolation** (`interpolation`): `"nearest"` (PROTEUS) or `"linear"` (D-20); it follows the compat
   mode unless given.
 - **Image axes and apodization** (`proteus_compat=False`, D-21): by default the axes span the simulation domain
-  (depth from `max(Xmin, 0)`) and the transmit apodization `Transmit.apod` masks the pixels;
-  `proteus_compat=True` restores PROTEUS's axes (`0..Xmax`, `±width/2`) and ignores the apodization.
+  (lateral `Ymin..Ymax`; axial `max(Xmin, 0)..Xmax` in the reference beamformer, `Xmin..Xmax` in the general one),
+  and in the general beamformer pixels whose transmit ray comes from a switched-off element
+  (`Transmit.Apodization == 0`) are masked. `proteus_compat=True` restores PROTEUS's axes (lateral `±width/2`, reference axial `0..Xmax`) and
+  ignores the apodization.
 - **Receive aperture**: an element contributes to a pixel within an acceptance angle. How the angle is computed
-  at and above the array face (`das_abs_depth_angle`, [Q-102](../QUIRKS.md#q-102)) and whether pixels at depth
-  ≤ 0 are masked (`das_face_mask`, [Q-243](../QUIRKS.md#q-243)) are compat options.
+  at and above the array face (`das_abs_depth_angle`, [Q-102](../QUIRKS.md#q-102)) and whether pixels on or
+  behind the transducer face are masked (`das_face_mask`, [Q-243](../QUIRKS.md#q-243)) are compat options.
 - **Time to peak**: `I/Fs` (PROTEUS, one transmit sample late) or `(I−1)/Fs` (`zero_based_time_to_peak`,
   [Q-100](../QUIRKS.md#q-100)).
 

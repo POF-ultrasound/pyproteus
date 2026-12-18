@@ -9,6 +9,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - Moved: the install section of `docs/CLI.md` to `docs/getting-started/install.md` (CLI.md keeps a pointer; references in `examples/README.md` and notebook 01 updated). Not duplicated: CONTRIBUTING.md, notebooks and the PARITY inventory are linked.
 - `tests/unit/test_docs_compat.py`: both build pages name every compat option (fails when an option is added without docs).
 - Found while writing: `DATA_CAST` is set from the solver (`acoustic.setup.SOLVERS`, always single), not a settings field, although PARITY's inventory row calls it a "user setting"; the docs describe the code.
+- Reviewer pass (Sonnet): fixed the API pages (`numerics.ode45`/`ode23`/`ode23_batch`/`colon` hidden by same-name submodules; `backends.kwave` not rendered), `streamlines --compat` and `grid_velocity` reach, `settings new` pinning `compat = "matlab"`, `Transmit.Apodization` (general DAS only), Q-90 core N−1 → N+1, the Q-243 face mask on curved arrays, CI matrix wording. PARITY.md's compat-inventory paragraph still says the PROTEUS-grid flow preprocessing follows the ambient mode only (true for `get_probability_density`, not for `grid_velocity` under `pyproteus streamlines`): left for the main session.
 - Next (1.1): deploy to GitHub Pages and link the site from the README; revisit Material vs Zensical (D-44).
 
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)

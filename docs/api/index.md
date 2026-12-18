@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the docstrings by mkdocstrings. Each page lists the public names of one package (its `__all__`).
+Generated from the docstrings by mkdocstrings. Each page lists the documented public names of one package (from its `__all__`).
 Function names keep the MATLAB PROTEUS names in snake_case (`calcBubbleResponse` → `calc_bubble_response`) and
 settings models use the MATLAB field names; both become more Pythonic in 1.1. Docstrings name the MATLAB function
 each port reproduces and point to the quirk (`Q-n`), bug (`B-n`) and decision (`D-n`) entries behind a choice.

@@ -2,7 +2,7 @@
 
 | Tier | Where | Marker | Needs | Runs in |
 |---|---|---|---|---|
-| Unit and property tests | `tests/unit/` | — | nothing beyond `.[dev]` | CI on Linux, Windows, macOS, Python 3.11–3.13 |
+| Unit and property tests | `tests/unit/` | — | nothing beyond `.[dev]` | CI: PRs on Linux (3.11–3.13), Windows and macOS (3.12); full 3 OS × 3 Python matrix on `main` and weekly |
 | MATLAB oracle tests | `tests/oracle/` | `oracle` | MATLAB R2025a, `matlabengine`, the oracle checkout (`PYPROTEUS_ORACLE`) | developer machines; skipped elsewhere |
 | Example notebooks | `tests/examples/` | `notebooks` | `.[notebooks]`, the k-Wave binary | CI job `notebooks` (Ubuntu, `PYPROTEUS_EXAMPLES_QUICK=1`) |
 | GPU checks | `tests/gpu/` | `gpu` | CuPy and a CUDA device | GPU machines; skipped elsewhere |

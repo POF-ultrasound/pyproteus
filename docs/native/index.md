@@ -10,19 +10,26 @@ PROTEUS v1.1.0 within the parity classes.
 | Where | How |
 |---|---|
 | Settings file | `compat = "native"` at the top of the TOML file (`Settings.compat` in Python) |
-| Command line | `pyproteus run --compat native`, `pyproteus estimate --compat native` (override the file) |
+| Command line | `pyproteus run --compat native`, `pyproteus estimate --compat native`, `pyproteus streamlines --compat native` (override the file) |
 | Python entry points | `compat="native"` on `main_RF`, `main_pressure_field`, `jobs.run`, `das_reconstruction(_general)` |
 | A block of code | `with pyproteus.config.compat_mode("native"): ...` (this thread and context) |
 | The whole process | `pyproteus.config.set_compat("native")` |
 
 The first match wins: an option passed explicitly to a function (`pml_rounding="floor"`,
 `interpolation="linear"`, ...) > `compat=` or `Settings.compat` > the innermost `compat_mode` block > the process
-default (`pyproteus.config.compat`). A run resolves the mode once and stores it in its settings (`settings.toml`,
+default (`set_compat`). A run resolves the mode once and stores it in its settings (`settings.toml`,
 the RF file), so DAS of that run uses the same mode.
 
 The checks made while settings are built (tissue, transducer and liquid names, impulse-response scaling, pulse
-amplitude, size distribution) and the PROTEUS-grid flow preprocessing run before or outside a run: they follow
-the ambient mode only (`compat_mode` or `set_compat`), not `Settings.compat`.
+amplitude, size distribution) and the inlet preprocessing `flow.get_probability_density` run before or outside a
+run: they follow the ambient mode only (`compat_mode` or `set_compat`), not `Settings.compat`. The PROTEUS-grid
+velocity (`grid_velocity`) follows `Settings.compat` and `--compat` in `pyproteus streamlines`, and the ambient
+mode when `flow.generate_streamlines` is called from Python.
+
+!!! note "Settings files pin a mode"
+    `pyproteus settings new` writes `compat = "matlab"` into the file. A mode in the settings outranks
+    `compat_mode` and `set_compat`, so for those files change the line to `compat = "native"` or pass
+    `--compat native`.
 
 ## Behaviour by stage
 
@@ -89,8 +96,9 @@ behind it. The MATLAB behaviour, its cost and the size of the difference are in 
 - **Time to peak from 0** (`zero_based_time_to_peak=True`, [Q-100](../QUIRKS.md#q-100)): `(I−1)/Fs`.
 - **Receive angle with `atan2`** (`das_abs_depth_angle=True`, [Q-102](../QUIRKS.md#q-102)) in
   `das_reconstruction`.
-- **Transducer-face mask** (`das_face_mask=True`, [Q-243](../QUIRKS.md#q-243)): pixels at depth ≤ 0 are dropped
-  in both beamformers.
+- **Transducer-face mask** (`das_face_mask=True`, [Q-243](../QUIRKS.md#q-243)): pixels on or behind the transducer face
+  (at or above the element plane for a linear array, on or inside the circle of curvature for a curved one) are
+  dropped in both beamformers.
 - **Domain axes and transmit apodization** (`proteus_compat=False`, D-21): already the default in both builds.
 
 ## Design that does not depend on the switch

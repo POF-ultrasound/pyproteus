@@ -52,5 +52,7 @@ run folder stores the resolved settings it was computed with.
 
 `compat = "native"` or `"matlab"` at the top of the file (or `Settings.compat`) selects the build of every
 parity-only choice for the runs of these settings; absent means the process default (`"matlab"` in 1.0).
-Explicit options passed in Python win, and `pyproteus run --compat` overrides the file. See
+Explicit options passed in Python win, and `--compat` on `pyproteus run`, `estimate` and `streamlines` overrides
+the file. `pyproteus settings new` writes `compat = "matlab"`, which outranks `compat_mode`/`set_compat`: edit
+the line to switch such a file. See
 [Native build](../native/index.md) and [MATLAB-compat build](../matlab-compat/index.md).

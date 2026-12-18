@@ -39,7 +39,7 @@ handles without NaN, Inf or a silent wrong lookup.
 
 | Option (`matlab` → `native`) | MATLAB behaviour (pyproteus function) | Cost | Difference (class) | Entries |
 |---|---|---|---|---|
-| `pml_rounding` (`"ceil"` → `"floor"`) | odd PML padding drops the last grid point of the domain; a one-point axis becomes empty (`define_grid`) | precision | different grid: one more core point, PML one point thinner per side; every k-Wave field changes (k-Wave class does not apply) | [Q-90](../QUIRKS.md#q-90), D-19 |
+| `pml_rounding` (`"ceil"` → `"floor"`) | odd PML padding drops the last grid point of the domain; a one-point axis becomes empty (`define_grid`) | precision | different grid: the core grows from N−1 to N+1 points (N = domain points), PML one point thinner per side; every k-Wave field changes (k-Wave class does not apply) | [Q-90](../QUIRKS.md#q-90), D-19 |
 | `interpolation` (`"nearest"` → `"linear"`) | nearest-sample DAS (`compute_das_matrix*`) | precision | DAS images change beyond the 1e-6 DAS class | D-20 |
 | `rng` (`"matlab"` → `"numpy"`) | medium draws from `MatlabRNG(seed)`, MATLAB's MT19937 `rand` stream (`make_rng`) | none | another random realisation of the background: statistically equivalent, not comparable point by point | [Q-240](../QUIRKS.md#q-240) |
 | `nonzero_velocity` (`"x_component"` → `"any"`) | inlet cells kept only if `v_x ≠ 0` (`get_probability_density`) | none (wrong cells) | inlets not along x keep their cells; changes the inlet distribution (statistical streamline class) | [Q-230](../QUIRKS.md#q-230) |
@@ -49,7 +49,7 @@ handles without NaN, Inf or a silent wrong lookup.
 | `segers_table_closed_ends` (`False` → `True`) | surface tension 0 exactly at the table's right end (`calc_surface_tension`) | precision (measure zero) | identical in practice (one point of measure zero) | [Q-120](../QUIRKS.md#q-120) |
 | `zero_based_time_to_peak` (`False` → `True`) | DAS time to peak `I/Fs`, one transmit sample late (`time_to_peak`) | precision | DAS axis shifts by `1/Transmit.SamplingRate` (4 ns ≈ 3 µm at 250 MHz); images change beyond the DAS class | [Q-100](../QUIRKS.md#q-100), D-30 |
 | `das_abs_depth_angle` (`False` → `True`) | receive angle `atan(\|Δy\|/X)` keeps pixels at `X ≤ 0` (`compute_das_matrix`) | precision | only pixels at or above the array face change | [Q-102](../QUIRKS.md#q-102) |
-| `das_face_mask` (`False` → `True`) | pixels at depth 0 keep an element that coincides with them exactly | precision | pixels at depth ≤ 0 dropped in both beamformers; the rest identical | [Q-102](../QUIRKS.md#q-102), [Q-243](../QUIRKS.md#q-243) |
+| `das_face_mask` (`False` → `True`) | pixels at depth 0 keep an element that coincides with them exactly | precision | pixels on or behind the transducer face (curved array: inside the circle of curvature) dropped in both beamformers; the rest identical | [Q-102](../QUIRKS.md#q-102), [Q-243](../QUIRKS.md#q-243) |
 | `validate_pulse_amplitude` (`False` → `True`) | an all-zero voltage pulse or a pulse without negative pressure gives NaN/Inf (`get_voltage_signal`, `get_pressure_signal`) | none | identical for valid pulses; invalid ones raise | [Q-82](../QUIRKS.md#q-82) |
 | `validate_size_distribution` (`False` → `True`) | `PDI = 0` or `MeanRadius = 0` gives NaN probabilities (`gaussian_distribution`) | none | identical for valid distributions; invalid ones raise | [Q-84](../QUIRKS.md#q-84) |
 | `staggered_source` (`False` → `True`) | no staggered-grid shift when `Transducer.SourceType` is absent (`define_source_transducer`) | precision (half cell) | source moves half a cell; arrival times shift by ≈ dx/(2c); k-Wave fields change | [Q-150](../QUIRKS.md#q-150) |
@@ -58,10 +58,13 @@ handles without NaN, Inf or a silent wrong lookup.
 | `grid_velocity` (`"nearest"` → `"trilinear"`) | nearest-voxel velocity on the PROTEUS grid, integrated with `cell_crossing` (`GridFlowField`) | precision | smooth instead of piecewise-constant velocity: paths differ (statistical streamline class); integration ≈ 15× slower, ≈ 0.2 % of a `main_RF` run | [Q-242](../QUIRKS.md#q-242), D-37, B-313 |
 
 Which switch reaches which option: the run-time options (grid, random stream, DAS, Q-100/102/150/170, receive
-distances) follow `Settings.compat`, `--compat` and `compat=`. The checks made while settings are built
-(`exact_tissue_names`, `strict_catalogue_keys`, `double_ir_scaling`, `validate_pulse_amplitude`,
-`validate_size_distribution`) and the PROTEUS-grid flow preprocessing (`nonzero_velocity`) run before or outside
-a run and follow the ambient mode only (`compat_mode`, `set_compat`)
+distances) follow `Settings.compat`, `--compat` and `compat=`. `grid_velocity` follows `Settings.compat` and
+`--compat` in `pyproteus streamlines`, and the ambient mode when `generate_streamlines` is called from Python.
+The checks made while settings are built (`exact_tissue_names`, `strict_catalogue_keys`, `double_ir_scaling`,
+`validate_pulse_amplitude`, `validate_size_distribution`) and the inlet preprocessing (`nonzero_velocity` in
+`get_probability_density`) run before or outside a run and follow the ambient mode only (`compat_mode`,
+`set_compat`). `pyproteus settings new` writes `compat = "matlab"` into the file, which outranks the ambient
+mode
 ([PARITY.md → compat inventory](../PARITY.md#compat-inventory)).
 
 ## MATLAB modes kept as explicit options
@@ -73,7 +76,7 @@ behaviour is available by passing the option, and is removed in 1.1:
 |---|---|---|---|---|
 | `step_control` (`"independent"` → `"shared"`) | bubbles of a batch share one adaptive step and one time scale | precision (batch-dependent results) | up to 2.4e-4 (MATLAB) / 1.0e-3 (pyproteus) of a bubble's peak mass source between batch sizes 1 and 7, at the level of the bubble class | [Q-50](../QUIRKS.md#q-50), [Q-121](../QUIRKS.md#q-121), D-22 |
 | `self_sense` (`"impulse_response"` → `"strict"`) | one small k-Wave run per bubble per interaction | speed (`NumberOfInteractions` × runs per bubble, ≈ 60 s per bubble per iteration at realistic sizes) | exact for B/A = 0; 4.5e-6 to 4.7e-5 with B/A = 6, above the k-Wave class, far below the end-to-end RF class | D-27 |
-| `proteus_compat` (`False` → `True`), DAS | PROTEUS image axes (`0..Xmax`, `±width/2`), `Transmit.apod` unused | precision | different pixel grid and apodization mask | D-21 |
+| `proteus_compat` (`False` → `True`), DAS | PROTEUS image axes (lateral `±width/2`; axial `0..Xmax` in the reference beamformer), transmit apodization unused | precision | different pixel grid and apodization mask | D-21 |
 | `integrator` (`"cell_crossing"` → `"ode23"`), PROTEUS grid | serial adaptive `ode23` per bubble | speed (11.4 s vs 0.5 s for 100 bubbles) | exits identical to `ode23` (exact path on the nearest-voxel field) | D-32, D-39 |
 
 ## MATLAB copies not behind the switch
