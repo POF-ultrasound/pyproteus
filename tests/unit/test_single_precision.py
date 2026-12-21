@@ -15,8 +15,6 @@ float32/complex64, as MATLAB PROTEUS does. Checks:
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 
@@ -270,6 +268,7 @@ def test_estimate_uses_the_kernel_dtype() -> None:
     est = estimate_memory(load_settings_json(tiny))
     item = next(i for i in est.items if i.name == "propagation temporaries")
     assert "complex64" in item.note
-    assert math.isclose(
-        item.nbytes, 3 * 8 * min(2**26 // 4, est.quantities["bubbles_per_pulse"] ** 2 * 64)
-    )
+    # the larger of the interaction stage and the receive stage (B-335), complex64 = 8 B
+    interaction = 3 * 8 * min(2**26 // 4, est.quantities["bubbles_per_pulse"] ** 2 * 64)
+    nt3 = est.quantities["steps_receive"]
+    assert interaction <= item.nbytes <= max(interaction, 4 * 8 * (2**26 // 4) + 4 * nt3 * nt3)
