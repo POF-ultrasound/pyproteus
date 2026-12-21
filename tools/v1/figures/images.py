@@ -1,11 +1,14 @@
 """Image figures (Part I Fig. 11 brain, Part II Fig. 4): DAS of each run with its bubbles.
 
     python tools/v1/figures/images.py <bundle_dir> [--runs a,b] [--out images] [--dynamic-range 40]
+                                      [--zoom MM]
 
 For every run of ``runs.json`` (or ``--runs``) the RF in ``<bundle>/run_<name>/`` goes through
 ``das_reconstruction`` (pulsing scheme from the run's settings; frames summed in linear
 magnitude) and is shown in dB with the frame's bubble positions (axial, lateral) on top.
-Writes ``<out>.png`` and ``<out>.npz`` (images, axes, bubble positions).
+``--zoom MM`` crops each panel to the bubbles' extent ± MM (the mouse-brain arteriole is about
+0.3 mm across, a dot in the full L22-14v image). Writes ``<out>.png`` and ``<out>.npz`` (images,
+axes, bubble positions); the npz always holds the full image.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--runs", help="comma-separated run names (default: all in runs.json)")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--dynamic-range", type=float, default=40.0)
+    ap.add_argument("--zoom", type=float, metavar="MM", help="crop to the bubbles ± MM")
     a = ap.parse_args(argv)
     info = json.loads((a.bundle / "runs.json").read_text())
     names = a.runs.split(",") if a.runs else [r["name"] for r in info["runs"]]
@@ -60,8 +64,14 @@ def main(argv: list[str] | None = None) -> None:
         db = 20 * np.log10(np.maximum(r["img"], 1e-12))
         ext = (r["y"][0] * 1e3, r["y"][-1] * 1e3, r["x"][-1] * 1e3, r["x"][0] * 1e3)
         ax.imshow(db, cmap="gray", vmin=-a.dynamic_range, vmax=0, extent=ext, aspect="equal")
-        if r["points"].size:
-            ax.plot(r["points"][:, 1] * 1e3, r["points"][:, 0] * 1e3, "r+", ms=5, mew=0.8)
+        pts = r["points"] * 1e3
+        if pts.size:
+            ax.plot(pts[:, 1], pts[:, 0], "r+", ms=3 if a.zoom else 5, mew=0.5, alpha=0.6)
+        if a.zoom is not None and pts.size:
+            lo, hi = pts.min(0) - a.zoom, pts.max(0) + a.zoom
+            lat, dep = sorted(ext[:2]), sorted(ext[2:])  # stay inside the image
+            ax.set_xlim(max(lat[0], lo[1]), min(lat[1], hi[1]))
+            ax.set_ylim(min(dep[1], hi[0]), max(dep[0], lo[0]))
         ax.set_title(n, fontsize=9)
         ax.set_xlabel("lateral (mm)")
         ax.set_ylabel("depth (mm)")
