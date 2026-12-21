@@ -521,6 +521,15 @@ def estimate(
     time_run: Annotated[
         bool, typer.Option("--time/--no-time", help="Calibrate the time with a short run.")
     ] = True,
+    device: Annotated[
+        int | None,
+        typer.Option(
+            "--device",
+            min=0,
+            help="GPU to calibrate on (default: the settings' device, usually 0); "
+            "pick one with enough free memory on a shared node.",
+        ),
+    ] = None,
     geometries_path: _GEOMETRIES = None,
     compat: _COMPAT = None,
 ) -> None:
@@ -561,7 +570,9 @@ def estimate(
         )
     if time_run:
         typer.echo("\ncalibrating time ...")
-        est.time = calibrate_time(s, est, progress=info, ground_truth=ground_truth)
+        est.time = calibrate_time(
+            s, est, progress=info, ground_truth=ground_truth, device_number=device
+        )
         t = est.time
         scaled = ""  # worker scaling is measured, not assumed: tools/bench/scaling.py
         typer.echo(

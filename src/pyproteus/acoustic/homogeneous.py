@@ -51,6 +51,7 @@ the phase.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any
 
 import numpy as np
@@ -80,6 +81,11 @@ MAX_ARRAY_ELEMENTS = 2**26
 MAX_GPU_ELEMENTS = 2**30
 #: Smallest piece of row-parallel CPU work (elements) given to a thread.
 MIN_THREAD_ELEMENTS = 2**18
+#: Largest share of the free device memory the output may take on the GPU; a larger
+#: output is accumulated on the host, leaving the rest for the temporaries (B-335).
+GPU_OUTPUT_SHARE = 0.5
+#: ``MaxArrayElements`` divisor of the retry after a device out-of-memory error (B-335).
+OOM_RETRY_BLOCK_DIVISOR = 8
 
 
 # ---------------------------------------------------------------------------
@@ -98,6 +104,39 @@ def array_module(data_cast: str | None) -> Any:
             ) from exc
         return cupy
     return np
+
+
+def device_free_bytes(xp: Any) -> int | None:
+    """Free memory of the current CuPy device, counting the blocks CuPy's pool keeps cached.
+
+    ``None`` when unknown (NumPy, or a module without ``cuda.runtime.memGetInfo``).
+    """
+    if xp is np:
+        return None
+    try:
+        free, _total = xp.cuda.runtime.memGetInfo()
+        cached = xp.get_default_memory_pool().free_bytes()
+    except AttributeError:
+        return None
+    return int(free) + int(cached)
+
+
+def is_device_oom(exc: BaseException) -> bool:
+    """A CuPy allocation failure: ``OutOfMemoryError``, or cuFFT failing to allocate a plan."""
+    try:
+        from cupy.cuda.memory import OutOfMemoryError
+    except ImportError:
+        return False
+    if isinstance(exc, OutOfMemoryError):
+        return True
+    return type(exc).__name__ == "CuFFTError" and "ALLOC" in str(exc).upper()
+
+
+def release_device_memory(xp: Any) -> None:
+    """Return CuPy's cached blocks to the device (other processes may need them)."""
+    pool = getattr(xp, "get_default_memory_pool", None)
+    if callable(pool):
+        pool().free_all_blocks()
 
 
 def to_numpy(x: Any) -> np.ndarray:
@@ -638,7 +677,11 @@ def run_simulation_homogeneous(
     - ``run_param``: ``gridded`` (bool), ``DATA_CAST`` (``'gpuArray-*'`` uses
       CuPy on device ``DEVICE_NUM``), optional ``MaxArrayElements`` (default
       2^26) and ``MaxGpuElements`` (2^30: larger outputs are accumulated on the
-      host).
+      host). On the GPU the output is also kept on the host when it would take
+      more than ``GPU_OUTPUT_SHARE`` of the device's free memory, and a CuPy
+      out-of-memory error is retried once with the output on the host and
+      smaller blocks (``ResourceWarning``) before a ``RuntimeError`` that says
+      how much memory was free (B-335).
     - ``kgrid``: ``dt``, ``Nt``. ``medium``: k-Wave medium (arrays are averaged,
       :func:`average_medium`).
     - ``source``: ``points`` ``Nsrc × 3``, ``mass_source`` ``Nsrc × N``.
@@ -660,22 +703,66 @@ def run_simulation_homogeneous(
     dt = _scalar(_get(kgrid, "dt"))
     sensor_points = np.asarray(_get(sensor, "points"), dtype=float).reshape(-1, 3)
     xp = array_module(_param(run_param, "DATA_CAST", None))
+    max_el = int(_param(run_param, "MaxArrayElements", MAX_ARRAY_ELEMENTS))
+    n_out = sensor_points.shape[0] * nt
+    out_bytes = n_out * np.dtype(dtype).itemsize
+    device = int(_param(run_param, "DEVICE_NUM", 0))
+    free = None
     out = None
     if xp is not np:
-        xp.cuda.Device(int(_param(run_param, "DEVICE_NUM", 0))).use()
-        if sensor_points.shape[0] * nt > int(_param(run_param, "MaxGpuElements", MAX_GPU_ELEMENTS)):
+        xp.cuda.Device(device).use()
+        free = device_free_bytes(xp)
+        # B-335: a shared GPU may have less free memory than the card holds
+        if n_out > int(_param(run_param, "MaxGpuElements", MAX_GPU_ELEMENTS)) or (
+            free is not None and out_bytes > GPU_OUTPUT_SHARE * free
+        ):
             out = np.zeros((sensor_points.shape[0], nt), dtype=dtype)
-    p = propagate_homogeneous(
-        ms,
-        _get(source, "points"),
-        sensor_points,
-        dt=dt,
-        nt=nt,
-        medium=avg,
-        gridded=bool(_param(run_param, "gridded", False)),
-        max_array_elements=int(_param(run_param, "MaxArrayElements", MAX_ARRAY_ELEMENTS)),
-        xp=xp,
-        out=out,
-        dtype=dtype,
+
+    def propagate(out: Any, max_el: int) -> Any:
+        return propagate_homogeneous(
+            ms,
+            _get(source, "points"),
+            sensor_points,
+            dt=dt,
+            nt=nt,
+            medium=avg,
+            gridded=bool(_param(run_param, "gridded", False)),
+            max_array_elements=max_el,
+            xp=xp,
+            out=out,
+            dtype=dtype,
+        )
+
+    try:
+        return {"p": propagate(out, max_el)}
+    except Exception as exc:
+        if xp is np or not is_device_oom(exc):
+            raise
+    # B-335: another process took the memory, or the temporaries did not fit next to the
+    # output; retry with the output on the host and smaller blocks (same results up to rounding)
+    release_device_memory(xp)
+    free_now = device_free_bytes(xp)
+    warnings.warn(
+        f"Out of memory on GPU {device} in the homogeneous propagation "
+        f"({_gb(free_now)} free): retrying with the output on the host and smaller blocks.",
+        ResourceWarning,
+        stacklevel=2,
     )
-    return {"p": p}
+    retry_el = max(MIN_THREAD_ELEMENTS, max_el // OOM_RETRY_BLOCK_DIVISOR)
+    try:
+        return {"p": propagate(np.zeros((sensor_points.shape[0], nt), dtype=dtype), retry_el)}
+    except Exception as exc:
+        if not is_device_oom(exc):
+            raise
+        release_device_memory(xp)
+        raise RuntimeError(
+            f"Not enough free memory on GPU {device} for the homogeneous propagation: "
+            f"{_gb(device_free_bytes(xp))} free, even with the output on the host "
+            f"({_gb(out_bytes)}) and blocks of {retry_el:,} elements. The GPU is probably "
+            "shared: run on a GPU with more free memory (--devices, see nvidia-smi) or later; "
+            "the run resumes from the last finished frame."
+        ) from exc
+
+
+def _gb(n: int | None) -> str:
+    return "unknown" if n is None else f"{n / 1e9:.1f} GB"
