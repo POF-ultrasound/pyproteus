@@ -217,6 +217,146 @@ def test_large_gpu_output_is_accumulated_on_the_host(fake_cupy: FakeCuPy) -> Non
     np.testing.assert_array_equal(out, ref)
 
 
+class _DeviceOOM(Exception):
+    """Stands in for CuPy's ``OutOfMemoryError`` (no CuPy on CI)."""
+
+
+def _shared_gpu(fake: FakeCuPy, monkeypatch: pytest.MonkeyPatch, free: int) -> list[int]:
+    """Give the fake device ``free`` bytes and a memory pool; returns the pool-release log."""
+    released: list[int] = []
+    fake.cuda.runtime = types.SimpleNamespace(memGetInfo=lambda: (free, 24 * 2**30))
+    pool = types.SimpleNamespace(free_bytes=lambda: 0, free_all_blocks=lambda: released.append(1))
+    fake.get_default_memory_pool = lambda: pool
+    monkeypatch.setattr(hom, "is_device_oom", lambda exc: isinstance(exc, _DeviceOOM))
+    return released
+
+
+def test_gpu_output_goes_to_the_host_when_the_device_is_nearly_full(
+    fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B-335: below MaxGpuElements, but more than half the free memory of a shared GPU."""
+    nt, medium, source, sensor = problem(1)
+    kg = {"dt": DT, "Nt": nt}
+    out_bytes = len(sensor["points"]) * nt * 8
+    _shared_gpu(fake_cupy, monkeypatch, free=out_bytes)  # output would take all of it
+    rp = {"DATA_CAST": "gpuArray-double", "gridded": True}
+    out = hom.run_simulation_homogeneous(rp, kg, medium, source, sensor)["p"]
+    assert type(out) is np.ndarray
+    ref = hom.run_simulation_homogeneous({**rp, "DATA_CAST": "double"}, kg, medium, source, sensor)
+    np.testing.assert_array_equal(out, ref["p"])
+    # enough room: stays on the device
+    _shared_gpu(fake_cupy, monkeypatch, free=4 * out_bytes)
+    on_device = hom.run_simulation_homogeneous(rp, kg, medium, source, sensor)["p"]
+    assert isinstance(on_device, DeviceArray)
+
+
+@pytest.mark.parametrize("gridded", [False, True])
+def test_device_oom_is_retried_on_the_host_with_smaller_blocks(
+    fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch, gridded: bool
+) -> None:
+    """B-335: another process took the memory mid-run; one retry, same result up to rounding."""
+    nt, medium, source, sensor = problem(2)
+    kg = {"dt": DT, "Nt": nt}
+    released = _shared_gpu(fake_cupy, monkeypatch, free=2**30)
+    real = hom.propagate_homogeneous
+    calls: list[tuple[type, int]] = []
+
+    def flaky(*args, **kwargs):
+        calls.append((type(kwargs["out"]), kwargs["max_array_elements"]))
+        if len(calls) == 1:
+            raise _DeviceOOM("Out of memory allocating 292,897,792 bytes")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(hom, "propagate_homogeneous", flaky)
+    rp = {"DATA_CAST": "gpuArray-double", "gridded": gridded, "MaxArrayElements": 2**22}
+    with pytest.warns(ResourceWarning, match="retrying with the output on the host"):
+        out = hom.run_simulation_homogeneous(rp, kg, medium, source, sensor)["p"]
+    assert calls == [(type(None), 2**22), (np.ndarray, 2**22 // hom.OOM_RETRY_BLOCK_DIVISOR)]
+    assert released  # cached blocks handed back before the retry
+    ref = hom.run_simulation_homogeneous({**rp, "DATA_CAST": "double"}, kg, medium, source, sensor)
+    np.testing.assert_allclose(out, ref["p"], rtol=1e-12, atol=1e-12 * np.abs(ref["p"]).max())
+
+
+def test_device_oom_twice_says_how_much_memory_was_free(
+    fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nt, medium, source, sensor = problem(3)
+    _shared_gpu(fake_cupy, monkeypatch, free=3 * 10**9)
+
+    def oom(*args, **kwargs):
+        raise _DeviceOOM("out of memory")
+
+    monkeypatch.setattr(hom, "propagate_homogeneous", oom)
+    rp = {"DATA_CAST": "gpuArray-single", "DEVICE_NUM": 2, "gridded": True}
+    with pytest.warns(ResourceWarning), pytest.raises(RuntimeError, match=r"GPU 2.*3\.0 GB free"):
+        hom.run_simulation_homogeneous(rp, {"dt": DT, "Nt": nt}, medium, source, sensor)
+
+
+def test_is_device_oom_recognises_cupy_allocation_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real detector, against stand-ins for CuPy's exception classes."""
+    import sys
+
+    class OutOfMemoryError(MemoryError):
+        pass
+
+    class CuFFTError(RuntimeError):
+        pass
+
+    class CUDARuntimeError(RuntimeError):
+        pass
+
+    cupy = types.ModuleType("cupy")
+    cuda = types.ModuleType("cupy.cuda")
+    memory = types.ModuleType("cupy.cuda.memory")
+    memory.OutOfMemoryError = OutOfMemoryError
+    cupy.cuda, cuda.memory = cuda, memory
+    monkeypatch.setitem(sys.modules, "cupy", cupy)
+    monkeypatch.setitem(sys.modules, "cupy.cuda", cuda)
+    monkeypatch.setitem(sys.modules, "cupy.cuda.memory", memory)
+    assert hom.is_device_oom(OutOfMemoryError("Out of memory allocating 292,897,792 bytes"))
+    assert hom.is_device_oom(CuFFTError("CUFFT_ALLOC_FAILED"))
+    assert hom.is_device_oom(CUDARuntimeError("cudaErrorMemoryAllocation: out of memory"))
+    assert not hom.is_device_oom(CuFFTError("CUFFT_INVALID_PLAN"))
+    assert not hom.is_device_oom(CUDARuntimeError("cudaErrorInvalidDevice: invalid device ordinal"))
+    assert not hom.is_device_oom(MemoryError("host RAM"))  # host OOM is not retried on the host
+    assert not hom.is_device_oom(ValueError("out of memory"))
+
+
+def test_retry_blocks_never_grow_beyond_max_array_elements(
+    fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nt, medium, source, sensor = problem(5)
+    _shared_gpu(fake_cupy, monkeypatch, free=2**30)
+    real, sizes = hom.propagate_homogeneous, []
+
+    def flaky(*args, **kwargs):
+        sizes.append(kwargs["max_array_elements"])
+        if len(sizes) == 1:
+            raise _DeviceOOM("oom")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(hom, "propagate_homogeneous", flaky)
+    rp = {"DATA_CAST": "gpuArray-double", "gridded": True, "MaxArrayElements": 4000}
+    with pytest.warns(ResourceWarning):
+        hom.run_simulation_homogeneous(rp, {"dt": DT, "Nt": nt}, medium, source, sensor)
+    assert sizes == [4000, 4000]
+
+
+def test_other_device_errors_are_not_retried(
+    fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nt, medium, source, sensor = problem(4)
+    _shared_gpu(fake_cupy, monkeypatch, free=2**30)
+
+    def boom(*args, **kwargs):
+        raise ValueError("not a memory problem")
+
+    monkeypatch.setattr(hom, "propagate_homogeneous", boom)
+    rp = {"DATA_CAST": "gpuArray-single", "gridded": True}
+    with pytest.raises(ValueError, match="not a memory problem"):
+        hom.run_simulation_homogeneous(rp, {"dt": DT, "Nt": nt}, medium, source, sensor)
+
+
 @pytest.mark.parametrize("cast", ["single", "double"])
 def test_compute_rf_gpu_path(fake_cupy: FakeCuPy, cast: str) -> None:
     rng = np.random.default_rng(2)

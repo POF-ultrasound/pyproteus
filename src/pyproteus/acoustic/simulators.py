@@ -169,6 +169,7 @@ def hybrid_simulator(
             reference_frequency=f0,
         )
         p = to_numpy(sd["p"])
+        del sd, ms  # B-335: not on the device during the next propagation
         if p.shape[1] < nt1:
             raise IndexError(  # MATLAB: index exceeds the array bounds
                 f"interaction window ({p.shape[1]} samples) shorter than the "

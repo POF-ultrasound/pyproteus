@@ -132,7 +132,9 @@ k-Wave 25.4 ms/step → 10.9 s; bubble stage 2.8 s; total 13.7 s on 1 worker (6.
 Use it before a long run to pick `--workers` (each worker holds one copy of the memory table) and to see
 the run time. `--no-time` skips the calibration run.
 
-`pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time]`.
+`pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time] [--device N]`.
+
+`--device N` calibrates on GPU `N` (default: the settings' `DeviceNumber`, usually 0). On a shared node, pick a GPU whose free memory (`nvidia-smi`) covers the 'total device memory' line: k-Wave stops with 'Not enough memory' otherwise, and pyproteus says which GPU ran out (B-335).
 
 **Memory** per worker, from the settings: the k-Wave grid with PML (108 B/point + 20 MB, single precision; on the GPU for solver `3DG`), temporary k-Wave files, medium arrays, sensor masks and weights, the first-run recording (on disk: bubble voxels × one-way steps + transducer voxels × round-trip steps; in RAM only the rows of one frame), the bubble stage (one bubble block) and the RF. With `--ground-truth` the bubble count and sensor voxels are exact, otherwise an upper bound from `Microbubble.Number`. The constants were measured on this code (`tools/m5/measure_kwave_memory.py`; `tests/unit/test_estimate.py` compares the estimate with the measured peak of the k-Wave binary and of a whole tiny run). The output also says how many workers fit in this machine's RAM.
 
