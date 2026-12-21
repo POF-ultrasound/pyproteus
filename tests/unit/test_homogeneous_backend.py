@@ -292,6 +292,56 @@ def test_device_oom_twice_says_how_much_memory_was_free(
         hom.run_simulation_homogeneous(rp, {"dt": DT, "Nt": nt}, medium, source, sensor)
 
 
+def test_is_device_oom_recognises_cupy_allocation_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real detector, against stand-ins for CuPy's exception classes."""
+    import sys
+
+    class OutOfMemoryError(MemoryError):
+        pass
+
+    class CuFFTError(RuntimeError):
+        pass
+
+    class CUDARuntimeError(RuntimeError):
+        pass
+
+    cupy = types.ModuleType("cupy")
+    cuda = types.ModuleType("cupy.cuda")
+    memory = types.ModuleType("cupy.cuda.memory")
+    memory.OutOfMemoryError = OutOfMemoryError
+    cupy.cuda, cuda.memory = cuda, memory
+    monkeypatch.setitem(sys.modules, "cupy", cupy)
+    monkeypatch.setitem(sys.modules, "cupy.cuda", cuda)
+    monkeypatch.setitem(sys.modules, "cupy.cuda.memory", memory)
+    assert hom.is_device_oom(OutOfMemoryError("Out of memory allocating 292,897,792 bytes"))
+    assert hom.is_device_oom(CuFFTError("CUFFT_ALLOC_FAILED"))
+    assert hom.is_device_oom(CUDARuntimeError("cudaErrorMemoryAllocation: out of memory"))
+    assert not hom.is_device_oom(CuFFTError("CUFFT_INVALID_PLAN"))
+    assert not hom.is_device_oom(CUDARuntimeError("cudaErrorInvalidDevice: invalid device ordinal"))
+    assert not hom.is_device_oom(MemoryError("host RAM"))  # host OOM is not retried on the host
+    assert not hom.is_device_oom(ValueError("out of memory"))
+
+
+def test_retry_blocks_never_grow_beyond_max_array_elements(
+    fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nt, medium, source, sensor = problem(5)
+    _shared_gpu(fake_cupy, monkeypatch, free=2**30)
+    real, sizes = hom.propagate_homogeneous, []
+
+    def flaky(*args, **kwargs):
+        sizes.append(kwargs["max_array_elements"])
+        if len(sizes) == 1:
+            raise _DeviceOOM("oom")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(hom, "propagate_homogeneous", flaky)
+    rp = {"DATA_CAST": "gpuArray-double", "gridded": True, "MaxArrayElements": 4000}
+    with pytest.warns(ResourceWarning):
+        hom.run_simulation_homogeneous(rp, {"dt": DT, "Nt": nt}, medium, source, sensor)
+    assert sizes == [4000, 4000]
+
+
 def test_other_device_errors_are_not_retried(
     fake_cupy: FakeCuPy, monkeypatch: pytest.MonkeyPatch
 ) -> None:

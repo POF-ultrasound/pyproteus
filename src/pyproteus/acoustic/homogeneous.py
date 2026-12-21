@@ -50,6 +50,7 @@ the phase.
 
 from __future__ import annotations
 
+import gc
 import math
 import warnings
 from typing import Any
@@ -116,24 +117,42 @@ def device_free_bytes(xp: Any) -> int | None:
     try:
         free, _total = xp.cuda.runtime.memGetInfo()
         cached = xp.get_default_memory_pool().free_bytes()
-    except AttributeError:
+    except Exception:  # no runtime API (stand-ins) or a broken context: unknown
         return None
     return int(free) + int(cached)
 
 
+#: Library errors that are allocation failures when their message says so (B-335).
+_ALLOC_ERRORS = {
+    "CuFFTError": ("ALLOC_FAILED",),
+    "CUBLASError": ("ALLOC_FAILED",),
+    "CUDARuntimeError": ("MEMORYALLOCATION", "OUT OF MEMORY"),
+}
+
+
 def is_device_oom(exc: BaseException) -> bool:
-    """A CuPy allocation failure: ``OutOfMemoryError``, or cuFFT failing to allocate a plan."""
+    """A CuPy allocation failure.
+
+    CuPy's ``OutOfMemoryError``, or a cuFFT/cuBLAS ``*_ALLOC_FAILED`` or CUDA runtime
+    ``cudaErrorMemoryAllocation`` error (plans, handles and pinned buffers).
+    """
     try:
         from cupy.cuda.memory import OutOfMemoryError
     except ImportError:
         return False
     if isinstance(exc, OutOfMemoryError):
         return True
-    return type(exc).__name__ == "CuFFTError" and "ALLOC" in str(exc).upper()
+    words = _ALLOC_ERRORS.get(type(exc).__name__, ())
+    msg = str(exc).upper()
+    return any(w in msg for w in words)
 
 
 def release_device_memory(xp: Any) -> None:
-    """Return CuPy's cached blocks to the device (other processes may need them)."""
+    """Return CuPy's cached blocks to the device (other processes may need them).
+
+    Collects garbage first: closures of a failed propagation can hold device arrays in cycles.
+    """
+    gc.collect()
     pool = getattr(xp, "get_default_memory_pool", None)
     if callable(pool):
         pool().free_all_blocks()
@@ -739,7 +758,9 @@ def run_simulation_homogeneous(
         if xp is np or not is_device_oom(exc):
             raise
     # B-335: another process took the memory, or the temporaries did not fit next to the
-    # output; retry with the output on the host and smaller blocks (same results up to rounding)
+    # output; retry with the output on the host and smaller blocks (same results up to rounding).
+    # Several workers on one GPU decide from the same free-memory snapshot: this retry covers it.
+    out = None  # the first attempt's output (device or host) must not outlive it
     release_device_memory(xp)
     free_now = device_free_bytes(xp)
     warnings.warn(
@@ -748,7 +769,7 @@ def run_simulation_homogeneous(
         ResourceWarning,
         stacklevel=2,
     )
-    retry_el = max(MIN_THREAD_ELEMENTS, max_el // OOM_RETRY_BLOCK_DIVISOR)
+    retry_el = min(max_el, max(MIN_THREAD_ELEMENTS, max_el // OOM_RETRY_BLOCK_DIVISOR))
     try:
         return {"p": propagate(np.zeros((sensor_points.shape[0], nt), dtype=dtype), retry_el)}
     except Exception as exc:
@@ -758,7 +779,8 @@ def run_simulation_homogeneous(
         raise RuntimeError(
             f"Not enough free memory on GPU {device} for the homogeneous propagation: "
             f"{_gb(device_free_bytes(xp))} free, even with the output on the host "
-            f"({_gb(out_bytes)}) and blocks of {retry_el:,} elements. The GPU is probably "
+            f"({_gb(out_bytes)}) and blocks of {retry_el:,} elements (one bubble's field on the "
+            "distance grid is not split). The GPU is probably "
             "shared: run on a GPU with more free memory (--devices, see nvidia-smi) or later; "
             "the run resumes from the last finished frame."
         ) from exc

@@ -527,7 +527,7 @@ def estimate(
             "--device",
             min=0,
             help="GPU to calibrate on (default: the settings' device, usually 0); "
-            "pick one with enough free memory on a shared node.",
+            "pick one with enough free memory on a shared node. GPU solver (3DG) only.",
         ),
     ] = None,
     geometries_path: _GEOMETRIES = None,
