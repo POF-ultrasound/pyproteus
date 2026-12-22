@@ -29,9 +29,9 @@ below come from this file's figure list and PROTEUS's defaults; open questions a
 | Fig. | State | Runs | Grid (with PML) | `estimate` per run (GPU / host) | Expected GPU time per run |
 |---|---|---|---|---|---|
 | I-7 | **done** (local, 0.1 s): R from 2.14 to 3.37 / 0.94 µm, echo spectrum peak 2.1 MHz; MATLAB `main.m` chain on the same pulse: 0.08 (R) / 0.27 (Rdot) of the bubble class | – | – | – | – |
-| I-10 | bundle and plot script ready, runs pending (developer, GPU node) | 6 | 640 × 432 × 270 (74.6 M) | 7.8 GB / 15.6 GB hybrid, 7.8 GB / 8.1 GB full | hybrid ~25 min (3 × 5272 steps), full ~30 min (3 × 3028 first-run steps + the bubble runs); budget 1 h each, ~2 h for all six on 3 GPUs |
-| I-11 brain | draft bundle ready, runs pending | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | ~20 min (2 × 7057 steps + 500 bubbles); budget 45 min |
-| II-4 | draft bundle ready, runs pending | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | ~20 min (3 × 5619 steps); budget 40 min |
+| I-10 | **done** (2026-12-21): 6.4 / 3.3 / 27 % at 0 / 2 / 5 % | 6 | 640 × 432 × 270 (74.6 M) | 7.8 GB / 15.6 GB hybrid, 7.8 GB / 8.1 GB full | hybrid ~25 min (3 × 5272 steps), full ~30 min (3 × 3028 first-run steps + the bubble runs); budget 1 h each, ~2 h for all six on 3 GPUs |
+| I-11 brain | run done with draft parameters | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | ~20 min (2 × 7057 steps + 500 bubbles); budget 45 min |
+| II-4 | runs done with draft parameters | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | ~20 min (3 × 5619 steps); budget 40 min |
 
 `estimate`'s memory was 1.3–1.7× low on the GPU node (`docs/dev/scaling-benchmark.md`): plan for up to
 13 GB of device memory (fits one 24 GB RTX per run). GPU times: grid points × steps × ~1.2 ns (the node's
@@ -73,7 +73,7 @@ bubble positions (`points[:, 0]` axial, `[:, 1]` lateral) on the DAS image; that
 checked on the first real run. The mouse-brain arteriole is about 0.3 mm across, so the full L22-14v image shows the 500 crosses as one dot: plot it with `images.py <bundle> --zoom 0.3` (bubbles ± 0.3 mm). Open: transducer, scheme, frames
 and depths from the papers.
 
-Results go here when the developer reports them.
+**Results (2026-12-22):** all runs are done; figures, numbers and caveats in [proteus-comparison.md](../proteus-comparison.md).
 
 ## Part I (numerical methods)
 
