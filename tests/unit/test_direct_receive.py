@@ -254,6 +254,123 @@ def test_curved_array_bulges_towards_the_bubbles() -> None:
     assert first[7] < first[4] < first[0] and first[8] < first[11] < first[15]
 
 
+# ---------------------------------------------------------------------------- hard cases
+# strong loss, long elements, and echoes whose strongest part does not reach the elements
+
+
+def _tone(f, amp=1.0, at=1.5e-6, cycles=2):
+    return lambda t: (
+        amp * np.sin(2 * np.pi * f * (t - at)) * np.exp(-(((t - at) * f * 1.7 / cycles) ** 2))
+    )
+
+
+def _band(lo, hi, dt):
+    s = 1.2 / (hi - lo)
+    t = np.arange(-int(3 * s / dt), int(3 * s / dt) + 1) * dt
+    return np.exp(-((t / s) ** 2)) * np.cos(np.pi * (lo + hi) * t)
+
+
+def _sum(q, tau, w, ms, x, nt, dt, med):
+    """Direct sum over the points of each element: exact propagation, no window, no series."""
+    n = 2 * nt
+    f = np.fft.rfftfreq(n, dt)
+    alpha, disp = _Medium(med).spectral_terms(f)
+    spec = np.fft.rfft(dr._source_derivative(ms, dt), n)[0]
+    out = np.zeros((q.shape[0], nt))
+    for e in range(q.shape[0]):
+        r = np.linalg.norm(q[e] - x, axis=1)
+        h = np.zeros(f.size, dtype=complex)
+        for i in range(0, r.size, 200):
+            j = slice(i, i + 200)
+            ph = 2j * np.pi * (np.outer(r[j] / C0 + tau[e, j], f) + np.outer(r[j], disp))
+            with np.errstate(all="ignore"):
+                h += (w[e, j] / (4 * np.pi * r[j])) @ np.exp(-ph - np.outer(r[j], alpha))
+        out[e] = np.fft.irfft(h * spec, n)[:nt]
+    return out
+
+
+LIVER = (0.9, 1.1)
+HARD = {
+    # name: (array, bubble [mm], parts of dm/dt, dt, (a, b), pass band of the elements)
+    "rca 15 MHz 1 mm": ("RCA", (1, 0, 0), [_tone(15e6)], 5e-9, LIVER, None),
+    "rca 10 MHz 8 mm": ("RCA", (8, 0, 0), [_tone(10e6)], 8e-9, LIVER, None),
+    "tall 15 MHz": ("Tall", (2, 0, 0), [_tone(15e6)], 5e-9, (1.5, 1.1), None),
+    "steep loss": ("Linear", (5, 0, 0), [_tone(15e6)], 5e-9, (0.6, 2.0), None),
+    "superharmonic": (
+        "Linear", (20, 0, 0), [_tone(1.7e6, 1, 3e-6), _tone(12e6, 3e-4, 3e-6)], 6e-9, (0.6, 1.1),
+        (9e6, 16e6),
+    ),
+    "weak late chip": (
+        "Linear", (40, 0, 0), [_tone(18e6), _tone(3e6, 1e-3, 5e-6)], 5e-9, (0.6, 1.1), None,
+    ),
+    "deep": ("Linear", (60, 0, 0), [_tone(5e6)], 1e-8, LIVER, None),
+    "off elevation": ("Linear", (12, 0, 8), [_tone(2.5e6)], 2e-8, (0.6, 1.1), None),
+    "close": ("Linear", (0.2, 0, 0), [_tone(2.5e6)], 2e-8, (0.6, 1.1), None),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", HARD)
+def test_hard_cases(case, monkeypatch) -> None:
+    """Every element within the tolerance of its own echo, after the impulse response."""
+    kind, x, parts, dt, (a, b), band = HARD[case]
+    grid = SimpleNamespace(dt=dt, dy=5e-5, dz=5e-5)
+    monkeypatch.setattr("tests.unit.test_direct_receive.GRID", grid)
+    size = dict(Pitch=2e-4, ElementWidth=1.8e-4, ElevationFocus=20e-3, SamplingRate=1 / dt)
+    if kind == "RCA":
+        size.update(NumberOfElements=48.0)
+    elif kind == "Tall":
+        size.update(ElementHeight=1e-2)
+    T = _transducer("RCA" if kind == "RCA" else "Linear", **size)
+    med = {"c": C0, "a": a, "b": b, "rho": 1000.0}
+    x = np.array(x) * 1e-3
+    t = np.arange(int(8e-6 / dt)) * dt
+    ms = 1e-9 * sum(p(t) for p in parts)[None]
+    nt = int((9e-6 + (np.linalg.norm(x) + 8e-3) / 1500) / dt)
+    if kind == "RCA":
+        q, tau, w = dr._integration_points(T)
+    else:
+        q, tau, w = dr.element_quadrature(T, C0, 48 if case == "close" else 12, 400)
+        tau, w = np.broadcast_to(tau, q.shape[:2]), np.broadcast_to(w, q.shape[:2])
+    ref = _sum(q, tau, w, ms, x, nt, dt, med)
+    ir = None if band is None else _band(*band, dt)
+    got = dr.direct_element_pressure(
+        ms, x[None], T, dt=dt, nt=nt, medium=med, c_lens=C0, impulse_response=ir
+    )
+    if ir is not None:
+        ref, got = (np.stack([np.convolve(v, ir) for v in p]) for p in (ref, got))
+    err = np.linalg.norm(got - ref, axis=1) / np.linalg.norm(ref, axis=1)
+    assert err.max() <= dr.ECHO_TOLERANCE
+
+
+def test_loss_too_high_is_refused(monkeypatch) -> None:
+    monkeypatch.setattr(dr, "_SERIES_MAX", 1e-6)
+    with pytest.raises(ValueError, match="DirectReceive = false"):
+        _direct(_transducer(), _source("short", ARRIVALS), BUBBLES, 3600)
+
+
+def test_impulse_response_that_passes_nothing() -> None:
+    p = _direct(_transducer(), _source("short", ARRIVALS), BUBBLES, 3600, impulse_response=[0.0])
+    assert np.all(np.isfinite(p))
+
+
+@pytest.mark.parametrize("pulse", ["short", "chirp"])
+def test_batches_are_bounded(pulse, monkeypatch) -> None:
+    """Peak memory follows the bound, long pulses included, and the result does not change."""
+    import tracemalloc
+
+    monkeypatch.setattr(dr, "get_num_threads", lambda: 1)
+    T = _transducer(NumberOfElements=64.0)
+    ms, pts = np.tile(_source(pulse, [2e-6]), (24, 1)), np.tile(BUBBLES, (8, 1))
+    ref = _direct(T, ms, pts, 3600)
+    limit = 1 << 19
+    tracemalloc.start()
+    got = _direct(T, ms, pts, 3600, max_batch_values=limit)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak <= dr.BATCH_BYTES_PER_VALUE * limit + 8 * (3 * ms.size + 2 * got.size)
+    assert _rms(got, ref) <= 1e-6
+
+
 # ---------------------------------------------------------------------------- run wiring
 
 
@@ -381,3 +498,45 @@ def test_estimate_counts_the_direct_receive(tiny) -> None:  # noqa: F811
         direct = {i.name for i in estimate_memory(s).items}
     assert "bubble echo on the host" in voxel - direct
     assert "direct receive" in direct - voxel
+
+
+def test_run_records_the_receive() -> None:
+    """A native run says it used the direct receive; runs from before it do not match."""
+    from pyproteus.acoustic.simulators import record_direct_receive
+    from pyproteus.config.json_io import load_settings_json
+    from pyproteus.io.frames import _comparable_settings
+    from tests.unit.test_jobs import TINY
+
+    old = load_settings_json(TINY)
+    old.compat = "native"
+    voxel, exact, direct, matlab = (copy.deepcopy(old) for _ in range(4))
+    voxel.SimulationParameters.DirectReceive = False
+    with compat_mode("native"):
+        for s, gridded in ((voxel, None), (exact, False), (direct, None)):
+            record_direct_receive(s.SimulationParameters, gridded)
+    record_direct_receive(matlab.SimulationParameters)
+    assert direct.SimulationParameters.DirectReceive
+    same = _comparable_settings(old)
+    assert all(_comparable_settings(s) == same for s in (voxel, exact, matlab))
+    assert _comparable_settings(direct) != same
+
+
+@pytest.mark.slow
+def test_native_run_resumes_only_with_its_receive(tiny, tmp_path) -> None:  # noqa: F811
+    from pyproteus import jobs
+
+    root, s = tiny
+    s = copy.deepcopy(s)
+    s.compat = "native"
+    first = copy.deepcopy(s)
+    first.Acquisition.EndFrame = 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        jobs.run(first, tmp_path / "run", ground_truth=root / "gt", merge_parts=False)
+        voxel = copy.deepcopy(s)
+        voxel.SimulationParameters.DirectReceive = False
+        with pytest.raises(ValueError, match="settings"):
+            jobs.run(voxel, tmp_path / "run", ground_truth=root / "gt")
+        assert s.SimulationParameters.DirectReceive is None  # the caller's settings
+        res = jobs.run(s, tmp_path / "run", ground_truth=root / "gt")
+    assert len(res.completed) + len(res.skipped) >= 2

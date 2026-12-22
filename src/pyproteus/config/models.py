@@ -498,8 +498,8 @@ class SimulationParameters(MatStruct):
     PROTEUS): bubble echoes of the hybrid simulation computed straight at the
     element surfaces (true) or through the transducer voxels (false); absent
     follows the compat mode (native: direct). ``EchoTolerance``: largest part
-    of an echo (rms, relative to that echo) its time window may leave out in
-    the direct receive, absent = 3e-4.
+    of an echo as received (rms, relative to that echo) its time window may
+    leave out in the direct receive, absent = 3e-4.
     """
 
     IndependentVariable: str | None = None

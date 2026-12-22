@@ -36,9 +36,10 @@ from pyproteus.config.compat import resolve
 from pyproteus.numerics import ind2sub
 
 from . import _struct
-from .direct_receive import ECHO_TOLERANCE, direct_element_pressure
+from .direct_receive import ECHO_TOLERANCE, MAX_BATCH_VALUES, direct_element_pressure
 from .full import SelfSenseCache, compute_self_sense_pressure, update_source
 from .homogeneous import (
+    OOM_RETRY_BLOCK_DIVISOR,
     array_module,
     average_medium,
     is_device_oom,
@@ -55,6 +56,7 @@ __all__ = [
     "full_simulator",
     "hybrid_element_pressure",
     "hybrid_simulator",
+    "record_direct_receive",
     "resolve_direct_receive",
     "self_sense_support",
 ]
@@ -144,6 +146,16 @@ def resolve_direct_receive(
     return bool(resolve("direct_receive")), tol
 
 
+def record_direct_receive(simulation_parameters: Any, gridded_receive: bool | None = None) -> None:
+    """Write ``DirectReceive = true`` in the settings of a run whose compat mode chose it.
+
+    The RF file and the run folder then say which receive made them: frames of a run started
+    with the voxel receive (nothing recorded) are not continued with the direct one.
+    """
+    if resolve_direct_receive(simulation_parameters, gridded_receive)[0]:
+        simulation_parameters.DirectReceive = True
+
+
 def hybrid_simulator(
     sensor_mask_idx_trans: Any,
     sensed_p_1iter: np.ndarray,
@@ -223,8 +235,8 @@ def hybrid_element_pressure(
     The bubbles and their interactions of :func:`hybrid_simulator`, then
     :func:`~pyproteus.acoustic.direct_receive.direct_element_pressure`: the same homogeneous
     propagation, straight to the element surfaces of ``transducer`` (integration points and
-    delays set). On the GPU when ``DATA_CAST`` is ``'gpuArray-*'`` (on the host after a device
-    out-of-memory error, with a ``ResourceWarning``).
+    delays set). On the GPU when ``DATA_CAST`` is ``'gpuArray-*'``; after a device out-of-memory
+    error in smaller batches, then on the host (with a ``ResourceWarning``).
     """
     ms, points, _, rp, f0 = _hybrid_mass_source(
         sensed_p_1iter, mb, grid, medium, run_param, Medium, Microbubble, Transmit, step_control
@@ -233,7 +245,7 @@ def hybrid_element_pressure(
     avg["reference_frequency"] = f0
     dt = float(grid.dt)
 
-    def receive(xp: Any) -> np.ndarray:
+    def receive(xp: Any, max_batch_values: int | None = None) -> np.ndarray:
         return direct_element_pressure(
             ms,
             points,
@@ -244,19 +256,21 @@ def hybrid_element_pressure(
             c_lens=_struct.scalar(_struct.get(Medium, "SpeedOfSound")),
             tol=tol,
             impulse_response=receive_impulse_response(transducer, dt),
+            max_batch_values=max_batch_values,
             xp=xp,
         )
 
     xp = array_module(rp.get("DATA_CAST"))
     if xp is np:
         return receive(np)
-    try:
-        xp.cuda.Device(int(rp.get("DEVICE_NUM") or 0)).use()
-        return receive(xp)
-    except Exception as exc:
-        if not is_device_oom(exc):
-            raise
-    release_device_memory(xp)
+    for limit in (None, MAX_BATCH_VALUES["gpu"] // OOM_RETRY_BLOCK_DIVISOR):
+        try:
+            xp.cuda.Device(int(rp.get("DEVICE_NUM") or 0)).use()
+            return receive(xp, limit)
+        except Exception as exc:
+            if not is_device_oom(exc):
+                raise
+        release_device_memory(xp)
     warnings.warn(
         "Out of memory on GPU device in the direct receive. Switching to CPU.",
         ResourceWarning,

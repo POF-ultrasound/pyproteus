@@ -73,6 +73,7 @@ from .simulators import (
     full_simulator,
     hybrid_element_pressure,
     hybrid_simulator,
+    record_direct_receive,
     resolve_direct_receive,
 )
 from .source import define_source_transducer, preprocess_transmit
@@ -568,6 +569,7 @@ def main_RF(
         s.compat = compat
     if get_compat(s.compat) == "native":  # an ambient native mode is stored with the RF file
         s.compat = "native"
+    record_direct_receive(s.SimulationParameters, gridded_receive)
     n_frames = int(_struct.scalar(s.Acquisition.NumberOfFrames))
     say = print if verbose else (lambda *a, **k: None)
     say(f"RF data will be saved in: {setup.paths.rf_file}")

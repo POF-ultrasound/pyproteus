@@ -323,6 +323,9 @@ def _settings_doc(settings: Settings, drop: Mapping[str, tuple[str, ...]]) -> di
     doc = tree_to_jsonable(settings.to_tree())
     if getattr(settings, "compat", None) == "native":  # "matlab" and None: the same results
         doc["compat"] = "native"
+    sim = doc.get("SimulationParameters")
+    if isinstance(sim, dict) and not sim.get("DirectReceive"):  # absent: the voxel receive (D-45)
+        sim.pop("DirectReceive", None)
     for group, names in drop.items():
         if isinstance(doc.get(group), dict):
             for name in names:

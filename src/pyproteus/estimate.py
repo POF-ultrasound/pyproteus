@@ -409,16 +409,17 @@ def estimate_memory(
         f"× {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz, plus the ODE input of all bubbles and a fixed working set (measured)",
     )
     if direct:
-        from pyproteus.acoustic.direct_receive import MAX_BATCH_VALUES
+        from pyproteus.acoustic.direct_receive import BATCH_BYTES_PER_VALUE, MAX_BATCH_VALUES
         from pyproteus.numerics.parallel import get_num_threads
 
         batch = MAX_BATCH_VALUES["gpu" if gpu_prop else "cpu"]
+        batch = max(batch, 3 * n_el * nt3)  # at least one bubble
         threads = 1 if gpu_prop else get_num_threads()
         add(
             "direct receive",
-            48 * batch * threads,
+            BATCH_BYTES_PER_VALUE * batch * threads,
             "gpu" if gpu_prop else "cpu",
-            f"at most {batch:,} kernel values × 48 B per batch, {threads} batch(es) at once",
+            f"at most {batch:,} values × {BATCH_BYTES_PER_VALUE} B per batch, {threads} batch(es) at once",
         )
         add(
             "echoes of one frame",
