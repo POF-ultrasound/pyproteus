@@ -233,4 +233,4 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Ported in: `pyproteus.acoustic.get_transducer_integration_points`.
 - Fixed upstream: PROTEUS `revamp` branch (commits 4cda22c and ac5313f): the weights are scaled by `El.sourceScale = ElementWidth/Pitch`, and `0 < ElementWidth <= Pitch` is required.
 - 1.1 (D-41): **drop in 1.1** · cost: precision (transmit amplitude of curved arrays) · native: the upstream scaling — **implemented** (`curved_source_scale`, `transducer.source_scale`).
-- Test: `tests/unit/test_compat.py::test_q244_curved_source_scale`.
+- Test: `tests/unit/test_compat.py::test_q244_curved_source_scale`, `test_q244_reaches_the_run_and_the_estimate`, `test_q244_run_identity`.

@@ -123,6 +123,23 @@ def _run_identity(settings: Settings, seed: int, gt_fp: str, options: dict[str, 
     }
 
 
+def _identity_options(options: dict[str, Any], settings: Settings, compat: str) -> dict[str, Any]:
+    """Options that enter the identity of a run.
+
+    Runs in the default mode keep the identity they had before the switch
+    existed. Native runs with a curved array record the source scale (Q-244),
+    so those started before it are refused: their first frames have another
+    transmit amplitude.
+    """
+    if compat != "native":
+        return {k: v for k, v in options.items() if k not in ("compat", "rng")}
+    from pyproteus.transducer import is_curved
+
+    if is_curved(settings.Transducer):
+        return {**options, "curved_source_scale": resolve("curved_source_scale", None, "native")}
+    return options
+
+
 _CODE_FP: str | None = None
 
 
@@ -458,12 +475,7 @@ def run(
         "rng": resolve("rng", None, mode_compat),
     }
     runtime = {"binary_env": binary_env, "self_sense_jobs": self_sense_jobs}
-    # runs in the default mode keep the identity they had before the switch existed
-    ident = (
-        options
-        if mode_compat == "native"
-        else {k: v for k, v in options.items() if k not in ("compat", "rng")}
-    )
+    ident = _identity_options(options, setup.settings, mode_compat)
     identity = _run_identity(setup.settings, seed, gt_fp, ident)
     stored = rd.read_manifest().get("identity")
     if done and stored is not None and stored != identity:

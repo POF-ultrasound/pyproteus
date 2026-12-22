@@ -253,7 +253,7 @@ def estimate_memory(
 
     with compat_mode(s.compat):
         grid = define_grid(s.SimulationParameters, s.Geometry, pml_rounding=pml_rounding)
-    T = get_transducer_integration_points(s.Transducer, grid)
+        T = get_transducer_integration_points(s.Transducer, grid)
     T = get_transducer_integration_delays(T, s.Medium)
     rp = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)
     sensor_t, weights = define_sensor_transducer(T, grid)
@@ -720,9 +720,8 @@ def _bubble_stage_time(
     s = setup.settings
     with compat_mode(s.compat):
         grid = define_grid(s.SimulationParameters, s.Geometry)
-    T = get_transducer_integration_delays(
-        get_transducer_integration_points(s.Transducer, grid), s.Medium
-    )
+        T = get_transducer_integration_points(s.Transducer, grid)
+    T = get_transducer_integration_delays(T, s.Medium)
     rp = compute_travel_times(setup.run_param, s.Geometry, s.Medium, T, s.Transmit)
     rp["PML"] = grid.PML
     kgrid = KGrid(grid.shape, (grid.dx, grid.dy, grid.dz), grid.dt, q["steps_first_run"])

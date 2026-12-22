@@ -414,3 +414,49 @@ def test_q244_curved_source_scale() -> None:
         with pytest.raises(ValueError, match="A curved array needs 0 < Transducer"):
             get_transducer_integration_points(bad, grid, curved_source_scale=True)
         get_transducer_integration_points(bad, grid)  # unused under "matlab"
+
+
+def _tiny_curved(compat: str) -> Settings:
+    pytest.importorskip("kwave")
+    from pathlib import Path
+
+    from pyproteus.config import load_settings_json, refresh_settings
+    from pyproteus.estimate import resolve_settings
+
+    s = load_settings_json(Path(__file__).parent / "data" / "main_rf_tiny.json")
+    T = s.Transducer
+    T.Configuration, T.Radius, T.ElementWidth = "Curved", 0.03, 0.5 * float(np.squeeze(T.Pitch))
+    s.compat = compat
+    return resolve_settings(refresh_settings(s))  # domain and pulse of the curved array
+
+
+def test_q244_reaches_the_run_and_the_estimate() -> None:
+    """``Settings.compat`` alone scales the weights the source uses, and nothing else."""
+    from pyproteus.acoustic.main import prepare_simulation
+    from pyproteus.estimate import _setup, estimate_memory
+
+    m, n = (prepare_simulation(_setup(_tiny_curved(c))).transducer for c in ("matlab", "native"))
+    assert n.integration_weights == pytest.approx(0.5 * m.integration_weights, rel=1e-12)
+    np.testing.assert_array_equal(n.integration_points, m.integration_points)
+
+    for c in ("matlab", "native"):
+        s = _tiny_curved(c)
+        s.Transducer.ElementWidth = 1.5 * float(np.squeeze(s.Transducer.Pitch))
+        if c == "matlab":
+            estimate_memory(s)
+        else:
+            with pytest.raises(ValueError, match="A curved array needs 0 < Transducer"):
+                estimate_memory(s)
+
+
+def test_q244_run_identity() -> None:
+    """Only native runs with a curved array get a new identity (no resume across the change)."""
+    from pyproteus.jobs.runner import _identity_options
+
+    options = {"pml_rounding": "floor", "compat": "native", "rng": "numpy"}
+    curved = _tiny_curved("native")
+    linear = _tiny_curved("native")
+    linear.Transducer.Configuration = "Linear"
+    assert _identity_options(options, curved, "native") == {**options, "curved_source_scale": True}
+    assert _identity_options(options, linear, "native") == options
+    assert _identity_options(options, curved, "matlab") == {"pml_rounding": "floor"}
