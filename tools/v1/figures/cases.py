@@ -134,6 +134,7 @@ FIGURES: dict[str, Figure] = {
             Run(
                 "monodisperse",
                 {
+                    "Microbubble.Type": "Custom",  # own size table (one radius)
                     "Microbubble.Distribution.Radii": np.array([[MONO_RADIUS]]),
                     "Microbubble.Distribution.Probabilities": np.array([[1.0]]),
                     "Microbubble.Distribution.MeanRadius": MONO_RADIUS,

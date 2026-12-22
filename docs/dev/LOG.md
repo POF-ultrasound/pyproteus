@@ -13,6 +13,10 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - k-Wave resolution (P4-1, 16 elements, native source, drive at 25 bubbles against PPW 8, common delay removed): PPW 4 15 %, PPW 6 8 % (CFL 0.3 and 0.5 alike), so the transmit is now the least accurate stage and a coarser grid is not a free saving. PPW 8 itself is not shown to be converged. B-338 found on the way.
 - GPU path tested with the CuPy stand-in only; no CUDA run yet.
 
+## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
+- B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
+- Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.
+
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
 - New reader: svPost's one-file multi-step VTU (`<name>_<step>` arrays), memory-mapped, one array decoded on access (`flow._vtkxml.LazyVTU`, `source._open_multistep_vtu`; B-333).

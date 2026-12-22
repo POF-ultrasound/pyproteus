@@ -13,6 +13,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
+from pyproteus.config import complete_settings
 from pyproteus.config.compat import check_compat, get_compat, resolve
 from pyproteus.config.models import Settings
 from pyproteus.io.groundtruth import GroundTruth, resolve_ground_truth_h5, write_ground_truth
@@ -427,6 +428,7 @@ def run(
     raw = _load_settings(settings)
     if compat is not None:
         raw.compat = check_compat(compat)
+    raw = complete_settings(raw)  # an edited value whose signal was not recomputed raises (B-337)
     mode_compat = get_compat(raw.compat)
     if mode_compat == "native":  # stored with the run's settings, so DAS of the folder follows it
         raw.compat = "native"

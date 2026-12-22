@@ -27,7 +27,19 @@ def update_derived_settings(settings: Settings) -> Settings:
       (``'Linear'`` when unset);
     * ``Transmit.Delays`` (``compute_delays``, ``DelayType == 'Compute delays'``, or zeros for
       ``'No delays'``) and ``Transmit.Apodization`` (ones for uniform apodization).
+
+    First, absent computed fields (pulse signals, impulse responses, size table, catalogue
+    values) are filled in; ones that no longer match their inputs raise
+    :class:`~pyproteus.config.consistency.StaleSettingsError` (B-337).
     """
+    from .consistency import complete_settings
+
+    # the derived fields are recomputed here, so only their inputs are checked
+    return _derive(complete_settings(settings, derived=False))
+
+
+def _derive(settings: Settings) -> Settings:
+    """The derivation itself, on complete settings (no check)."""
     import numpy as np
 
     from pyproteus.transducer.delays import compute_delays
