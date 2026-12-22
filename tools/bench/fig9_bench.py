@@ -199,6 +199,12 @@ def main() -> None:
     ap.add_argument("--ppw", type=float, default=8.0)
     ap.add_argument("--solver", default="3DG", choices=("3DG", "3DC"))
     a = ap.parse_args()
+    start = time.perf_counter()
+
+    def say(text: str) -> None:
+        print(f"[{time.perf_counter() - start:6.0f} s] {text}", flush=True)
+
+    say("set-up: grid, transducer")
     c = build(a.solver, a.ppw, a.device)
     keys = (
         "grid_points_full", "steps_first_run", "steps_bubble_stage", "steps_receive",
@@ -208,11 +214,14 @@ def main() -> None:
         "case": {**{k: int(c.q[k]) for k in keys}, "transducer_voxels": len(c.voxels)},
         "samples": {},
     }  # fmt: skip
+    say("set-up: test bubbles and their echoes")
     todo = probes(c, small=a.ppw < 6)
-    for _, _, f in todo[1:]:  # imports, FFT plans, first GPU use: not timed
+    for i, (name, n, f) in enumerate(todo[1:], 1):  # imports, FFT plans, first GPU use: not timed
+        say(f"warm-up {i}/{len(todo) - 1} (not timed): {name}, n={n}")
         f()
     for r in range(a.rounds):
-        for name, n, f in todo:
+        for i, (name, n, f) in enumerate(todo, 1):
+            say(f"round {r + 1}/{a.rounds}, probe {i}/{len(todo)}: {name}, n={n}")
             if name == "kwave" or name.startswith("self_sense"):
                 free_cupy_cache(a.device)  # k-Wave is another process: it needs that memory
             t0 = time.perf_counter()
@@ -220,7 +229,7 @@ def main() -> None:
             dt = float(value) if name == "kwave" else time.perf_counter() - t0
             rep["samples"].setdefault(name, {}).setdefault(str(n), []).append(dt)
         a.out.write_text(json.dumps(rep, indent=1))  # after every round: a stopped run is usable
-        print(f"round {r + 1}/{a.rounds}", flush=True)
+        say(f"round {r + 1}/{a.rounds} done, saved to {a.out}")
     for name, by_n in rep["samples"].items():
         for n, v in by_n.items():
             print(f"{name:>10} n={n:>5}: min {min(v):9.4f} s, median {np.median(v):9.4f} s")
