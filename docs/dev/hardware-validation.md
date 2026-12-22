@@ -38,7 +38,7 @@ cd pyproteus
 git checkout <branch>
 conda env create -f environment.yml
 conda activate pyproteus
-pip install -e .
+pip install -e ".[fast,flow]"
 ```
 
 CUDA machines add CuPy to the same environment (CUDA 12 build; the cluster env already has it):
@@ -63,7 +63,7 @@ cd pyproteus
 git checkout <branch>
 conda env create -f environment.yml
 conda activate pyproteus
-pip install -e .
+pip install -e ".[fast,flow]"
 python tools\validate_install.py
 Compress-Archive -Path pyproteus_validation_$env:COMPUTERNAME\validation_report.*, pyproteus_validation_$env:COMPUTERNAME\logs -DestinationPath validation_windows_cpu.zip -Force
 ```
@@ -91,7 +91,7 @@ Add the `nvidia-smi` output to the mail.
 git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
 git checkout <branch>
 conda env create -f environment.yml && conda activate pyproteus
-pip install -e .
+pip install -e ".[fast,flow]"
 sh tools/m3/setup_linux_libs.sh             # once: HDF5/CUDA libraries of k-wave-python's Linux binaries (B-188); the script says in its first row whether the bundled binary starts
 python tools/validate_install.py
 tar czf validation_linux_cpu.tgz pyproteus_validation_$(hostname)/validation_report.* pyproteus_validation_$(hostname)/logs
@@ -121,7 +121,7 @@ On a GPU node (interactive; adapt the allocation line to your scheduler):
 srun --gres=gpu:1 --cpus-per-task=8 --mem=32G --time=00:30:00 --pty bash   # or whatever gives you one GPU node
 conda activate pyproteus
 cd pyproteus && git fetch origin && git checkout <branch> && git pull
-pip install -e .
+pip install -e ".[fast,flow]"
 sh tools/m3/setup_linux_libs.sh             # once, if not done in M3
 python tools/validate_install.py --gpu on --workers 2
 tar czf validation_cluster.tgz pyproteus_validation_$(hostname)/validation_report.* pyproteus_validation_$(hostname)/logs

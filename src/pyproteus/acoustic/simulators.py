@@ -88,6 +88,7 @@ def _mass_source(
         microbubble,
         transmit,
         step_control=step_control,  # type: ignore[arg-type]
+        engine=None if run_param is None else _struct.get(run_param, "BubbleSolver"),
         block_size=resolve_block_size(block),
     )
 

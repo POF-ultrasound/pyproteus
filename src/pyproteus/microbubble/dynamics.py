@@ -10,9 +10,11 @@ Step control (D-22):
 - ``step_control="independent"`` (default): every bubble has its own steps,
   error test and time scale ``T`` (its own radius), as MATLAB PROTEUS gives
   for a bubble integrated alone, so a bubble's response does not depend on the
-  other bubbles of a batch (fixes Q-50/Q-121). The batch is still advanced as
-  arrays (:func:`pyproteus.microbubble.solver.dopri5_batch`), one RHS
-  evaluation per stage for all active bubbles.
+  other bubbles of a batch (fixes Q-50/Q-121). ``engine="numpy"`` advances the
+  batch as arrays (:func:`pyproteus.microbubble.solver.dopri5_batch`), one RHS
+  evaluation per stage for all active bubbles; ``engine="numba"`` (native) runs
+  the same method compiled, bubble by bubble
+  (:mod:`pyproteus.microbubble.compiled`, D-47).
 - ``step_control="shared"``: PROTEUS' stacked solve (one state vector
   ``[x1, xdot1, x2, ...]`` through :func:`pyproteus.numerics.ode45`, shared
   steps, ``T`` = median over the batch), for MATLAB-comparison diagnostics.
@@ -31,13 +33,16 @@ bubbles; the driving pressures' pchip interpolants are one coefficient matrix
 from __future__ import annotations
 
 import time
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from pyproteus.config.compat import is_native, resolve
 from pyproteus.numerics import ode45, odeset
 from pyproteus.numerics.interpolation import pchip_slopes
 
@@ -236,6 +241,7 @@ def calc_bubble_response(
     pulse: Pulse,
     *,
     step_control: Literal["independent", "shared"] = "independent",
+    engine: Literal["numpy", "numba"] | None = None,
     wall_clock_limit: float | None = None,
     max_steps: int = MAX_STEPS,
     max_radius_ratio: float = MAX_RADIUS_RATIO,
@@ -257,6 +263,11 @@ def calc_bubble_response(
     step_control
         ``"independent"`` (default, D-22): per-bubble steps and time scale;
         ``"shared"``: PROTEUS' stacked solve (results depend on the batch, Q-50).
+    engine
+        ``"numba"``: compiled solver, ``"numpy"``: array solver; the same method, results agree
+        within the solver's tolerance. Default: the compat mode's (native: ``"numba"``), and
+        ``"numpy"`` where the compiled solver does not apply (shared steps, wall-clock limit) or
+        Numba is not installed (extra ``fast``; one warning).
     wall_clock_limit
         Seconds for the whole batch; ``None`` (default) = no limit.
     max_steps
@@ -281,17 +292,31 @@ def calc_bubble_response(
         raise ValueError(f"pulse.p has {p.shape[0]} rows, expected {n_mb}")
     if step_control not in ("independent", "shared"):
         raise ValueError(f"unknown step_control {step_control!r}")
+    if engine not in (None, "numpy", "numba"):
+        raise ValueError(f"unknown engine {engine!r}")
+    only_numpy = step_control == "shared" or wall_clock_limit is not None
+    if engine == "numba" and only_numpy:
+        raise ValueError("engine='numba' has no shared steps and no wall-clock limit")
+    if engine is None:
+        engine = "numpy" if only_numpy else resolve("bubble_engine")
+        if engine == "numba" and not _has_numba():
+            engine = "numpy"
 
     eqparam = get_eq_param(liquid, gas, shell, R0, pulse.w)
     tq = np.asarray(pulse.tq, dtype=np.float64).reshape(-1)
-    P_acc = PchipBatch(pulse.t, p)
     T_each = np.sqrt(liquid.rho * R0**2 / liquid.P0)
     settings = (
         f"step_control={step_control!r}, RelTol={REL_TOL:g}, AbsTol={ABS_TOL:g}, "
         f"max_steps={max_steps}, max_radius_ratio={max_radius_ratio:g}, "
         f"wall_clock_limit={wall_clock_limit}, R0 = {np.array2string(R0, precision=4)} m"
     )
-    if step_control == "shared":
+    if engine == "numba":
+        x, xdot, failures = _compiled(
+            liquid, shell, eqparam, R0, pulse.t, p, T_each, tq, max_steps, max_radius_ratio
+        )
+        t_out, Ts = tq, T_each
+    elif step_control == "shared":
+        P_acc = PchipBatch(pulse.t, p)
         T = float(np.median(T_each))
         x, xdot, failures, t_out = _shared(
             liquid, shell, eqparam, R0, P_acc, T, tq, wall_clock_limit, max_steps,
@@ -299,6 +324,7 @@ def calc_bubble_response(
         )  # fmt: skip
         Ts = np.full(n_mb, T)
     else:
+        P_acc = PchipBatch(pulse.t, p)
         x, xdot, failures = _independent(
             liquid, shell, eqparam, R0, P_acc, T_each, tq, wall_clock_limit, max_steps,
             max_radius_ratio,
@@ -357,6 +383,43 @@ def _independent(liquid, shell, eqparam, R0, P_acc, T, tq, wall, max_steps, rati
     return res.y[:, :, 0], res.y[:, :, 1], res.failures
 
 
+@cache
+def _has_numba() -> bool:
+    """Numba can be imported; warns once when it cannot (absent, or too old for this NumPy)."""
+    try:
+        import numba  # noqa: F401
+    except ImportError as err:
+        why = str(err)
+    else:
+        return True
+    warnings.warn(
+        f"Numba is not available ({why}): the bubbles are solved with NumPy, the same method but "
+        "many times slower (pip install 'pyproteus[fast]').",
+        RuntimeWarning,
+        stacklevel=4,
+    )
+    return False
+
+
+def _compiled(liquid, shell, eqparam, R0, t, p, T, tq, max_steps, ratio):
+    try:
+        from .compiled import integrate_bubbles
+    except ImportError as err:
+        raise ImportError(
+            f"the compiled bubble solver needs Numba: pip install 'pyproteus[fast]' ({err})"
+        ) from err
+
+    sh = _broadcast_shell(shell, R0.size)
+    same = [np.full(R0.size, float(v)) for v in (liquid.rho, liquid.P0, liquid.c)]
+    params = np.column_stack([R0, T, sh.sig_0, sh.Ks, eqparam.kappa, eqparam.nu, *same])
+    x, xdot, failures = integrate_bubbles(
+        params, sh, np.asarray(t, dtype=np.float64).reshape(-1), p, tq,
+        closed_ends=is_native("segers_table_closed_ends"), rtol=REL_TOL, atol=ABS_TOL,
+        initial_step=INITIAL_STEP, max_steps=max_steps, max_radius_ratio=ratio,
+    )  # fmt: skip
+    return x, xdot, [BatchFailure(*f) for f in failures]
+
+
 def _shared(liquid, shell, eqparam, R0, P_acc, T, tq, wall, max_steps, ratio):
     n = R0.size
     counter = {"steps": 0}
@@ -382,8 +445,6 @@ def _shared(liquid, shell, eqparam, R0, P_acc, T, tq, wall, max_steps, ratio):
         BDF="on", AbsTol=ABS_TOL, RelTol=REL_TOL, InitialStep=INITIAL_STEP, OutputFcn=out_fcn
     )
     rhs = lambda tau, vec: simple_rp(tau, vec, liquid, shell, eqparam, R0, P_acc, T)  # noqa: E731
-    import warnings
-
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         sol = ode45(rhs, tq / T, np.zeros(2 * n), options)

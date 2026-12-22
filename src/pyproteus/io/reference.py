@@ -25,6 +25,7 @@ from __future__ import annotations
 import os
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 from .reference_format import Reference, read_reference
 
@@ -108,12 +109,21 @@ def sha256(path: str | os.PathLike) -> str:
     return "sha256:" + h.hexdigest()
 
 
+def _import_pooch() -> Any:
+    try:
+        import pooch
+    except ImportError as exc:
+        raise ReferenceDataUnavailable(
+            f"downloading reference data needs pooch (pip install pooch), or set {ENV_DIR}"
+        ) from exc
+    return pooch
+
+
 def cache_dir() -> Path:
     env = os.environ.get(ENV_CACHE, "").strip()
     if env:
         return Path(env).expanduser()
-    import pooch
-
+    pooch = _import_pooch()
     return Path(pooch.os_cache("pyproteus")) / "reference"
 
 
@@ -148,8 +158,7 @@ def fetch(name: str, *, registry_path: str | os.PathLike | None = None) -> Path:
             f"no download URL for reference data: set {ENV_URL} or {ENV_DIR} "
             "(no Zenodo record is registered yet)"
         )
-    import pooch
-
+    pooch = _import_pooch()
     # Hashes are checked here, not by pooch: pooch raises ValueError for many
     # unrelated failures (file missing from a Zenodo record, DOI resolution...).
     fetcher = pooch.create(

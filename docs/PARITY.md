@@ -657,6 +657,7 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | Q-32 | integer impulse responses saturate (`load_transducer_model`) | precision | scale in double | follows `compat` |
 | Q-82 | zero pulses give NaN/Inf (`get_voltage_signal`, `get_pressure_signal`) | none | raise | follows `compat` |
 | Q-84 | `PDI = 0` gives NaN (`gaussian_distribution`) | none | raise | follows `compat`; shared configurable radius grid: 1.1, S |
+| NumPy bubble solver (D-47) | bubbles advanced as arrays, 15 per batch | speed (array overhead) | compiled solver, same method (`engine="numba"`, extra `fast`) | **native** (option `bubble_engine`, `SimulationParameters.BubbleSolver`); equal within the solver's tolerance (about 1e-4 rms on the mass source, the error of either) | S |
 | Q-120 | 0 at the table's right end (`calc_surface_tension`) | precision (measure zero) | `>=` | follows `compat` |
 | Q-150 | no staggered-grid shift without `SourceType` (`define_source_transducer`) | precision (half cell) | `'dipole'` by default | follows `compat` |
 | Q-170 | self-sense delta with the global period (`compute_self_sense_pressure`) | precision (≈ 0.2 %) | local grid's period | follows `compat` |

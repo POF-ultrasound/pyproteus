@@ -9,14 +9,15 @@ resumable run folder. Every command has `--help`; errors print `error: ...` and 
 
 ```bash
 git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
-conda env create -f environment.yml          # Python 3.12, NumPy, SciPy, h5py, meshio, k-wave-python 0.6.2, ...
+conda env create -f environment.yml          # Python 3.12
 conda activate pyproteus
-pip install -e .                             # installs the `pyproteus` command (also `python -m pyproteus`)
+pip install -e ".[fast,flow]"                # the packages and the `pyproteus` command (also `python -m pyproteus`)
 pip install cupy-cuda12x                     # NVIDIA GPU only (Linux, Windows)
 ```
 
 Needs Python 3.11 to 3.13. CPU runs work on Linux, Windows and macOS (Apple Silicon: CPU); CUDA on Linux and
-Windows. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
+Windows. The extras are optional: `fast` (Numba) compiles the bubble solver of the native mode, which otherwise
+runs with NumPy, many times slower. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
 
 k-Wave runs through k-wave-python's prebuilt C++ binary, fetched on first use. If it does not start:
 macOS needs `sh tools/tracer_bullet/setup_libs.sh` (or `brew install fftw hdf5 zlib libomp`) and
@@ -60,7 +61,7 @@ catalogue values of the chosen probe, tissue and gas are shown as comments. The 
 | Group | Fields (MATLAB names) |
 |---|---|
 | `[Microbubble]` (`.Gas`, `.Distribution`, `.Shell`) | `Number` (bubbles per pulse), `Type`, size distribution (`MeanRadius`, `PDI`, `Radii`, `Probabilities`) |
-| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber`, optional `BubbleBlockSize` (bubbles whose mass sources are computed at once; 0 or absent = sized from the available RAM; results do not depend on it) |
+| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber`, optional `BubbleBlockSize` (bubbles whose mass sources are computed at once; 0 or absent = sized from the available RAM; results do not depend on it), `BubbleSolver` (`"numba"`: compiled, `"numpy"`: array code; the same method, equal within the solver's tolerance; absent = `"numba"` under `compat = "native"`) |
 | `[Geometry]` (`.Domain`, `.BoundingBox`) | `Folder`, `STLfile`, `STLunit`, `Rotation`, `startDepth`, `BoundingBox.Center/Diagonal` (the simulated box) |
 | `[Transducer]` | `Type` (e.g. `P4-1`), `Configuration`, `NumberOfElements`, `Pitch`, `ElementWidth/Height`, `CenterFrequency`, `BandwidthLow/High`, impulse responses |
 | `[Acquisition]` | `FrameRate` [Hz], `NumberOfFrames`, `PulsingScheme` (`Standard`, `Pulse inversion`, `Amplitude modulation`, ...), `TimeBetweenPulses`, `NumberOfPulses` |

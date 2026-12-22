@@ -10,6 +10,15 @@ Python port of [PROTEUS](https://github.com/PROTEUS-SIM/PROTEUS), the simulator 
 - Runs on CPU on Linux, Windows and macOS, and on NVIDIA GPUs (CUDA).
 - Usable as a Python package, from the command line and through a GUI (after 1.0).
 
+## Install
+
+```bash
+pip install .            # core: simulation, reconstruction, command line
+pip install ".[fast]"    # + Numba: compiled bubble solver (compat = "native")
+pip install ".[flow]"    # + meshio: VTU, XDMF, Gmsh flow meshes
+pip install ".[cuda]"    # + CuPy: NVIDIA GPUs
+```
+
 ## Development setup
 
 ```bash
