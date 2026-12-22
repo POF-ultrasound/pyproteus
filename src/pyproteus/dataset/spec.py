@@ -217,6 +217,41 @@ _ACTS_THROUGH: dict[str, tuple[str, tuple[str, ...] | None]] = {
 }  # fmt: skip
 
 
+def _unread(settings: Settings, path: str) -> str | None:
+    """Why no run of ``settings`` reads the field ``path`` (``None``: it is read)."""
+    shell, tx = _get(settings, "Microbubble.Shell"), settings.Transmit
+    model = getattr(shell, "Model", None)
+    no_delays = tx is not None and tx.DelayType == "No delays"
+    table = "it is only used with Shell.Model = 'Segers' or 'Custom'"
+    if path.startswith(("Geometry.Visualization.", "Microbubble.Shell.FitFile")):
+        return "it is not simulated"
+    reasons = {
+        "Transducer.CenterFrequency": (True, "the pulse has Transmit.CenterFrequency"),
+        "Transducer.calibrated": (True, "it is not simulated"),
+        "Transmit.SignalsDefined": (True, "it is not simulated"),
+        "Acquisition.Folder": (True, "the sweep names its folders"),
+        "Acquisition.Precompute": (True, "it is not simulated"),
+        "Acquisition.ParallelTracking": (True, "it is not simulated"),
+        "Transducer.Radius": (
+            _get(settings, "Transducer.Configuration") != "Curved",
+            "it is only used with a curved array",
+        ),
+        "Microbubble.Shell.Elasticity": (
+            model != "Marmottant", "it is only used with Shell.Model = 'Marmottant'",
+        ),
+        "Microbubble.Shell.NormalizedArea": (model not in ("Segers", "Custom"), table),
+        "Microbubble.Shell.SurfaceTension": (model not in ("Segers", "Custom"), table),
+        "Microbubble.Shell.Viscosity": (
+            not _get(settings, "Microbubble.Advanced"),
+            "it is only used with Microbubble.Advanced = true",
+        ),
+        "Transmit.LateralFocus": (no_delays, "Transmit.DelayType is 'No delays'"),
+        "Transmit.Angle": (no_delays, "Transmit.DelayType is 'No delays'"),
+    }  # fmt: skip
+    unused, why = reasons.get(path, (False, ""))
+    return why if unused else None
+
+
 def _get(settings: Settings, path: str) -> Any:
     obj: Any = settings
     for name in path.split("."):
@@ -248,7 +283,10 @@ def _exact(a: Any, b: Any) -> bool:
 def _set_all(settings: Settings, overrides: Mapping[str, Any]) -> None:
     for path, value in overrides.items():
         parent, leaf = _resolve_field(settings, path)
-        setattr(parent, leaf, _value(value))
+        value = _value(value)
+        if isinstance(value, Mapping) or isinstance(getattr(parent, leaf, None), MatStruct):
+            raise ValueError(f"{path!r} is a group of fields: name the fields themselves")
+        setattr(parent, leaf, value)
 
 
 def _recompute(settings: Settings, overrides: Mapping[str, Any]) -> Settings:
@@ -259,11 +297,18 @@ def _recompute(settings: Settings, overrides: Mapping[str, Any]) -> Settings:
     s = settings.model_copy(deep=True)
     _set_all(s, overrides)
     wanted = {path: copy.deepcopy(_get(s, path)) for path in overrides}
-    s = refresh_settings(s)
-    # A new name replaces the values left over from the old one; a value that was overridden
-    # together with the name is the user's own, even if it is the old name's.
-    _set_all(s, overrides)
-    s = update_derived_settings(refresh_settings(s))
+    try:
+        s = refresh_settings(s)
+        # A new name replaces the values left over from the old one; a value that was overridden
+        # together with the name is the user's own, even if it is the old name's.
+        _set_all(s, overrides)
+        s = update_derived_settings(refresh_settings(s))
+    except TypeError as exc:  # an empty field, e.g. a manual domain without its limits
+        raise ValueError(
+            f"{', '.join(overrides)}: the settings are incomplete ({exc}). A mode that takes your "
+            "own values needs them all: Domain.Manual its six limits, IndependentVariable = "
+            "'Sampling rate' SamplingRate"
+        ) from exc
 
     def kept(path: str, v: Any) -> bool:
         got = _get(s, path)
@@ -278,7 +323,7 @@ def _recompute(settings: Settings, overrides: Mapping[str, Any]) -> Settings:
         raise ValueError(
             f"{', '.join(lost)}: computed from other settings, which give another value; "
             "override those instead, or choose the type that takes your own data (Custom, "
-            "Load ...)"
+            "Load ...). A manual Domain grows to hold the probe and the focus"
         )
     return s
 
@@ -300,14 +345,21 @@ def _check_effect(
 ) -> None:
     """Refuse an override that the simulation does not see (its record would be wrong)."""
     for path, value in overrides.items():
+        why = _unread(result, path)
+        if why:
+            raise ValueError(f"overriding {path} changes nothing in the simulation: {why}")
         if path not in _ACTS_THROUGH or str(value).startswith("Custom"):
             continue
-        if _equal(_get(base, path), _get(result, path), _exact):
-            continue
+        # what would another value give? For a number, a slightly different one (so a value
+        # equal to the base's is checked too); for a name, the base's
         without = {k: v for k, v in overrides.items() if k != path}
+        if isinstance(value, int | float | np.number):
+            without[path] = 1.1 * float(value) or 1.0
+        elif _equal(_get(base, path), _get(result, path), _exact):
+            continue
         try:
             other = apply(base, without)
-        except ValueError:  # the other overrides need this one, so it matters
+        except ValueError:  # the other overrides depend on this one, so it matters
             continue
         struct, fields = _ACTS_THROUGH[path]
         a, b = _get(result, struct).to_tree(), _get(other, struct).to_tree()
@@ -336,7 +388,7 @@ def apply_overrides(
     * ``settings`` contradict themselves (:class:`~pyproteus.config.StaleSettingsError`);
     * an override of a computed field contradicts what its inputs give;
     * an override changes nothing (e.g. ``MeanRadius`` with ``Microbubble.Type =
-      "SonoVue"``).
+      "SonoVue"``), or names a group of fields instead of a field.
 
     ``derive=False``: recompute nothing. The settings must be complete and every computed
     field that an override touches must be overridden with it; a contradiction raises.

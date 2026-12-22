@@ -320,6 +320,24 @@ def test_swept_name_brings_its_values(path, value, struct, field, want) -> None:
     assert float(getattr(_at(s, struct), field)) == pytest.approx(want)
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"Transmit.AcousticPressure": 2e5},  # the base's own value is fine
+        {"Transmit.LateralFocus": 0.04, "Transmit.Angle": 5.0},
+        {"Transmit.LateralFocus": float("inf")},
+        {"Transducer.Type": "C1-6D", "Transducer.Radius": 0.06},
+        {"Microbubble.Shell.Elasticity": 1.0, "Microbubble.Shell.InitialSurfaceTension": 0.02},
+        {"Microbubble.Advanced": True, "Microbubble.Shell.Viscosity": 1e-9},
+        {"Transducer.BandwidthLow": 1.2e6, "Transducer.BandwidthHigh": 4e6},
+    ],
+)
+def test_simulated_overrides_are_accepted(overrides) -> None:
+    s = apply_overrides(base_settings(), overrides)
+    for path, v in overrides.items():
+        assert _at(s, path) == v
+
+
 def test_pdi_changes_the_size_table() -> None:
     a, b = (
         apply_overrides(base_settings(), {**GAUSS, "Microbubble.Distribution.PDI": v})
@@ -374,6 +392,15 @@ def test_own_data_and_combined_overrides_in_any_order(overrides, check) -> None:
         ({"Microbubble.Distribution.MeanRadius": 1e-6}, "changes nothing"),
         ({"Microbubble.Type": "BR-14"}, "changes nothing"),  # same table as SonoVue
         ({"Transmit.VoltageAmplitude": 20.0}, "changes nothing"),
+        ({"Microbubble.Distribution.MeanRadius": 2.14e-6}, "changes nothing"),  # the base's
+        ({"Microbubble.Distribution": {"MeanRadius": 1e-6, "PDI": 5.0}}, "group of fields"),
+        ({"Transducer.CenterFrequency": 6e6}, "Transmit.CenterFrequency"),
+        ({"Geometry.Domain.Manual": True}, "six limits"),
+        ({"SimulationParameters.IndependentVariable": "Sampling rate"}, "SamplingRate"),
+        ({"Transducer.Radius": 0.05}, "curved"),
+        ({"Microbubble.Shell.Model": "Segers", "Microbubble.Shell.Elasticity": 1.0}, "Marmottant"),
+        ({"Microbubble.Shell.Viscosity": 1e-9}, "Advanced"),
+        ({"Transmit.DelayType": "No delays", "Transmit.LateralFocus": 0.04}, "No delays"),
     ],
 )
 @pytest.mark.filterwarnings("ignore::pyproteus.config.UnusedSettingWarning")

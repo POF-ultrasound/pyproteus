@@ -82,7 +82,15 @@ The manifest must not record a value that is not simulated, so these raise:
   three-level pulse, `GridSize`, `Domain.Xmax` without `Domain.Manual`);
 - an override that changes nothing: `MeanRadius`/`PDI` unless `Microbubble.Type = "Gaussian"`,
   `VoltageAmplitude` in pressure mode, `BR-14` for `SonoVue` (same size table), a tissue name when
-  the base types its own values; bubble types and sizes with `[ground_truth] file`.
+  the base types its own values, or a field that no run reads or the chosen model does not use
+  (`Transducer.CenterFrequency`: sweep `Transmit.CenterFrequency`; `Shell.Elasticity` without
+  `Marmottant`; `LateralFocus`/`Angle` with `No delays`); bubble types and sizes with
+  `[ground_truth] file`.
+
+Sweep fields, not whole groups (`Microbubble.Distribution.MeanRadius`, not
+`Microbubble.Distribution`). With loaded delays or a custom pulse, `LateralFocus`, `Angle` and
+`Transmit.CenterFrequency` still set the domain, grid and beamforming, not the loaded data:
+override both together.
 
 Planning builds point 0 and one point per further grid value, so most refusals come before
 any run; one in another point makes that point `failed`.
