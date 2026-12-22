@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> None:
     overview(u, "" if a.bench else " (provisional)", a.out_dir / "runtimes.png")
     for n in N3:
         print(n, "bubbles, 0 interactions [min]:",
-              {("semi" if h else "num", f): round(minutes(PAPER, u, n, 0, h, frames=f), 1)
+              {("semi" if h else "num", f): f"{minutes(PAPER, u, n, 0, h, frames=f):.1f}"
                for h in (True, False) for f in (1, 1000)})  # fmt: skip
 
 

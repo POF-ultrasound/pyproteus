@@ -172,6 +172,8 @@ def plot_paper(bundle: Path, res: dict[str, Any], png: Path, element: int | None
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from pyproteus.numerics import matlab_round
+
     titles = {
         0.0: "Homogeneous",
         0.02: "Moderate\ninhomogeneity (2%)",
@@ -188,7 +190,7 @@ def plot_paper(bundle: Path, res: dict[str, Any], png: Path, element: int | None
         lines.append((t[w] * 1e6, rf[0].sum(axis=0)[:, w], rh[0].sum(axis=0)[:, w]))
     t0, f0, _ = lines[0]
     el = int(np.abs(f0).max(axis=1).argmax()) if element is None else element
-    centre = round(float(t0[np.abs(f0[el]).argmax()]))
+    centre = int(matlab_round(t0[np.abs(f0[el]).argmax()]))
     zoom = (centre - 1, centre + 1)
     ymax = 1.15 * max(np.abs(x[el]).max() for _, f, y in lines for x in (f, y))
 
