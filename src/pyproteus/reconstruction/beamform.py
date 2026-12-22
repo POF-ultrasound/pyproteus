@@ -299,16 +299,16 @@ def rf_has_native_source(folder: str | PathLike[str] | Sequence[str | PathLike[s
     placed on the grid (``TransducerOnGrid``): its points snap to grid nodes, so the
     native source does not shift them (B-338).
     """
+    from pyproteus.io.frames import transducer_on_grid
+
     from .rf_data import _rf_set
 
     rf_set = _rf_set(folder)
     if rf_set is None:
         return False
     S = rf_set.settings
-    on_grid = _field(S.Transducer, "OnGrid")  # set by the run from TransducerOnGrid
-    if on_grid is None:
-        on_grid = _field(S.SimulationParameters, "TransducerOnGrid")
-    return bool(resolve("staggered_source", compat=S.compat or "matlab")) and not on_grid
+    native = bool(resolve("staggered_source", compat=S.compat or "matlab"))
+    return native and not transducer_on_grid(S)
 
 
 def _peek(frames):

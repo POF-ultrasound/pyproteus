@@ -444,6 +444,7 @@ def run(
         return _run_pressure_field(rd, raw, jobs, seed, common, pml_rounding, resume, t_start, log)
 
     from pyproteus.acoustic.setup import setup_run
+    from pyproteus.io.frames import check_rf_source
 
     _quarantine_unreadable(rd, log)
     done = rd.completed_frames()
@@ -472,6 +473,9 @@ def run(
             f"the {', '.join(what)} differ(s) from the run whose RF frames are in {rd.root}; "
             "pass resume=False to start over"
         )
+    if done:  # before computing: a mix would only be refused at the merge (B-338)
+        for path in rd.rf_files():
+            check_rf_source(path, "resume")
     rd.write_settings(setup.settings)
     rd.write_manifest(
         {

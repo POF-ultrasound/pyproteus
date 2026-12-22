@@ -276,6 +276,12 @@ def prepare_rf_run(
     ``recording_dir`` as ``first_<pulse>_{mb,trans}.npy`` files there, read per
     frame (not in PROTEUS, which keeps the whole recording in memory).
     ``recording_block_bytes`` bounds the memory used to write them.
+
+    Writing the frames with your own :class:`~pyproteus.io.frames.RFWriter`: set
+    ``Settings.compat = "native"`` for a native run instead of relying on
+    :func:`~pyproteus.config.compat.compat_mode`. The file's stored ``compat`` tells the
+    beamformer which source was used (B-338); without it the RF counts as ``"matlab"``.
+    :func:`main_RF` and :func:`pyproteus.jobs.run` store it themselves.
     """
     with compat_mode(setup.settings.compat):
         return _prepare_rf_run(
@@ -325,6 +331,14 @@ def _prepare_rf_run(
     sensor_mb_all, mb_idx_all, _max_mb = define_sensor_MB_all(grid, bubbles())
     if np.intersect1d(mb_idx_all, prep.mask_idx_trans).size:
         warnings.warn("Microbubbles on transducer.", stacklevel=2)
+    if not mb_idx_all.size:  # B-331: valid, but often a misplaced ground truth (B-330)
+        warnings.warn(
+            f"No bubble of the {len(frames)} frame(s) to simulate lies inside the grid: the RF "
+            "will hold the transmit and tissue echoes only. If bubbles were expected, check the "
+            "position of the ground truth (Geometry.Center, Rotation, BoundingBox, startDepth).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
     if hybrid:
         mask = np.logical_or(sensor_mb_all.mask, prep.sensor_transducer.mask)
