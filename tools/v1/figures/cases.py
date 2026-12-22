@@ -206,6 +206,7 @@ def build_settings(fig: Figure, run: Run, *, solver: str = "3DG", ppw: float | N
     from pyproteus.config.defaults import reset_transmit
     from pyproteus.medium.properties import compute_sound_speed_extrema
     from pyproteus.transducer import estimate_impulse_response, get_transducer_properties
+    from pyproteus.transmit import get_pressure_signal, get_voltage_signal
 
     s = default_settings(fig.geometry)
     s.compat = "matlab"
@@ -221,6 +222,8 @@ def build_settings(fig: Figure, run: Run, *, solver: str = "3DG", ppw: float | N
         _set(s, k, v)
     if ppw is not None:
         s.SimulationParameters.PointsPerWavelength = float(ppw)
+    # the simulated pulse is stored next to the pressure and cycles it comes from (B-337)
+    s.Transmit = get_pressure_signal(get_voltage_signal(s.Transmit), s.Transducer)
     s.Medium = compute_sound_speed_extrema(s.Medium)  # c_min/c_max follow the inhomogeneity
     s.SimulationParameters.Solver = solver
     return s

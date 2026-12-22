@@ -44,9 +44,9 @@ channels:
 **The homogeneous case.** The hybrid echo arrives about 19 ns late. Half a time step (7 ns) and k-Wave's time-step
 error in the attenuation (about 7 ns at this depth) make k-Wave early; blood on the way back, which the hybrid pipeline
 ignores, adds 0–6 ns. For the loudest bubbles this predicts 14–18 ns and we measure 14–16. MATLAB PROTEUS with k-Wave's own
-solver gives the same delay for a single source, (up to 12 mm, homogeneous). Removing
-17.5 ns from the hybrid signal leaves 3.0 %, still above the published 1 %. The published curves show only about 4 ns, which neither code gives; the paper used k-Wave 1.3, not tested here
-(B-336 in [BUGS.md](dev/BUGS.md)).
+solver gives the same delay for a single source (up to 12 mm, homogeneous). Removing
+17.5 ns from the hybrid signal leaves 3.0 %, still above the published 1 %. The published curves show only about 4 ns, which neither code gives. The k-Wave version is not the reason: 1.3 (the paper's) and 1.4.1 give identical results for the
+single source. What remains is a difference in the paper's code or settings that we can't see (B-336 in [BUGS.md](dev/BUGS.md)).
 
 These runs used the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³), not those of the paper (1584 m/s,
 1060 kg/m³). The published grid is deeper (1024 against 640 points), and the values depend on the random draws of tissue and

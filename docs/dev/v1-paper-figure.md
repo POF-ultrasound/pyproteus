@@ -62,7 +62,8 @@ The settings of each figure, with what the papers leave open, are in the next ta
 | II-4 | first runs with draft settings; rerun pending | 4 | 1000 × 432 × 270 (117 M) | 15 / 25 / 29 GB |
 
 `estimate`'s device memory was 1.3–1.7× low on the GPU node (`docs/dev/scaling-benchmark.md`), so II-4 needs a nearly
-empty 24 GB GPU. Run times on a shared GPU: about 1.5 h per Fig. 10 run; the others are not measured.
+empty 24 GB GPU. For a GPU with 9-10 GB free, `bundle.py --ppw` gives coarser grids of at most 58 M points: brain 5.5,
+renal 5, II-4 6, I-10 7 points per wavelength. Say so next to a figure made this way. Run times on a shared GPU: about 1.5 h per Fig. 10 run; the others are not measured.
 
 **Fig. 7** (`python tools/v1/figures/fig07.py [--matlab]`): `microbubble-simulator/main.m` ported
 (`pyproteus.microbubble.single_bubble_response`, `get_pulse`, `calc_scatter`, `spectrum`; oracle test

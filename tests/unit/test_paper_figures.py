@@ -127,6 +127,16 @@ def test_image_figures_have_the_papers_settings(figmods) -> None:
     assert len(set(gts)) == 4  # one per run, each with its own flow seed
 
 
+def test_simulated_pulse_follows_the_settings(figmods) -> None:
+    """``PressureSignal`` is what is simulated: its peak negative pressure is the one set."""
+    cases, _ = figmods
+    for fig in cases.FIGURES.values():
+        for run in fig.runs:
+            tx = cases.build_settings(fig, run).Transmit
+            p = np.asarray(tx.PressureSignal)
+            assert -p.min() == pytest.approx(tx.AcousticPressure, rel=1e-9), run.name
+
+
 def test_fig10_delay(figmods) -> None:
     _, fig10 = figmods
     dt = 14e-9
