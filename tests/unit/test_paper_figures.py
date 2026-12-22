@@ -167,3 +167,13 @@ def test_fig10_metric(figmods) -> None:
     assert m["combined_gated"] == pytest.approx(0.1 / np.abs(full.sum(axis=1)[..., 20:]).max())
     with pytest.raises(ValueError, match="shapes differ"):
         fig10.metrics(full[:, :2], full)
+
+
+def test_every_figure_run_has_consistent_settings(figmods) -> None:
+    """Edited inputs (pressure, probe, size table) reach the simulated values (B-337)."""
+    from pyproteus.config import complete_settings
+
+    cases, _ = figmods
+    for fig in cases.FIGURES.values():
+        for run in fig.runs:
+            complete_settings(cases.build_settings(fig, run))

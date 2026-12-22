@@ -3,6 +3,10 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
+- B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
+- Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.
+
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
 - New reader: svPost's one-file multi-step VTU (`<name>_<step>` arrays), memory-mapped, one array decoded on access (`flow._vtkxml.LazyVTU`, `source._open_multistep_vtu`; B-333).
@@ -220,7 +224,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - Settings of Part I Fig. 9-11 and Part II Fig. 4 read from the papers: our first runs used today's default blood (not Table II) and draft settings for the images. `cases.py` now has the published ones (new `fig11_renal`; Fig. 4 with 10 and 1000 bubbles, independent positions), `images.py` the published layout. Reruns pending.
 - Fig. 9: the published times are for two frames; the comparison had used one.
 - k-Wave 1.3.0 against 1.4.1 on the single source: identical, so the k-Wave version does not explain the published 1 % (B-336).
-- The Fig. 11 brain bundle held a 200 kPa pulse instead of 500 kPa: editing the pressure does not recompute the pulse (B-337, open in general; fixed in `cases.py`, bundle rebuilt).
+- The Fig. 11 brain bundle held a 200 kPa pulse instead of 500 kPa: editing the pressure does not recompute the pulse (B-337; fixed in `cases.py`, bundle rebuilt).
 - Only 9-10 GB of GPU memory was free for the reruns: image figures on coarser grids (`bundle.py --ppw`: brain λ/5.5, renal λ/5, Part II Fig. 4 λ/6; 58 M points each), Fig. 10 at λ/8 if 11 GB are free, else λ/7.
 - `docs/proteus-comparison.md`: the full-size comparisons with the original PROTEUS in one page (GPU against MATLAB on the three real geometries ≤ 9.4e-7 of the maximum, Fig. 10, Fig. 9, Fig. 11 brain, Part II Fig. 4), kept as the evidence of the parity release.
 - Run times on the shared node measure the neighbours: `tools/bench/fig9_bench.py` times each building block in short repeated probes and keeps the minimum (run on the shared GPU node, 5 rounds: `docs/dev/figures/fig9_bench.json`). `tools/v1/figures/runtimes.py` adds them up: `fig9_paper.png` (Fig. 9 panels, published PROTEUS values as markers) and `runtimes.png` (measured vs estimated runs). Redraw with `--bench docs/dev/figures/fig9_bench.json`. The k-Wave probe never saw a quiet GPU (best 123 ms per step, against 62 ms by `estimate` on the same node), so k-Wave and propagation take the faster of the benchmark and the earlier runs. Best case against published, 2 frames, 1 pulse, monodisperse, 0 interactions, 100 / 1000 / 10,000 bubbles: hybrid 16 / 31 / 181 min against 20 / 23 / 52, full 37 / 39 / 66 against 50 / 52 / 71. The published step count is not known and is inferred. The P4-1 calibration of 2026-12-22 was inflated by load (1.7 ns per voxel and step, against at most 0.61 in the Fig. 11 brain run).

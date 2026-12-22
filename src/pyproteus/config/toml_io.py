@@ -35,6 +35,7 @@ __all__ = [
     "default_comments",
     "dumps_toml",
     "load_settings_toml",
+    "save_editable_toml",
     "save_settings_toml",
     "settings_from_toml",
     "settings_to_toml",
@@ -98,14 +99,20 @@ def _row(r: list[Any], indent: str) -> str:
 
 
 def dumps_toml(
-    doc: Mapping[str, Any], comments: Mapping[str, str] | None = None, *, header: str = ""
+    doc: Mapping[str, Any],
+    comments: Mapping[str, str] | None = None,
+    *,
+    header: str = "",
+    commented: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     """TOML text for a JSON-able document (nested ``dict`` of str/bool/int/float/list).
 
     ``comments`` maps a dotted path (``"Transducer.Pitch"``, or a table ``"Geometry.Domain"``)
-    to a one-line comment written above that key or table header.
+    to a one-line comment written above that key or table header. ``commented`` maps a table
+    to fields written as ``# key = value`` lines at the end of that table.
     """
     comments = comments or {}
+    commented = commented or {}
     out: list[str] = [header] if header else []
 
     def comment(path: str, indent: str = "") -> None:
@@ -118,6 +125,10 @@ def dumps_toml(
         for k, v in leaves:
             comment(".".join((*path, k)))
             out.append(f"{_key(k)} = {_value(v)}")
+        off = commented.get(".".join(path), {})
+        if off:
+            out.append("# set by the name above; remove the # to use your own value:")
+            out.extend(f"# {_key(k)} = {_inline(v)}" for k, v in off.items())
         for k, v in subs:
             p = (*path, k)
             if out and out[-1] != "":
@@ -177,14 +188,18 @@ def load_settings_toml(path: str | PathLike[str]) -> Settings:
 
 
 def settings_to_toml(
-    settings: Settings, comments: Mapping[str, str] | None = None, *, header: str = ""
+    settings: Settings,
+    comments: Mapping[str, str] | None = None,
+    *,
+    header: str = "",
+    commented: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
-    """Settings → TOML text (lossless; ``comments`` as in :func:`dumps_toml`)."""
+    """Settings → TOML text (lossless; ``comments``, ``commented`` as in :func:`dumps_toml`)."""
     doc: dict[str, Any] = {"format": FORMAT, "version": VERSION}
     if settings.compat is not None:
         doc["compat"] = settings.compat
     doc.update(tree_to_jsonable(settings.to_tree()))
-    return dumps_toml(doc, comments, header=header)
+    return dumps_toml(doc, comments, header=header, commented=commented)
 
 
 def save_settings_toml(
@@ -193,9 +208,42 @@ def save_settings_toml(
     comments: Mapping[str, str] | None = None,
     *,
     header: str = "",
+    commented: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> None:
     """Write settings to a TOML file (UTF-8)."""
-    Path(path).write_text(settings_to_toml(settings, comments, header=header), encoding="utf-8")
+    text = settings_to_toml(settings, comments, header=header, commented=commented)
+    Path(path).write_text(text, encoding="utf-8")
+
+
+def save_editable_toml(settings: Settings, path: str | PathLike[str]) -> None:
+    """Write the file a person edits: comments, and no computed values (B-337).
+
+    Signals, tables and derived fields are left out (computed when the file is used), and the
+    values that follow from a probe, tissue or gas name are written as comments, so changing the
+    name is enough. Values that differ from the name's are written normally.
+    """
+    from .consistency import named_values, strip_computed
+
+    s = strip_computed(settings)
+    commented: dict[str, dict[str, Any]] = {}
+    for table, fields in named_values(s).items():
+        obj: Any = s
+        for part in table.split("."):
+            obj = getattr(obj, part)
+        for f in fields:
+            v = getattr(obj, f)
+            if isinstance(v, bool | int | float | str):  # a loaded impulse response is not shown
+                commented.setdefault(table, {})[f] = v
+            obj.rmfield(f)
+    save_settings_toml(s, path, default_comments(), header=_EDITABLE_HEADER, commented=commented)
+
+
+_EDITABLE_HEADER = (
+    "# pyproteus settings: one table per settings group, MATLAB field names.\n"
+    "# Computed values (pulse signals, impulse responses, size table, domain, time step, delays)\n"
+    "# are not in this file: they follow from the values below when it is used.\n"
+    "# Matrices are lists of rows: [[1.0, 2.0]] is 1x2; a flat [1.0, 2.0] is read as a row.\n"
+)
 
 
 # --------------------------------------------------------------------- comments
@@ -218,7 +266,9 @@ def default_comments() -> dict[str, str]:
         {
             "compat": '"matlab": MATLAB PROTEUS parity (1.0 default); "native": Python fixes and faster paths (D-41)',
             "Microbubble.Number": "bubbles tracked per pulse",
-            "Microbubble.Distribution.MeanRadius": "[m]",
+            "Microbubble.Type": "size distribution: 'SonoVue' or 'BR-14' (polydisperse), 'Gaussian' (MeanRadius, PDI), 'Custom' (your own Radii, Probabilities)",
+            "Microbubble.Distribution.MeanRadius": "[m] only used with Type = 'Gaussian'",
+            "Microbubble.Distribution.PDI": "[%] standard deviation / mean radius, only used with Type = 'Gaussian'",
             "Microbubble.Shell.Model": "shell model, e.g. 'Marmottant'",
             "SimulationParameters.IndependentVariable": "'CFL' or 'Sampling rate': which one is given",
             "SimulationParameters.CFL": "Courant number; the sampling rate follows",
@@ -247,7 +297,8 @@ def default_comments() -> dict[str, str]:
             "Medium.Save": "save the k-Wave medium for reuse",
             "Transmit.CenterFrequency": "[Hz]",
             "Transmit.NumberOfCycles": "cycles of the transmit pulse",
-            "Transmit.AcousticPressure": "[Pa] peak transmit pressure",
+            "Transmit.Type": "'Three-level', 'Cosine envelope', 'Custom (voltage)' or 'Custom (pressure)' (your own signal)",
+            "Transmit.AcousticPressure": "[Pa] peak negative pressure (AmplitudeMode = 'Pressure')",
             "Transmit.LateralFocus": "[m] focal depth; inf = plane wave",
             "Transmit.Angle": "[deg] steering angle",
             "Transmit.DelayType": "'Compute delays' or 'No delays'",
