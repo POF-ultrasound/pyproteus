@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import ast
 import json
-import math
 import re
 import sys
 from collections.abc import Callable
@@ -493,18 +492,19 @@ def bubble(t: dict[str, str]) -> str:
     import numpy as np
 
     from pyproteus.microbubble import single_bubble_response
+    from pyproteus.numerics import matlab_round
 
     res = single_bubble_response(2.14e-6, 1.7e6, 250e3, 1)
     tt = res.response.t * 1e6
     R = res.response.R[0] * 1e6
-    p = np.interp(tt, tt[: res.pulse.p.shape[1]], res.pulse.p[0][: tt.size]) / 1e3
+    p = res.pulse.p[0] / 1e3  # same time samples as R
     t1 = 4.0
     on = tt <= t1
     tt, R, p = tt[on], R[on], p[on]
     s = Svg(960, 380, t, "A 2.14 µm bubble driven by a 1.7 MHz, 250 kPa pulse")
     dur = 12
     n = 160
-    i = np.linspace(0, tt.size - 1, n + 1).round().astype(int)
+    i = matlab_round(np.linspace(0, tt.size - 1, n + 1)).astype(int)
     frames = "".join(
         f"{100 * k / n:.2f}%{{transform:scale({R[j] / R[0]:.3f})}}" for k, j in enumerate(i)
     )
@@ -574,12 +574,12 @@ def _svg(plt: Any, fig: Any) -> str:
     return re.sub(r"[ \t]+$", "", b.getvalue(), flags=re.M)
 
 
-def _exact_axis(ax: Any, lo: float, exact: float, t: dict[str, str]) -> None:
+def _exact_axis(ax: Any, lo: int, exact: float, t: dict[str, str]) -> None:
     """Log axis of fractions of the limit, with a place for exactly equal results."""
     ax.set_xscale("log")
     ax.set_xlim(exact / 3, 5)
-    decades = [10.0**k for k in range(lo, 1, 2)]
-    ax.set_xticks([exact, *decades], ["equal", *["limit" if d == 1 else f"$10^{{{round(math.log10(d))}}}$" for d in decades]])  # fmt: skip
+    exponents = range(lo, 1, 2)
+    ax.set_xticks([exact, *(10.0**k for k in exponents)], ["equal", *["limit" if k == 0 else f"$10^{{{k}}}$" for k in exponents]])  # fmt: skip
     ax.minorticks_off()
     ax.grid(axis="x", lw=0.8)
     ax.axvline(1, color=t["ink"], lw=1.5)
