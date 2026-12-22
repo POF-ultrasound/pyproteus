@@ -33,6 +33,7 @@ Read this file instead of the full docs (`CLAUDE.md`, always loaded, has the bin
 - D-39 Non-periodic series start at series start + warm-up; hand-given inlets/outlets make other untagged faces walls; `cell_crossing` default on the PROTEUS grid (`ode23` = parity, explicit); CFD pressure → bubble `P0` later, opt-in.
 - D-43 Period detection: closing change vs neighbouring step changes, extrapolation as second opinion, warns when unsure (B-332); `generate_trajectories` warns on coarse series (> 25 % peak-speed change per stored step, B-334).
 - D-40 M5: TOML settings (JSON for machines, .mat via import-matlab), Typer CLI, one resumable run folder (settings.toml, ground_truth.h5, rf_<a>-<b>.h5 → rf.h5, log), estimate = exact memory + calibration-run time.
+- D-46 1.0 is finished on its own branch `release/1.0` (cut after the paper figures and B-331 are merged; validation and tag there); `main` is 1.1 from then on; 1.0 fixes go to `main` first, then cherry-pick.
 - D-41 1.0 = parity confirmed (report from tests, real-data pipelines, one T-UFFC figure, notebooks per run mode); parity-only costly choices behind `compat="matlab"|"native"` (default matlab), tagged "drop in 1.1". 1.1 = native release: parity dropped, docs site, PyPI, paper.
 
 ## Current state (update when a milestone moves)
