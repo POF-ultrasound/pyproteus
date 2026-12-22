@@ -39,8 +39,9 @@ From the text, tables and axes of the papers (Part II as in chapter 5 of Blanken
   perfluorobutane (what PROTEUS sets for this type; SonoVue: sulfur hexafluoride).
 - Assumed everywhere but Fig. 10: 2 cycles (default). Assumed everywhere: default Marmottant shell and no
   bubble-bubble interactions. Part II used the measured shell curve for its ULM example.
-- Fig. 11: "not stated" is covered by an AM run, whose full pulse alone is the single-pulse image. The vessels are rotated
-  as in the images; for the renal tree the lateral side is a guess.
+- Fig. 11: "not stated" is covered by an AM run, whose full pulse alone is the single-pulse image. At λ/2 on the CPU, the AM
+  images look like the published ones (vessel shape, bright corners in the brain image); the single-pulse ones don't. The vessels are rotated
+  as in the images; for the renal tree the lateral side was a guess, and the λ/2 image agrees with it.
 - Fig. 11a needs the pipe flow, which is not shipped.
 - Fig. 9: the same tissue, 7.5 cm deep, 1 cycle, **two frames**.
 
