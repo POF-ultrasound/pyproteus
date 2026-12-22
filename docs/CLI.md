@@ -59,7 +59,7 @@ responses). The groups, with the fields people edit most:
 | Group | Fields (MATLAB names) |
 |---|---|
 | `[Microbubble]` (`.Gas`, `.Distribution`, `.Shell`) | `Number` (bubbles per pulse), `Type`, size distribution (`MeanRadius`, `PDI`, `Radii`, `Probabilities`) |
-| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber`, optional `BubbleBlockSize` (bubbles whose mass sources are computed at once; 0 or absent = sized from the available RAM; results do not depend on it) |
+| `[SimulationParameters]` | `CFL` or `SamplingRate`, `PointsPerWavelength`, `HybridSimulation` (bubbles as point sources on the tissue field; `false` = full simulation), `NumberOfInteractions`, `Solver`, `DeviceNumber`, optional `BubbleBlockSize` (bubbles whose mass sources are computed at once; 0 or absent = sized from the available RAM; results do not depend on it), `BubbleSolver` (`"numba"`: compiled, `"numpy"`: array code; the same method, equal within the solver's tolerance; absent = `"numba"` under `compat = "native"`) |
 | `[Geometry]` (`.Domain`, `.BoundingBox`) | `Folder`, `STLfile`, `STLunit`, `Rotation`, `startDepth`, `BoundingBox.Center/Diagonal` (the simulated box) |
 | `[Transducer]` | `Type` (e.g. `P4-1`), `Configuration`, `NumberOfElements`, `Pitch`, `ElementWidth/Height`, `CenterFrequency`, `BandwidthLow/High`, impulse responses |
 | `[Acquisition]` | `FrameRate` [Hz], `NumberOfFrames`, `PulsingScheme` (`Standard`, `Pulse inversion`, `Amplitude modulation`, ...), `TimeBetweenPulses`, `NumberOfPulses` |

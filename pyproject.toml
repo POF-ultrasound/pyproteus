@@ -26,15 +26,17 @@ dependencies = [
     "scipy>=1.11",
     "h5py>=3.9",
     "pydantic>=2.5",
-    "pooch>=1.8",
     "typer>=0.12",
     # Pinned exactly: the k-Wave adapter depends on its row order and source scaling.
     "k-wave-python==0.6.2",
 ]
 
+# Core: what every simulation needs. Anything used by one feature is an extra, imported on use.
 [project.optional-dependencies]
+# Compiled bubble solver of the native mode (D-46); without it the NumPy solver runs, slower.
+# 0.61: Python 3.13 and NumPy 2.1.
+fast = ["numba>=0.61"]
 cuda = ["cupy-cuda12x>=13"]
-gui = ["nicegui>=2"]
 # Flow-data readers (VTU/VTK/Gmsh/XDMF); blosc/zstd-compressed XDMF also need hdf5plugin.
 flow = ["meshio>=5.3"]
 # MATLAB Engine for R2025a; needs a local MATLAB install and Python <=3.12.
@@ -44,6 +46,8 @@ notebooks = ["nbclient>=0.10", "nbformat>=5.9", "ipykernel>=6", "matplotlib>=3.8
 docs = ["mkdocs-material>=9", "mkdocstrings[python]>=0.25"]
 dev = [
     "meshio>=5.3",
+    "numba>=0.61",
+    "pooch>=1.8",  # MATLAB reference data (pyproteus.io.reference)
     "pytest>=8",
     "pytest-xdist>=3",
     "hypothesis>=6.100",

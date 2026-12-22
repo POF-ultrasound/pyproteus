@@ -71,6 +71,8 @@ OPTIONS: dict[str, tuple[Any, Any]] = {
     "local_self_sense_period": (False, True),  # Q-170
     # hybrid receive distances on the CPU: gridded (PROTEUS) or exact (D-31, B-313)
     "exact_cpu_receive": (False, True),
+    # bubble solver: NumPy arrays or compiled with Numba, the same method (D-46)
+    "bubble_engine": ("numpy", "numba"),
     # PROTEUS-grid velocity: nearest voxel (+ cell_crossing) or trilinear (+ rk4_cfl), D-37, B-313
     "grid_velocity": ("nearest", "trilinear"),
 }

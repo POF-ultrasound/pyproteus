@@ -1,22 +1,7 @@
+# Python only: the packages come from pyproject.toml (pip install -e ".[dev]"), so there is one list.
 name: pyproteus
 channels:
   - conda-forge
 dependencies:
   - python=3.12        # MATLAB R2025a engine supports up to 3.12
-  - numpy
-  - scipy
-  - h5py
-  - pydantic
-  - pooch
-  - matplotlib
-  - meshio
-  - threadpoolctl
-  - pytest
-  - pytest-xdist
-  - hypothesis
-  - ruff=0.17.6
-  - pre-commit
-  - ipykernel
   - pip
-  - pip:
-      - k-wave-python==0.6.2

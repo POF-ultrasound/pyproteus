@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 
+from pyproteus.numerics.parallel import get_num_threads, thread_map
+
 __all__ = [
     "evaluate_delta_function",
     "resample_signal",
@@ -18,6 +20,8 @@ __all__ = [
 
 #: Elements of the dense sinc matrix built at once (2^22 doubles = 32 MB).
 _CHUNK_ELEMENTS = 1 << 22
+#: Row chunks computed at once (each holds a few arrays of ``_CHUNK_ELEMENTS`` doubles).
+_CHUNK_THREADS = 4
 
 
 def evaluate_delta_function(x: ArrayLike, xi: ArrayLike, dx: ArrayLike, N: ArrayLike) -> np.ndarray:
@@ -78,14 +82,20 @@ def sinc_matrix(
 
 
 def _apply_sinc(t_query: np.ndarray, t: np.ndarray, V: np.ndarray, **kw: float) -> np.ndarray:
-    """``sinc_matrix(t_query, t, **kw) @ V``, in row chunks to bound memory."""
+    """``sinc_matrix(t_query, t, **kw) @ V``, in row chunks to bound memory.
+
+    The chunks run on a few threads; their size does not depend on that, so neither do the values.
+    """
     out = np.empty((t_query.size, *V.shape[1:]), dtype=np.result_type(V, float))
     rows = max(1, _CHUNK_ELEMENTS // max(t.size, 1))
+
     # errstate: Apple Accelerate's matmul raises spurious FP flags on finite data.
-    with np.errstate(all="ignore"):
-        for start in range(0, t_query.size, rows):
+    def chunk(start: int) -> None:
+        with np.errstate(all="ignore"):  # per thread
             stop = start + rows
             out[start:stop] = sinc_matrix(t_query[start:stop], t, **kw) @ V
+
+    thread_map(chunk, range(0, t_query.size, rows), min(_CHUNK_THREADS, get_num_threads()))
     return out
 
 

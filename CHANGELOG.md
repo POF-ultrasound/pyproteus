@@ -24,6 +24,10 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   `tools/validate_install.py` checks an install. Status: `docs/dev/hardware-validation.md`.
 - **`compat = "matlab" | "native"`** switch (default `"matlab"`): `"native"` selects the native choice of
   every parity-only behaviour. Inventory: `docs/PARITY.md` ("compat inventory") and `docs/QUIRKS.md`.
+- **Compiled bubble solver** (Numba, `pip install "pyproteus[fast]"`, default under `compat = "native"`,
+  `SimulationParameters.BubbleSolver` to choose): same method and accuracy; without Numba the NumPy
+  solver runs.
+- **Lighter install**: `pooch` moves from the core to the `dev` extra, the unused `gui` extra is gone.
 - **Memory and speed**: one-way recording trimmed on disk per run, bubble blocks
   (`SimulationParameters.BubbleBlockSize`), threaded CPU receive; results unchanged
   (`docs/dev/performance-scaling.md`).

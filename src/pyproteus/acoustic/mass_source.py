@@ -41,6 +41,7 @@ from pyproteus.microbubble.dynamics import (
 from pyproteus.microbubble.model import KS_C1, KS_C2, GasProps, Liquid, Shell
 from pyproteus.microbubble.solver import BatchFailure
 from pyproteus.numerics import argsort, gridded_interpolant, interp1
+from pyproteus.numerics.parallel import thread_map
 
 __all__ = [
     "available_memory",
@@ -237,6 +238,7 @@ def compute_bubble_mass_source(
     *,
     batch_size: int | None = None,
     step_control: Literal["independent", "shared"] = "independent",
+    engine: Literal["numpy", "numba"] | None = None,
     wall_clock_limit: float | None = None,
     block_size: int | Literal["auto"] | None = None,
 ) -> np.ndarray:
@@ -261,6 +263,9 @@ def compute_bubble_mass_source(
     step_control
         ``"independent"`` (default, D-22): results do not depend on the batching;
         ``"shared"``: PROTEUS' shared steps per batch (Q-50).
+    engine
+        Bubble solver, ``"numba"`` or ``"numpy"``; default the compat mode's
+        (:func:`~pyproteus.microbubble.calc_bubble_response`, D-46).
     wall_clock_limit
         Per-batch wall-clock limit in seconds; ``None`` (default) = off.
     block_size
@@ -344,7 +349,7 @@ def compute_bubble_mass_source(
             try:
                 resp, _ = calc_bubble_response(
                     liquid, gas, shell, radii[idx], pulse, step_control=step_control,
-                    wall_clock_limit=wall_clock_limit,
+                    engine=engine, wall_clock_limit=wall_clock_limit,
                 )  # fmt: skip
             except BubbleIntegrationError as exc:
                 resp = exc.response
@@ -353,7 +358,8 @@ def compute_bubble_mass_source(
                     failed.add(int(loc[f.index]))
             mass[loc] = 4 * np.pi * liquid.rho * resp.R**2 * resp.Rdot
         filtered = np.full((rows.size, m), np.nan)
-        for i in sorted(set(range(rows.size)) - failed):
+
+        def band_limit(i: int, mass: np.ndarray = mass, filtered: np.ndarray = filtered) -> None:
             filtered[i] = filter_time_series(
                 1 / fs_mb,
                 k_max,
@@ -363,6 +369,8 @@ def compute_bubble_mass_source(
                 transition_width=tw,
                 ppw=2,
             )
+
+        thread_map(band_limit, sorted(set(range(rows.size)) - failed))
         mass = filtered.astype(out_dtype)
         del filtered
         out[rows] = np.atleast_2d(sinc_interpolation(t_mb, mass.T, t_kwave)).astype(out_dtype)

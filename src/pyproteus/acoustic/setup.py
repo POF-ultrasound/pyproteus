@@ -585,6 +585,13 @@ def setup_run(
     run_param = config.run_param()
     if sp.isfield("BubbleBlockSize") and sp.BubbleBlockSize is not None:
         run_param["BubbleBlockSize"] = sp.BubbleBlockSize  # not in PROTEUS: memory bound
+    if sp.isfield("BubbleSolver") and sp.BubbleSolver is not None:
+        if sp.BubbleSolver not in ("numba", "numpy"):
+            raise ValueError(
+                f'SimulationParameters.BubbleSolver must be "numba" or "numpy", '
+                f"got {sp.BubbleSolver!r}"
+            )
+        run_param["BubbleSolver"] = sp.BubbleSolver
 
     mb = settings.Microbubble
     mb.BatchSize = float(config.microbubbles_batch_size)

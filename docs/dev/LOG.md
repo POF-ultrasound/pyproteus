@@ -3,6 +3,14 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Compiled bubble solver, lighter dependencies (phasec/compiled-solver, D-46)
+- `microbubble/compiled.py`: the DOPRI5 solver and right-hand side of the NumPy path for one bubble, Numba `njit(nogil, cache)`, spread with `thread_map` (no Numba threading layer). Marmottant, Segers and table shells, Q-120 in both modes, same failure reasons.
+- P4-1 case, SonoVue sizes, 12 cores: solver 0.13 ms per bubble (0.52 on one thread; NumPy 24 in batches of 60). Whole bubble stage (resampling, solver, filter): 1.9 ms per bubble at 480 bubbles (50 before), 4.5 at 48 (81 before).
+- Accuracy against a 1e-11 solution, rms per bubble on the mass source: 8.7e-5 median, 2.3e-4 worst (NumPy solver 8.1e-5, 2.4e-4).
+- Resampling chunks and the band-limiting filter run on threads in both modes; `"matlab"` mass sources bit-equal to main. The resampling keeps up to 4 chunks in memory (`estimate` counts them).
+- First call compiles in about 1.5 s, then the disk cache is used.
+- Dependencies audited: `pooch` to `dev`, `gui` extra (nothing imported it) removed, `environment.yml` reduced to Python and pip. The largest part of an install is k-wave-python's own list (OpenCV, Matplotlib), which pyproteus cannot drop.
+
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
 - New reader: svPost's one-file multi-step VTU (`<name>_<step>` arrays), memory-mapped, one array decoded on access (`flow._vtkxml.LazyVTU`, `source._open_multistep_vtu`; B-333).

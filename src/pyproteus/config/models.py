@@ -494,7 +494,9 @@ class SimulationParameters(MatStruct):
     ``write_to_file``; ``MaxPrime`` and ``PMLmin`` are optional overrides read
     by ``define_grid`` (``isfield``). ``BubbleBlockSize`` (not in PROTEUS):
     bubbles whose mass sources are computed at once, 0 or absent = sized from
-    the available RAM; results do not depend on it.
+    the available RAM; results do not depend on it. ``BubbleSolver`` (not in
+    PROTEUS): ``"numba"`` (compiled) or ``"numpy"``, the same method; absent
+    follows the compat mode (native: ``"numba"``).
     """
 
     IndependentVariable: str | None = None
@@ -512,6 +514,7 @@ class SimulationParameters(MatStruct):
     MaxPrime: Double | None = None
     PMLmin: Double | None = None
     BubbleBlockSize: Double | None = None
+    BubbleSolver: str | None = None
 
 
 _SimulationParameters = SimulationParameters
