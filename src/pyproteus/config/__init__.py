@@ -1,6 +1,13 @@
 """Settings: models of the seven PROTEUS settings structs, defaults, readers, JSON I/O."""
 
 from .compat import COMPAT_VALUES, Compat, compat_mode, get_compat, resolve, set_compat
+from .consistency import (
+    StaleSettingsError,
+    UnusedSettingWarning,
+    complete_settings,
+    refresh_settings,
+    strip_computed,
+)
 from .defaults import (
     PENDING_FIELDS,
     default_settings,
@@ -45,9 +52,12 @@ __all__ = [
     "Microbubble",
     "Settings",
     "SimulationParameters",
+    "StaleSettingsError",
     "Transducer",
     "Transmit",
+    "UnusedSettingWarning",
     "compat_mode",
+    "complete_settings",
     "default_settings",
     "frame_file_name",
     "get_compat",
@@ -57,6 +67,7 @@ __all__ = [
     "load_settings_mat",
     "load_settings_toml",
     "loadmat",
+    "refresh_settings",
     "reset_acquisition",
     "reset_geometry",
     "reset_medium",
@@ -72,6 +83,7 @@ __all__ = [
     "settings_from_toml",
     "settings_to_json",
     "settings_to_toml",
+    "strip_computed",
     "update_derived_settings",
     "whosmat",
 ]
