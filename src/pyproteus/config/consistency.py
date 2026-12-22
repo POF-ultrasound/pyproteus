@@ -126,21 +126,20 @@ class _Pass:
     ) -> None:
         own = lookup(name)
 
-        def matches(ref: Any) -> int:
-            return sum(
-                getattr(obj, f) is not None
-                and getattr(ref, f) is not None
-                and _same(getattr(obj, f), getattr(ref, f))
-                for f in fields
-            )
+        def equals(ref: Any, f: str) -> bool:
+            a, b = getattr(obj, f), getattr(ref, f)
+            return a is not None and b is not None and _same(a, b)
 
-        n_own = matches(own)
-        other, n_other = max(
-            ((o, matches(lookup(o))) for o in others if o != name),
-            key=lambda t: t[1],
-            default=("", 0),
-        )
-        stale = n_other > n_own and 2 * n_other > len(fields)
+        # fields that tell the two entries apart: how many are the other's, how many our own
+        def evidence(ref: Any) -> tuple[int, int]:
+            is_ref, is_own = ([equals(r, f) for f in fields] for r in (ref, own))
+            pairs = list(zip(is_ref, is_own, strict=True))
+            return sum(r and not o for r, o in pairs), sum(o and not r for r, o in pairs)
+
+        refs = {o: lookup(o) for o in others if o != name}
+        other = max(refs, key=lambda o: evidence(refs[o])[0], default=None)
+        n_other, n_own = evidence(refs[other]) if other is not None else (0, 0)
+        stale = n_other >= 2 and n_other > n_own
         if stale and not self.refresh:
             self.problems.append(
                 f"{path} is {name!r}, but the values below it are those of {other!r} "
@@ -148,11 +147,22 @@ class _Pass:
             )
         for f in fields:
             value = getattr(own, f)
-            if value is not None and (getattr(obj, f) is None or (stale and self.refresh)):
+            if value is None:
+                continue
+            # a value that is not the other entry's is the user's own: keep it
+            left_over = stale and self.refresh and equals(refs[other], f) and not equals(own, f)
+            if getattr(obj, f) is None or left_over:
                 self.put(obj, f, value)
 
 
 # --------------------------------------------------------------------- the groups
+
+
+#: set together by a probe name, or by the user with ImpulseResponseType = 'Load file'
+_RESPONSE = (
+    "calibrated", "ImpulseResponseType", "TransmitImpulseResponse", "ReceiveImpulseResponse",
+    "SamplingRate",
+)  # fmt: skip
 
 
 def _transducer(p: _Pass, T: Transducer) -> None:
@@ -176,7 +186,10 @@ def _transducer(p: _Pass, T: Transducer) -> None:
             replaced = p.refresh and any(
                 b is not None and b != getattr(T, f) for b, f in zip(before, _PROBE, strict=True)
             )
+            loaded = T.ImpulseResponseType == "Load file"  # the user's own response
             for f in ref.present_fields():
+                if loaded and f in _RESPONSE:
+                    continue
                 if f not in (*_PROBE, "Type") and (getattr(T, f, None) is None or replaced):
                     p.put(T, f, getattr(ref, f))
     if T.ImpulseResponseType == "Estimate" and None not in (T.BandwidthLow, T.BandwidthHigh):
@@ -321,7 +334,7 @@ def _derived(p: _Pass, S: Settings) -> None:
     if any(g is None for g in groups) or S.Geometry.Domain is None:
         return
     d, sp, tx = S.Geometry.Domain, S.SimulationParameters, S.Transmit
-    if any(v is None for v in (d.Xmin, d.Vertices, sp.GridSize, tx.Delays)):
+    if any(v is None for v in (d.Xmin, sp.GridSize, tx.Delays)):
         return  # not derived yet: update_derived_settings computes all of them
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # the run itself warns about the domain

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+from pyproteus.acoustic.setup import setup_run
 from pyproteus.cli.main import app
 from pyproteus.config import (
     StaleSettingsError,
@@ -241,3 +242,55 @@ def test_jobs_run_refuses_stale_settings(tmp_path: Path) -> None:
     s.Transmit.AcousticPressure = 2 * s.Transmit.AcousticPressure
     with pytest.raises(StaleSettingsError, match="PressureSignal"):
         jobs.run(s, tmp_path / "run")
+
+
+# --------------------------------------------------------------- review of the fix
+
+
+def test_python_runs_refuse_a_stale_pulse(tmp_path: Path) -> None:
+    s = update_derived_settings(default_settings())
+    s.Transmit.AcousticPressure = 4e5
+    with pytest.raises(StaleSettingsError, match="PressureSignal"):
+        setup_run(s, "", tmp_path, check_ground_truth=False, resolve_binary=False)
+
+
+def test_loaded_impulse_response_survives_a_new_probe() -> None:
+    s = default_settings()
+    own = np.array([[0.0, 1.0, 0.5]])
+    s.Transducer.ImpulseResponseType = "Load file"
+    s.Transducer.TransmitImpulseResponse = own
+    for probe in ("L22-14v", "C1-6D"):
+        s.Transducer.Type = probe
+        r = refresh_settings(s).Transducer
+        assert r.ImpulseResponseType == "Load file"
+        np.testing.assert_array_equal(r.TransmitImpulseResponse, own)
+
+
+def test_refresh_keeps_a_value_of_your_own_next_to_a_new_name() -> None:
+    s = default_settings()
+    s.Medium.Density = 1100.0
+    s.Medium.Tissue = "Fat"
+    r = refresh_settings(s).Medium
+    assert r.Density == 1100.0
+    assert r.SpeedOfSound != default_settings().Medium.SpeedOfSound
+
+
+def test_renamed_probe_with_many_own_values_is_still_stale() -> None:
+    s = default_settings()
+    T = s.Transducer
+    T.NumberOfElements, T.Pitch, T.ElementWidth = 64.0, 4e-4, 3.5e-4
+    T.ElementHeight, T.ElevationFocus = 0.012, 0.09
+    complete_settings(refresh_settings(s))  # a customised P4-1 is fine
+    T.Type = "L22-14v"
+    with pytest.raises(StaleSettingsError, match="P4-1"):
+        complete_settings(s)
+    r = refresh_settings(s).Transducer
+    assert (r.BandwidthHigh, r.NumberOfElements) == (22e6, 64.0)
+
+
+def test_missing_vertices_do_not_hide_stale_delays() -> None:
+    s = update_derived_settings(default_settings())
+    s.Geometry.Domain.Vertices = None
+    s.Transmit.Angle = 10.0
+    with pytest.raises(StaleSettingsError, match="Delays"):
+        complete_settings(s)

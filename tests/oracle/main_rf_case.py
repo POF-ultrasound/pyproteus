@@ -97,6 +97,7 @@ def matlab_settings(eng: Any, oracle_path: Path, case: Case, var: str = "S") -> 
     {var}.Acquisition.NumberOfPulses = {case.n_seq};
     {var}.Microbubble.Number = {case.n_mb};
     {var}.Medium.Inhomogeneity = {case.inhomogeneity!r};
+    {var}.Medium = compute_sound_speed_extrema({var}.Medium);  % as the GUI after an edit (B-337)
     """
     if case.bonA is not None:
         code += f"{var}.Medium.BonA = {case.bonA!r};\n"
