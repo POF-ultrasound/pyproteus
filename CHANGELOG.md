@@ -39,6 +39,8 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   pressure with the old pulse) is refused instead of simulated with the old values;
   `pyproteus settings refresh` / `config.refresh_settings` recompute them, and `settings new` writes only
   the values you choose (B-337).
+- **Frames without bubbles**: when all bubbles of a frame are outside the grid, its RF is the transmit and
+  tissue echo (the hybrid path crashed, B-331); a warning says so when this holds for every frame.
 
 ### Parity status
 - Every ported function has an oracle test (same inputs through MATLAB and Python); measured error
