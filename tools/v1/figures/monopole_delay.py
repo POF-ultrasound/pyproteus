@@ -1,14 +1,18 @@
-# ruff: noqa: E501, E702
+# ruff: noqa: E501
 """B-336: arrival time of one mass source, analytic propagation (hybrid) vs k-Wave (full), PPW 8.
 
 KWBIN=<kspaceFirstOrder-OMP> TMPDIR=<dir> python tools/v1/figures/monopole_delay.py <attenuation> <dt divisor>
 """
 
-import os, sys, numpy as np
+import os
+import sys
 from types import SimpleNamespace as NS
+
+import numpy as np
+
 from pyproteus.acoustic.full import update_source
-from pyproteus.acoustic.simulation import run_simulation
 from pyproteus.acoustic.homogeneous import run_simulation_homogeneous
+from pyproteus.acoustic.simulation import run_simulation
 from pyproteus.backends.kwave import KGrid
 
 a, div = float(sys.argv[1]), int(sys.argv[2])
