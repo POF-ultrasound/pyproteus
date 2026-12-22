@@ -27,10 +27,15 @@ bits. The classes ([ROADMAP §4](../ROADMAP.md#4-parity-method)):
 | Single-precision DAS images | ≤ 1e-6 abs (D-18) |
 | CPU vs GPU | 1e-9 double, 1e-6 single |
 
-The [parity report](../parity-report.md) gives the measured ratio to these tolerances for every module, all
+[Validation](../validation.md) shows the result as plots. The [parity report](../parity-report.md) gives the measured ratio to these tolerances for every module, all
 with `compat="matlab"`.
 
 ## Options that follow the switch
+
+<div class="wide" markdown>
+![The 17 compat options sorted by pipeline stage, with their MATLAB and native values](../assets/figures/compat-light.svg#only-light)
+![The 17 compat options sorted by pipeline stage, with their MATLAB and native values](../assets/figures/compat-dark.svg#only-dark)
+</div>
 
 Every entry of `pyproteus.config.compat.OPTIONS`. *Cost* is what the MATLAB copy costs against the native path
 (PARITY inventory). *Difference* is how far the native result moves from the MATLAB one, and which comparison
@@ -77,7 +82,7 @@ behaviour is available by passing the option, and is removed in 1.1:
 | `step_control` (`"independent"` → `"shared"`) | bubbles of a batch share one adaptive step and one time scale | precision (batch-dependent results) | up to 2.4e-4 (MATLAB) / 1.0e-3 (pyproteus) of a bubble's peak mass source between batch sizes 1 and 7, at the level of the bubble class | [Q-50](../QUIRKS.md#q-50), [Q-121](../QUIRKS.md#q-121), D-22 |
 | `self_sense` (`"impulse_response"` → `"strict"`) | one small k-Wave run per bubble per interaction | speed (`NumberOfInteractions` × runs per bubble, ≈ 60 s per bubble per iteration at realistic sizes) | exact for B/A = 0; 4.5e-6 to 4.7e-5 with B/A = 6, above the k-Wave class, far below the end-to-end RF class | D-27 |
 | `proteus_compat` (`False` → `True`), DAS | PROTEUS image axes (lateral `±width/2`; axial `0..Xmax` in the reference beamformer), transmit apodization unused | precision | different pixel grid and apodization mask | D-21 |
-| `integrator` (`"cell_crossing"` → `"ode23"`), PROTEUS grid | serial adaptive `ode23` per bubble | speed (11.4 s vs 0.5 s for 100 bubbles) | exits identical to `ode23` (exact path on the nearest-voxel field) | D-32, D-39 |
+| `integrator` (`"cell_crossing"` → `"ode23"`), PROTEUS grid | serial adaptive `ode23` per bubble | speed (2.2 s vs 0.2 s for 100 bubbles) | exits identical to `ode23` (exact path on the nearest-voxel field) | D-32, D-39 |
 
 ## MATLAB copies not behind the switch
 

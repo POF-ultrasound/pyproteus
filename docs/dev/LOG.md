@@ -3,6 +3,13 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Documentation site: figures, validation, performance, references (claude/docs-site)
+- New pages: Overview in pictures, Validation, Performance, References (DOIs checked with Crossref). Figures also in the pipeline, hardware, bubble, architecture and MATLAB-compat pages.
+- `tools/docs/figures.py` draws all figures as light and dark SVG (two animated: the scene, one bubble) from the code, `parity-report.md` and `tools/docs/measured.json`; unit tests check that the compat, package and parity figures match their source.
+- Only current, validated data (developer's request): bubble stage and track timings measured again on this code (2026-12-22); left out `cost_scaling.png`, the worker scaling and GPU medium-case times from before #68, and the draft or estimated Fig. 9/10/11 and Part II Fig. 4 results of #81. Those have a "rerun pending" row on the Validation page.
+- Settings guide: `refresh_settings` (B-337).
+- Next: add the paper figures when their reruns are final; measure workers and whole GPU runs again.
+
 ## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
 - B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
 - Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.

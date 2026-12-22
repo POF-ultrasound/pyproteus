@@ -2,6 +2,11 @@
 
 ## Where each part runs
 
+<div class="wide" markdown>
+![Main process and workers run on the CPU, CuPy arrays and the k-Wave CUDA binary on the GPU, and all exchange files through the run folder on disk](../assets/figures/hardware-light.svg#only-light)
+![Main process and workers run on the CPU, CuPy arrays and the k-Wave CUDA binary on the GPU, and all exchange files through the run folder on disk](../assets/figures/hardware-dark.svg#only-dark)
+</div>
+
 | Part | CPU (`Solver = "3DC"`) | NVIDIA GPU (`Solver = "3DG"`) |
 |---|---|---|
 | k-Wave | C++ OpenMP binary | CUDA binary |
@@ -23,7 +28,7 @@ one worker per GPU (`CUDA_VISIBLE_DEVICES`). The RF does not depend on `N`. Deta
 
 Thread count of pyproteus's own NumPy work (`numerics.parallel`): `set_num_threads`, else
 `PYPROTEUS_NUM_THREADS`, else `OMP_NUM_THREADS` (set per worker by the job runner), else the CPUs available.
-Results are equal for any thread count.
+Results are equal for any thread count. Measured times: [Performance](../performance.md).
 
 ## Memory and time estimate
 

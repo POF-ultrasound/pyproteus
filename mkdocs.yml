@@ -46,6 +46,7 @@ theme:
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
   - tables
   - toc:
       permalink: true
@@ -53,6 +54,9 @@ markdown_extensions:
   - pymdownx.superfences
   - pymdownx.highlight
   - pymdownx.inlinehilite
+
+extra_css:
+  - assets/stylesheets/extra.css
 
 plugins:
   - search
@@ -77,6 +81,7 @@ plugins:
 
 nav:
   - Home: index.md
+  - Overview in pictures: overview.md
   - Getting started:
       - Install: getting-started/install.md
       - First simulation: getting-started/first-simulation.md
@@ -95,6 +100,8 @@ nav:
       - Command line: CLI.md
       - Outputs and HDF5 files: guide/outputs.md
       - Hardware, GPU and workers: guide/hardware.md
+  - Validation: validation.md
+  - Performance: performance.md
   - Native build: native/index.md
   - MATLAB-compat build: matlab-compat/index.md
   - API reference:
@@ -121,6 +128,7 @@ nav:
       - Testing tiers: developer/testing.md
       - Contributing: developer/contributing.md
       - Documentation: developer/docs.md
+  - References: references.md
   - Project records:
       - Parity report: parity-report.md
       - Parity notes (PARITY.md): PARITY.md

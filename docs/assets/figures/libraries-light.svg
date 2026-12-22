@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 455" width="960" height="455" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" role="img"><title>Which package uses which library</title><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8a8a8a"/></marker></defs><rect width="960" height="455" fill="#ffffff"/><text x="352.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 352.25 106)">cli</text>
+<text x="388.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 388.75 106)">jobs</text>
+<text x="425.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 425.25 106)">estimate</text>
+<text x="461.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 461.75 106)">flow</text>
+<text x="498.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 498.25 106)">acoustic</text>
+<text x="534.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 534.75 106)">reconstruction</text>
+<text x="571.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 571.25 106)">geometry</text>
+<text x="607.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 607.75 106)">medium</text>
+<text x="644.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 644.25 106)">transducer</text>
+<text x="680.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 680.75 106)">transmit</text>
+<text x="717.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 717.25 106)">microbubble</text>
+<text x="753.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 753.75 106)">io</text>
+<text x="790.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 790.25 106)">config</text>
+<text x="826.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 826.75 106)">numerics</text>
+<text x="863.25" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 863.25 106)">data</text>
+<text x="899.75" y="106" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" transform="rotate(-45 899.75 106)">backends</text>
+<rect x="16" y="118" width="928" height="27" rx="0" fill="#f5f5f5" />
+<text x="24" y="136" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >numpy</text>
+<text x="136" y="136" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >arrays</text>
+<circle cx="348.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="421.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="457.75" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="494.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="530.75" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="567.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="603.75" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="640.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="676.75" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="713.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="749.75" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="786.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="822.75" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="859.25" cy="131.5" r="6" fill="#257de0"/>
+<circle cx="895.75" cy="131.5" r="6" fill="#257de0"/>
+<text x="24" y="163" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >scipy</text>
+<text x="136" y="163" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >interpolation, statistics, sparse</text>
+<circle cx="457.75" cy="158.5" r="6" fill="#257de0"/>
+<circle cx="494.25" cy="158.5" r="6" fill="#257de0"/>
+<circle cx="530.75" cy="158.5" r="6" fill="#257de0"/>
+<circle cx="603.75" cy="158.5" r="6" fill="#257de0"/>
+<circle cx="640.25" cy="158.5" r="6" fill="#257de0"/>
+<circle cx="749.75" cy="158.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="786.25" cy="158.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="822.75" cy="158.5" r="6" fill="#257de0"/>
+<rect x="16" y="172" width="928" height="27" rx="0" fill="#f5f5f5" />
+<text x="24" y="190" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >h5py</text>
+<text x="136" y="190" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >HDF5 files</text>
+<circle cx="384.75" cy="185.5" r="6" fill="#257de0"/>
+<circle cx="457.75" cy="185.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="494.25" cy="185.5" r="6" fill="#257de0"/>
+<circle cx="530.75" cy="185.5" r="6" fill="#257de0"/>
+<circle cx="749.75" cy="185.5" r="6" fill="#257de0"/>
+<circle cx="786.25" cy="185.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="895.75" cy="185.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<text x="24" y="217" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >pydantic</text>
+<text x="136" y="217" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >settings models</text>
+<circle cx="786.25" cy="212.5" r="6" fill="#257de0"/>
+<rect x="16" y="226" width="928" height="27" rx="0" fill="#f5f5f5" />
+<text x="24" y="244" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >typer</text>
+<text x="136" y="244" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >command line</text>
+<circle cx="348.25" cy="239.5" r="6" fill="#257de0"/>
+<text x="24" y="271" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >kwave</text>
+<text x="136" y="271" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >k-Wave (k-wave-python)</text>
+<circle cx="895.75" cy="266.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<rect x="16" y="280" width="928" height="27" rx="0" fill="#f5f5f5" />
+<text x="24" y="298" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >pooch</text>
+<text x="136" y="298" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >downloads</text>
+<circle cx="749.75" cy="293.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<text x="24" y="325" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >cupy</text>
+<text x="136" y="325" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >GPU arrays, optional</text>
+<circle cx="494.25" cy="320.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="895.75" cy="320.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<rect x="16" y="334" width="928" height="27" rx="0" fill="#f5f5f5" />
+<text x="24" y="352" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >meshio</text>
+<text x="136" y="352" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >mesh formats, optional</text>
+<circle cx="457.75" cy="347.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<text x="24" y="379" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >psutil</text>
+<text x="136" y="379" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >free memory, optional</text>
+<circle cx="494.25" cy="374.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<rect x="16" y="388" width="928" height="27" rx="0" fill="#f5f5f5" />
+<text x="24" y="406" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >threadpoolctl</text>
+<text x="136" y="406" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >BLAS threads, optional</text>
+<circle cx="384.75" cy="401.5" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="30" cy="435" r="6" fill="#257de0"/>
+<text x="44" y="439" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" >imported when the package loads</text>
+<circle cx="270" cy="435" r="5" fill="none" stroke="#257de0" stroke-width="2"/>
+<text x="284" y="439" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" >imported only when a function needs it</text></svg>

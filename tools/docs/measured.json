@@ -1,0 +1,22 @@
+{
+  "real_data": {
+    "geometries": ["Renal tree", "Brain arteriole", "Pipe"],
+    "checks": [
+      {"label": "RF, GPU run", "limit": 1e-3, "values": [9.4e-7, 8.0e-7, 6.7e-7]},
+      {"label": "RF, CPU run", "limit": 1e-3, "values": [5.6e-7, 7.0e-7, 4.4e-7]},
+      {"label": "RF, tissue only", "limit": 1e-5, "values": [4.4e-7, 7.0e-7, 5.5e-7]},
+      {"label": "RF, bubble part", "limit": 1e-3, "values": [4.4e-7, 3.5e-7, 2.4e-7]},
+      {"label": "Image from the same RF", "limit": 1e-6, "values": [5.8e-8, 6.4e-8, 1.1e-7]},
+      {"label": "Image, whole chain", "limit": 1e-2, "values": [2.9e-4, 6.1e-3, 3.3e-4]},
+      {"label": "Bubble positions", "limit": 1e-9, "values": [4e-18, 4.1e-10, 9e-18]}
+    ]
+  },
+  "runtime": {
+    "bubble_stage_threads": {"threads": [1, 4, 16], "seconds": [19.1, 9.3, 8.4]},
+    "bubble_stage_bubbles": {"bubbles": [25, 50, 100, 200], "seconds": [2.6, 4.6, 8.4, 17.2]},
+    "streamlines": {
+      "labels": ["ode23, one bubble at a time", "cell_crossing (default)", "ode23, batched"],
+      "seconds": [2.22, 0.21, 0.13]
+    }
+  }
+}

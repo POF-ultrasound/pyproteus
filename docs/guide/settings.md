@@ -36,6 +36,11 @@ s = update_derived_settings(s)  # domain, sampling rate, grid size, transmit del
 `pyproteus run`, `estimate` and `settings validate` call it when the derived fields are missing; in Python,
 call it before `main_RF`.
 
+Some values are computed from others, for example the transmit pulse from `Transmit.AcousticPressure`. After changing
+such a value, call `s = refresh_settings(s)` (from `pyproteus.config`) before `update_derived_settings`; otherwise the
+run stops with `StaleSettingsError`. The list is in
+[Command line → Computed values](../CLI.md#computed-values-and-settings-refresh).
+
 ## Files
 
 | Format | Read | Write | Use |

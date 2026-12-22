@@ -6,21 +6,12 @@ images. It is the Python port of [MATLAB PROTEUS](https://github.com/PROTEUS-SIM
 
 ## Pipeline
 
-```text
- settings (7 groups) ──► update_derived_settings ──► domain, sampling rate, grid size, delays
-        │
-        ├─► geometry + flow ──► ground truth (bubble positions, radii per frame and pulse)
-        │
-        ├─► grid + medium (tissue maps, vessel)      ┐
-        ├─► transducer (elements, integration points)├─► k-Wave transmit run(s): tissue echo
-        ├─► transmit (voltage → pressure pulse)      ┘   + pressure at every bubble
-        │
-        └─► per frame and pulse: bubble stage (Rayleigh–Plesset, mass sources, interactions)
-                 ──► propagation to the transducer (hybrid: Green's functions; full: k-Wave)
-                 ──► element RF (lens delays, apodization, receive impulse response) ──► rf.h5
-                                                                                      │
-                                                     delay-and-sum ◄──────────────────┘
-```
+<div class="wide" markdown>
+![Pipeline: vessel and flow give bubble tracks; settings give the tissue, probe and pulse; one k-Wave run per pulse gives the pressure at each bubble; then every frame computes bubble response, propagation back to the probe and element signals; the RF file is beamformed into images](../assets/figures/pipeline-light.svg#only-light)
+![Pipeline: vessel and flow give bubble tracks; settings give the tissue, probe and pulse; one k-Wave run per pulse gives the pressure at each bubble; then every frame computes bubble response, propagation back to the probe and element signals; the RF file is beamformed into images](../assets/figures/pipeline-dark.svg#only-dark)
+</div>
+
+An animated introduction: [Overview in pictures](../overview.md).
 
 | Stage | Page | Main functions |
 |---|---|---|

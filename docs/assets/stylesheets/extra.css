@@ -1,0 +1,3 @@
+/* Wide figures scroll sideways on a phone instead of shrinking until the text is unreadable. */
+.wide { overflow-x: auto; }
+.wide img { max-width: none; width: 100%; min-width: 640px; }

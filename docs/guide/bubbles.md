@@ -46,6 +46,11 @@ bubbles are solved again, `SimulationParameters.NumberOfInteractions` times (mul
 
 ## Single bubble (`microbubble.single_bubble_response`)
 
+<div class="wide" markdown>
+![Animation: the driving pressure and the radius of one bubble over 4 microseconds, with the bubble drawn growing and shrinking](../assets/figures/bubble-light.svg#only-light)
+![Animation: the driving pressure and the radius of one bubble over 4 microseconds, with the bubble drawn growing and shrinking](../assets/figures/bubble-dark.svg#only-dark)
+</div>
+
 One bubble driven by the P4-1 pulse (frequency, amplitude and cycles given), without k-Wave: radius and
 scattered pressure (port of PROTEUS's `microbubble-simulator/main.m`; notebook
 [`05_single_bubble`](https://github.com/POF-ultrasound/pyproteus/blob/main/examples/05_single_bubble.ipynb)). A

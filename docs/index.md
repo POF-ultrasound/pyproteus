@@ -8,9 +8,11 @@ and CPU and NVIDIA GPU support. MIT licence.
 
 ## Where to start
 
+- [Overview in pictures](overview.md): what is simulated, which steps there are and where they run.
 - [Install](getting-started/install.md), then [First simulation](getting-started/first-simulation.md) and the
   [run modes](getting-started/run-modes.md) with their example notebooks.
 - [User guide](guide/index.md): what each pipeline stage computes, settings, command line, output files, hardware.
+- [Validation](validation.md) against MATLAB PROTEUS, [Performance](performance.md) and [References](references.md).
 - [API reference](api/index.md): every public package, from the docstrings.
 - [Developer guide](developer/architecture.md): architecture, numerics helpers, testing, contributing.
 

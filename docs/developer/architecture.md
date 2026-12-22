@@ -2,6 +2,18 @@
 
 ## Packages
 
+<div class="wide" markdown>
+![Four layers of packages: run (cli, jobs, estimate), simulate (flow, acoustic, reconstruction), model (geometry, medium, transducer, transmit, microbubble, io), base (config, numerics, data, backends)](../assets/figures/packages-light.svg#only-light)
+![Four layers of packages: run (cli, jobs, estimate), simulate (flow, acoustic, reconstruction), model (geometry, medium, transducer, transmit, microbubble, io), base (config, numerics, data, backends)](../assets/figures/packages-dark.svg#only-dark)
+</div>
+
+Libraries each package needs:
+
+<div class="wide" markdown>
+![Table of dots: which pyproteus package imports numpy, scipy, h5py, pydantic, typer, k-wave-python, pooch, cupy, meshio, psutil and threadpoolctl](../assets/figures/libraries-light.svg#only-light)
+![Table of dots: which pyproteus package imports numpy, scipy, h5py, pydantic, typer, k-wave-python, pooch, cupy, meshio, psutil and threadpoolctl](../assets/figures/libraries-dark.svg#only-dark)
+</div>
+
 ```text
 src/pyproteus/
   numerics/        MATLAB-semantics helpers, clean-room ODE solvers, tracers, random streams, thread pool
