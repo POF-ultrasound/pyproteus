@@ -36,7 +36,7 @@ from pyproteus.numerics import ind2sub
 
 from . import _struct
 from .full import SelfSenseCache, compute_self_sense_pressure, update_source
-from .homogeneous import run_simulation_homogeneous, to_numpy
+from .homogeneous import real_dtype, run_simulation_homogeneous, to_numpy
 from .mass_source import compute_bubble_mass_source, resolve_block_size
 from .simulation import run_simulation
 
@@ -133,7 +133,8 @@ def hybrid_simulator(
     mass sources radiated to the transducer voxel centres over
     ``Nt3 = floor(tr(3)/dt)+1`` samples with gridded distances. Returns
     ``{'p': (n_trans, Nt3)}`` (the transducer's own first-iteration data are
-    added by the caller, as in ``main_RF.m``).
+    added by the caller, as in ``main_RF.m``); zeros when the frame has no bubble
+    in the grid.
 
     ``gridded_receive``: distances of the last stage rounded to the time grid
     (``True``, PROTEUS) or exact (``False``); default (``None``) gridded on the
@@ -152,6 +153,9 @@ def hybrid_simulator(
     sensed_p_1iter = np.asarray(sensed_p_1iter)
     sensed_p = sensed_p_1iter.copy()
     points = np.asarray(_struct.get(mb, "points"), dtype=float).reshape(-1, 3)
+    if not points.shape[0]:  # B-331: nothing radiates, the caller adds the transducer's own echo
+        n_trans = np.asarray(sensor_mask_idx_trans).size
+        return {"p": np.zeros((n_trans, _nt(tr[2], dt)), dtype=real_dtype(sensed_p.dtype))}
 
     for _ in range(n_interactions):
         nt2 = _nt(_t_end_2(rp, c0), dt)
@@ -265,6 +269,8 @@ def full_simulator(
     mb_points = _struct.get(mb, "points")
 
     sensed_p = np.asarray(sensed_p)
+    if not sensed_p.shape[0]:  # no bubble in the grid: only the receive run is needed (B-331)
+        n_interactions = 0
     for _ in range(n_interactions):
         kgrid = dataclasses.replace(kgrid, Nt=_nt(_t_end_2(run_param, c0), kgrid.dt))
         ms = _mass_source(
