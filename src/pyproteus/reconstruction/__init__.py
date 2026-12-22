@@ -25,6 +25,7 @@ from .beamform import (
     das_time_axis,
     log_compress,
     pixel_axes,
+    rf_has_native_source,
     time_gain_compensation,
     time_to_peak,
 )
@@ -65,6 +66,7 @@ __all__ = [
     "load_rf_data",
     "log_compress",
     "pixel_axes",
+    "rf_has_native_source",
     "time_gain_compensation",
     "time_to_peak",
     "transmit_apodization_weight",

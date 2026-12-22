@@ -3,6 +3,10 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Native images at the right depth (phasec/native-depth-offset, B-338)
+- DAS no longer adds `dx/(2c)` for RF simulated with the native source; the RF file's stored settings decide. Point target at PPW 6: depth error from timing 27.7 → 2.1 µm (hybrid), 27.3 → 1.7 µm (full); `"matlab"` files beamform as before.
+- Study script `tools/v1/native_depth_offset.py` (no MATLAB). `das_time_axis` is the only user of the correction in the package; `tools/m3/q100_far_field.py` and `tools/investigations/q100_analyse.py` study `"matlab"` runs and are left as they are.
+
 ## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
 - B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
 - Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.

@@ -640,3 +640,21 @@ Format: `## B-n — title (status)`, then where, symptom, cause, fix or workarou
 - Also checked in `acoustic.setup.setup_run`, so a direct `main_RF`/`main_pressure_field` call refuses stale values too. A probe, tissue or gas name counts as stale when at least two non-zero values are those of another entry and most values are present (a few values typed into a short file are the user's own; so is an unlisted name with all its values); refresh replaces only those and keeps the user's own values and a loaded impulse response.
 - Found by the check: `tools/v1/figures/cases.py` `p2_fig4/monodisperse` had its own size table under `Type = "SonoVue"` (now `"Custom"`, same simulation); the oracle helper `main_rf_case.matlab_settings` edited `Inhomogeneity` without its speed-of-sound limits (now recomputed in MATLAB, so the grid of the cases with another inhomogeneity changes on both sides).
 - Tests: `tests/unit/test_settings_consistency.py`, `test_paper_figures.py`, `tests/oracle/test_derived_settings.py` (settings computed by MATLAB pass unchanged); `test_cli.py::test_run_status_merge_end_to_end` and `examples/02_full_vs_hybrid.ipynb` had the same trap (now `refresh_settings`).
+
+## B-338 — native images about 26 µm too deep: DAS still corrected a delay the native source removed (fixed)
+- Where: `reconstruction.beamform.das_time_axis`, the only place with the k-Wave correction; used by `das_reconstruction` and, through `initialize_das_parameters`, by `das_reconstruction_general`.
+- Cause: PROTEUS's transmit leaves `dx/(2c)` early (velocity source on the staggered grid, Q-150) and its DAS adds `dx/(2c)` back. The native source (`staggered_source`) has no such head start, but DAS still added the term. The RF is right; `"matlab"` mode is not affected.
+- Measured (`tools/v1/native_depth_offset.py`: P4-1 cut to 8 elements, lossless linear medium, ideal point reflectors at 5–11 mm, PPW 6, `dx/(2c)` = 33.3 ns; against the same chain with exact Green's functions). "Time left" = what the DAS axis assumes minus the measured lag; the depth error is `c/2` times that:
+
+  | RF | chain early by | time left before | after | depth error before → after | image peak before → after |
+  |---|---|---|---|---|---|
+  | native, hybrid | 16.9 ns | 36.0 ns | 2.7 ns | +27.7 → +2.1 µm | +20.4 → −5.5 µm |
+  | native, full | 27.2 ns | 35.5 ns | 2.2 ns | +27.3 → +1.7 µm | +17.1 → −6.5 µm |
+  | matlab, hybrid | 53.1 ns | −4.2 ns | −4.2 ns | −3.3 µm, unchanged | −6.5 µm, unchanged |
+  | matlab, full | 63.6 ns | −4.9 ns | −4.9 ns | −3.8 µm, unchanged | −8.5 µm, unchanged |
+
+  The image peak (envelope maximum on a fine axial line) scatters by up to ± 8 µm over the depths, so the timing row is the sharper one. The `"matlab"` rows include Q-100's extra transmit sample (4 ns).
+- Fix: `das_time_axis(..., native_source=True)` leaves out `dx/(2c)`; the `dt` (hybrid) and `3/2 dt` (full) terms stay. The reconstructions take the flag from the settings stored in the RF file (`rf_has_native_source`), not from the ambient mode, the `compat` argument or settings passed by hand. MATLAB results folders and files without a `compat` keep PROTEUS's correction.
+- A `"matlab"` run with an explicit `Transducer.SourceType = 'dipole'` or `'monopole'` has the same shift, in PROTEUS too; it is reproduced, not fixed.
+- Native RF files written before the fix need no new simulation: beamform them again.
+- Tests: `tests/unit/test_das_native_source.py` (both terms, hybrid and full; the file decides; depth of a point target with a real k-Wave transmit in both modes).

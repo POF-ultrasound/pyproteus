@@ -43,6 +43,7 @@ __all__ = [
     "das_reconstruction",
     "das_time_axis",
     "log_compress",
+    "rf_has_native_source",
     "time_gain_compensation",
     "time_to_peak",
 ]
@@ -69,7 +70,13 @@ def time_to_peak(transmit: Any, transducer: Any, *, zero_based: bool | None = No
 
 
 def das_time_axis(
-    Nt: int, simulation_parameters: Any, transducer: Any, transmit: Any, c: float
+    Nt: int,
+    simulation_parameters: Any,
+    transducer: Any,
+    transmit: Any,
+    c: float,
+    *,
+    native_source: bool = False,
 ) -> np.ndarray:
     """RF time axis relative to the transmit-pulse peak (``DAS_reconstruction.m``).
 
@@ -77,6 +84,11 @@ def das_time_axis(
     the two-way lens correction ``2*(sqrt((H/2)^2 + F^2) - F)/c`` (0 for an
     infinite elevation focus) and the k-Wave staggered-grid correction
     ``dx/(2c) + dt`` (hybrid) or ``dx/(2c) + 3/2*dt`` (full simulation).
+
+    ``native_source=True``: the RF was simulated with the native source, whose
+    weights already compensate the half cell (Q-150), so ``dx/(2c)`` is left out
+    (B-338). It describes the RF data, not the beamformer: it does not follow the
+    compat mode in effect (:func:`rf_has_native_source` reads it from an RF file).
     """
     sim = simulation_parameters
     Fs = float(_field(sim, "SamplingRate"))
@@ -90,10 +102,11 @@ def das_time_axis(
 
     dt = 1 / float(_field(sim, "SamplingRate"))
     dx = float(_field(sim, "GridSize"))
+    half_cell = 0.0 if native_source else dx / (2 * c)
     kwave = (
-        dx / (2 * c) + dt
+        half_cell + dt
         if _required(sim, "HybridSimulation", "SimulationParameters")
-        else dx / (2 * c) + dt * 3 / 2
+        else half_cell + dt * 3 / 2
     )
     return t - ttp - lens + kwave
 
@@ -277,6 +290,21 @@ def _settings(
     return load_settings_mat(filename_parameters)
 
 
+def rf_has_native_source(folder: str | PathLike[str] | Sequence[str | PathLike[str]]) -> bool:
+    """Whether the RF data in ``folder`` was simulated with the native transducer source.
+
+    Read from the settings stored in the pyproteus RF file(s) (``compat = "native"``,
+    which selects the staggered source, Q-150), whatever settings or ``compat`` the
+    beamformer is given. ``False`` for a MATLAB results folder.
+    """
+    from .rf_data import _rf_set
+
+    rf_set = _rf_set(folder)
+    return rf_set is not None and bool(
+        resolve("staggered_source", compat=rf_set.settings.compat or "matlab")
+    )
+
+
 def _peek(frames):
     it = iter(frames)
     try:
@@ -320,7 +348,9 @@ def das_reconstruction(
     ``compat`` (D-41; default ``Settings.compat``, then the mode in effect):
     ``"matlab"`` keeps nearest sampling, MATLAB's time to peak ``I/Fs`` (Q-100)
     and its apodization at ``X ≤ 0`` (Q-102); ``"native"`` uses linear sampling,
-    ``(I-1)/Fs`` and ``atan2``. An explicit ``interpolation`` wins.
+    ``(I-1)/Fs`` and ``atan2``. An explicit ``interpolation`` wins. The k-Wave
+    correction of the time axis follows the mode the RF file was simulated in, not
+    ``compat`` (:func:`rf_has_native_source`, B-338).
     """
     S = _settings(filename_parameters, folder)
     with compat_mode(compat if compat is not None else S.compat):
@@ -347,7 +377,14 @@ def _das_reconstruction(
     pixel_size = c / f0 / 5
     x, y = pixel_axes(S.Geometry.Domain, pixel_size, reference=True, proteus_compat=proteus_compat)
 
-    t = das_time_axis(Nt, S.SimulationParameters, S.Transducer, S.Transmit, c)
+    t = das_time_axis(
+        Nt,
+        S.SimulationParameters,
+        S.Transducer,
+        S.Transmit,
+        c,
+        native_source=rf_has_native_source(folder),
+    )
     tgc = time_gain_compensation(t, S.Medium, f0, c)
     abs_angle = resolve("das_abs_depth_angle")
     face_mask = resolve("das_face_mask")
