@@ -8,9 +8,10 @@ estimates against frames and bubbles).
 
 Estimates add up unit costs as the pipelines call them (:func:`pulse_seconds`), without start-up,
 file I/O, set-up and the final receive filtering (``compute_RF_data``).
-``--bench`` takes the unit costs of ``tools/bench/fig9_bench.py`` (minimum of the repeats; whiskers
-go to the median, i.e. the usual load of the node). Without it they are ``PROVISIONAL``: k-Wave and
-propagation at the fastest rate seen in any run on the shared node (load only adds time), the
+``--bench`` takes the unit costs of ``tools/bench/fig9_bench.py``: the minimum of the repeats, or
+for k-Wave and propagation the faster rate of ``PROVISIONAL`` if there is one (same node, and load
+only adds time); whiskers go to the median (usual node load). Without it all costs are
+``PROVISIONAL``: k-Wave and propagation at the fastest rate seen in earlier runs on the node, the
 bubble ODE from a laptop CPU, the self-sense runs assumed.
 
 PROTEUS values were read off the published figure (about ±10 %): MATLAB, on a Quadro RTX 6000, the
@@ -22,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -309,11 +310,16 @@ def main(argv: list[str] | None = None) -> None:
     if a.bench:
         rep = json.loads(a.bench.read_text())
         u, load = units_from_bench(rep, min), units_from_bench(rep, np.median)
+        seen = {k: getattr(PROVISIONAL, k) for k in ("kwave", "propagate", "pairs")}
+        u = replace(u, **{k: min(v, getattr(u, k)) for k, v in seen.items()})
         note = "whisker: usual node load"
-    print(u)
+    print(u, load, sep="\n")
     a.out_dir.mkdir(parents=True, exist_ok=True)
     fig9(u, load, note, a.out_dir / "fig9_paper.png")
     overview(u, "" if a.bench else " (provisional)", a.out_dir / "runtimes.png")
+    for name, case, n, pulses, inter, hyb, runs in MEASURED:
+        est = [minutes(case, q, n, inter, hyb, pulses=pulses) for q in (u, load) if q]
+        print(f"{name}: measured {runs} min, estimated", *(f"{x:.1f}" for x in est))
     for n in N3:
         print(n, "bubbles, 0 interactions [min]:",
               {("semi" if h else "num", f): f"{minutes(PAPER, u, n, 0, h, frames=f):.1f}"
