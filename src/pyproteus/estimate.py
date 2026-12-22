@@ -77,7 +77,9 @@ CUDA_HOST_BYTES = 500 * 2**20
 #: the P4-1 case (19 069 samples per bubble): peak 133 MB at 15 bubbles, 167 MB at 400, 116 MB at
 #: 400 in blocks of 30 (``tools/perf``, docs/dev/performance-scaling.md).
 BUBBLE_STAGE_BYTES_PER_SAMPLE = 24  # = acoustic.mass_source.BYTES_PER_BUBBLE_SAMPLE (block size)
-BUBBLE_STAGE_BASE_BYTES = 128 * 2**20  # per thread of the sinc interpolation
+BUBBLE_STAGE_BASE_BYTES = 128 * 2**20
+#: Working memory of each further sinc-matrix chunk computed at the same time (three arrays).
+SINC_CHUNK_BYTES = 3 * 8 * 2**22
 #: Bytes per grid point of the temporary k-Wave HDF5 input (c0, rho0, BonA, alpha_coeff: float32,
 #: plus the absorbing/nonlinear coefficient fields).
 KWAVE_FILE_BYTES_PER_POINT = 16
@@ -234,7 +236,7 @@ def estimate_memory(
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.mass_source import default_block_size, resolve_block_size
     from pyproteus.acoustic.sensor import define_sensor_transducer
-    from pyproteus.acoustic.signals import _CHUNK_THREADS
+    from pyproteus.acoustic.signals import _CHUNK_ELEMENTS, _CHUNK_THREADS
     from pyproteus.acoustic.transducer_integration import (
         compute_travel_times,
         get_transducer_integration_delays,
@@ -396,9 +398,12 @@ def estimate_memory(
     block = resolve_block_size(_struct.get(s.SimulationParameters, "BubbleBlockSize"))
     block_n = default_block_size(m_mb, kwave_samples=n_sensed) if block == "auto" else block
     in_block = min(nb_pulse, block_n)
+    chunks = math.ceil(m_mb * n_sensed / _CHUNK_ELEMENTS)
+    chunks = min(chunks, _CHUNK_THREADS, get_num_threads())
     add(
         "bubble stage (ODE, filters)",
-        BUBBLE_STAGE_BASE_BYTES * min(_CHUNK_THREADS, get_num_threads())
+        BUBBLE_STAGE_BASE_BYTES
+        + SINC_CHUNK_BYTES * (chunks - 1)
         + BUBBLE_STAGE_BYTES_PER_SAMPLE * in_block * (m_mb + n_sensed)
         + prop_bytes_el * nb_pulse * m_mb,  # ODE input of every bubble (one product, bit-equal)
         "cpu",
