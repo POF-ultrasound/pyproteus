@@ -8,7 +8,7 @@ from .domain import (
     compute_transducer_projection,
     compute_transducer_vertices,
 )
-from .geometry import ElementGeometry, get_element_geometry, is_curved
+from .geometry import ElementGeometry, get_element_geometry, is_curved, source_scale
 from .impulse_response import butterworth_impulse_response, estimate_impulse_response
 from .properties import get_transducer_properties, load_transducer_model
 
@@ -26,5 +26,6 @@ __all__ = [
     "get_transducer_properties",
     "is_curved",
     "load_transducer_model",
+    "source_scale",
     "transmit_delays",
 ]

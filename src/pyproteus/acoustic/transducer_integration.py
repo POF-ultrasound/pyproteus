@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 
+from pyproteus.config.compat import resolve
+
 from ._struct import config_is as _config_is
 from ._struct import copy as _copy
 from ._struct import get as _get
@@ -30,7 +32,7 @@ __all__ = [
 ]
 
 
-def _columns(T: Any, grid: Any) -> None:
+def _columns(T: Any, grid: Any, curved_source_scale: bool) -> None:
     """``get_columns`` of ``get_transducer_integration_points.m`` (in place on copy ``T``).
 
     Linear array: elements in the plane x = 0; curved array: points uniformly
@@ -40,7 +42,7 @@ def _columns(T: Any, grid: Any) -> None:
 
     Divergence (D-15): vectorised over elements instead of MATLAB's loop.
     """
-    from pyproteus.transducer import get_element_geometry, is_curved
+    from pyproteus.transducer import get_element_geometry, is_curved, source_scale
 
     n = int(_scalar(_get(T, "NumberOfElements")))
     p = _scalar(_get(T, "Pitch"))
@@ -79,14 +81,19 @@ def _columns(T: Any, grid: Any) -> None:
     pts[..., 2] = z[None, None, :]
     # lateral index fastest (MATLAB column-major (:) of an n_int_y × n_int_z grid)
     _set(T, "integration_points", pts.transpose(0, 2, 1, 3).reshape(n, n_int, 3))
-    _set(T, "integration_weights", sp_y * sp_z / (grid.dy * grid.dz))
+    weight = sp_y * sp_z / (grid.dy * grid.dz)
+    if curved_source_scale:
+        weight *= source_scale(T)  # receive is unaffected: compute_RF normalises the weights
+    _set(T, "integration_weights", weight)
     # apodization_Z is hard-coded false in MATLAB (getWin branch is dead code).
     apod = np.ones((n, n_int))
     _set(T, "integration_transmit_apodization", apod)
     _set(T, "integration_receive_apodization", apod.copy())
 
 
-def get_transducer_integration_points(transducer: Any, grid: Any) -> Any:
+def get_transducer_integration_points(
+    transducer: Any, grid: Any, *, curved_source_scale: bool | None = None
+) -> Any:
     """Port of ``get_transducer_integration_points.m``.
 
     Adds ``integration_points`` (``N × N_int × 3`` [m]), ``integration_weights``
@@ -103,14 +110,21 @@ def get_transducer_integration_points(transducer: Any, grid: Any) -> Any:
       ``integration_area/(dy*dz)``; missing apodizations become ones; warns
       (``UserWarning``) when the aperture extends mostly along x.
     - otherwise: linear or curved array.
+
+    ``curved_source_scale`` (Q-244 fix; default from the compat mode, off under
+    ``"matlab"``): scale the weights of a curved array, hence its transmit
+    source, by ``ElementWidth/Pitch`` (:func:`pyproteus.transducer.source_scale`).
+    The points still cover the full pitch, and the RF of a given incident field
+    is unchanged. Without it a curved array transmits over the kerf too.
     """
+    curved_source_scale = resolve("curved_source_scale", curved_source_scale)
     T = _copy(transducer)
     if _config_is(T, "RCA"):
         n = int(_scalar(_get(T, "NumberOfElements")))
         if n % 2:
             raise ValueError("Number of elements in RCA must be even.")
         _set(T, "NumberOfElements", float(n // 2))
-        _columns(T, grid)
+        _columns(T, grid, curved_source_scale)
         columns = np.asarray(_get(T, "integration_points"))
         rows = columns[:, :, [0, 2, 1]]
         _set(T, "NumberOfElements", float(n))
@@ -138,7 +152,7 @@ def get_transducer_integration_points(transducer: Any, grid: Any) -> Any:
             if not _isfield(T, k):
                 _set(T, k, apod.copy())
     else:
-        _columns(T, grid)
+        _columns(T, grid, curved_source_scale)
     return T
 
 

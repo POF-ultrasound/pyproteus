@@ -380,3 +380,37 @@ def test_native_cpu_receive_is_exact() -> None:
     with compat_mode("native"):
         assert _gridded_receive(None, "double") is False
         assert _gridded_receive(True, "double") is True  # explicit faster path
+
+
+def test_q244_curved_source_scale() -> None:
+    from pyproteus.acoustic import get_transducer_integration_points
+    from pyproteus.transducer import source_scale
+
+    grid = types.SimpleNamespace(dx=1e-4, dy=1e-4, dz=1e-4)
+    base = {"NumberOfElements": 6.0, "Pitch": 4e-4, "ElementWidth": 3e-4, "ElementHeight": 1e-3}
+    curved = Transducer(Configuration="Curved", Radius=0.05, IntegrationDensity=1.5, **base)
+    linear = Transducer(Configuration="Linear", IntegrationDensity=1.5, **base)
+    assert source_scale(curved) == pytest.approx(0.75) and source_scale(linear) == 1.0
+
+    m = get_transducer_integration_points(curved, grid)
+    with compat_mode("native"):
+        n = get_transducer_integration_points(curved, grid)
+        off = get_transducer_integration_points(curved, grid, curved_source_scale=False)
+        lin = get_transducer_integration_points(linear, grid)
+    np.testing.assert_array_equal(n.integration_points, m.integration_points)
+    assert n.integration_weights == pytest.approx(0.75 * m.integration_weights, rel=1e-14)
+    assert off.integration_weights == m.integration_weights  # explicit wins
+    assert (
+        lin.integration_weights
+        == get_transducer_integration_points(linear, grid).integration_weights
+    )
+    # Both shapes now radiate over the same area:
+    area = [T.integration_weights * T.integration_points[..., 0].size for T in (n, lin)]
+    assert area[0] == pytest.approx(area[1], rel=1e-12)
+
+    for w in (0.0, -1e-4, 4.1e-4, float("nan")):
+        bad = curved.copy_struct()
+        bad.ElementWidth = w
+        with pytest.raises(ValueError, match="A curved array needs 0 < Transducer"):
+            get_transducer_integration_points(bad, grid, curved_source_scale=True)
+        get_transducer_integration_points(bad, grid)  # unused under "matlab"

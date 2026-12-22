@@ -68,6 +68,7 @@ OPTIONS: dict[str, tuple[Any, Any]] = {
     "validate_pulse_amplitude": (False, True),  # Q-82
     "validate_size_distribution": (False, True),  # Q-84
     "staggered_source": (False, True),  # Q-150
+    "curved_source_scale": (False, True),  # Q-244
     "local_self_sense_period": (False, True),  # Q-170
     # hybrid receive distances on the CPU: gridded (PROTEUS) or exact (D-31, B-313)
     "exact_cpu_receive": (False, True),
