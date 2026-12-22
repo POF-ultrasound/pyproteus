@@ -1,4 +1,4 @@
-"""Compiled bubble solver: one bubble at a time with Numba, bubbles spread over threads (D-46).
+"""Compiled bubble solver: one bubble at a time with Numba, bubbles spread over threads (D-47).
 
 The method is that of :func:`~pyproteus.microbubble.solver.dopri5_batch` with the right-hand side of
 :mod:`~pyproteus.microbubble.dynamics`: Dormand-Prince 5(4), the same tolerances, step rules, output

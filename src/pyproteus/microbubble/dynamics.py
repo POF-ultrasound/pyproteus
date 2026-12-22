@@ -14,7 +14,7 @@ Step control (D-22):
   batch as arrays (:func:`pyproteus.microbubble.solver.dopri5_batch`), one RHS
   evaluation per stage for all active bubbles; ``engine="numba"`` (native) runs
   the same method compiled, bubble by bubble
-  (:mod:`pyproteus.microbubble.compiled`, D-46).
+  (:mod:`pyproteus.microbubble.compiled`, D-47).
 - ``step_control="shared"``: PROTEUS' stacked solve (one state vector
   ``[x1, xdot1, x2, ...]`` through :func:`pyproteus.numerics.ode45`, shared
   steps, ``T`` = median over the batch), for MATLAB-comparison diagnostics.

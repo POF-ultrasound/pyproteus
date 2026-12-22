@@ -265,7 +265,7 @@ def compute_bubble_mass_source(
         ``"shared"``: PROTEUS' shared steps per batch (Q-50).
     engine
         Bubble solver, ``"numba"`` or ``"numpy"``; default the compat mode's
-        (:func:`~pyproteus.microbubble.calc_bubble_response`, D-46).
+        (:func:`~pyproteus.microbubble.calc_bubble_response`, D-47).
     wall_clock_limit
         Per-batch wall-clock limit in seconds; ``None`` (default) = off.
     block_size

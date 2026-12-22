@@ -3,7 +3,7 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
-## 2026-12-22 — Compiled bubble solver, lighter dependencies (phasec/compiled-solver, D-46)
+## 2026-12-22 — Compiled bubble solver, lighter dependencies (phasec/compiled-solver, D-47)
 - `microbubble/compiled.py`: the DOPRI5 solver and right-hand side of the NumPy path for one bubble, Numba `njit(nogil, cache)`, spread with `thread_map` (no Numba threading layer). Marmottant, Segers and table shells, Q-120 in both modes, same failure reasons.
 - P4-1 case, SonoVue sizes, 12 cores: solver 0.13 ms per bubble (0.52 on one thread; NumPy 24 in batches of 60). Whole bubble stage (resampling, solver, filter): 1.9 ms per bubble at 480 bubbles (50 before), 4.5 at 48 (81 before).
 - Accuracy against a 1e-11 solution, rms per bubble on the mass source: 8.7e-5 median, 2.3e-4 worst (NumPy solver 8.1e-5, 2.4e-4).
@@ -11,6 +11,9 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - First call compiles in about 1.5 s, then the disk cache is used.
 - Dependencies audited: `pooch` to `dev`, `gui` extra (nothing imported it) removed, `environment.yml` reduced to Python and pip. The largest part of an install is k-wave-python's own list (OpenCV, Matplotlib), which pyproteus cannot drop.
 - Review: shape check on the drive (the kernel has no bounds checks), thread pool usable in a forked child, `BubbleSolver = "numba"` checked at setup. Step counts equal NumPy's in 478 of 500 sharp-burst and silent cases; perturbing either solver's drive by 1e-15 to 1e-14 changes as many (18 to 27), so the rest is round-off. Tests pin stable cases only.
+
+## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
+- B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.
 
 ## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
 - B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.

@@ -97,6 +97,55 @@ def test_hybrid_simulator_no_interaction(monkeypatch) -> None:
     np.testing.assert_array_equal(seen[0], sensed)
 
 
+NO_BUBBLES = {"points": np.zeros((0, 3)), "radii": np.zeros((0, 1)), "idx": np.zeros(0, int)}
+
+
+@pytest.mark.parametrize("n_int", [0, 2])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_hybrid_simulator_without_bubbles(monkeypatch, n_int, dtype) -> None:
+    """B-331: nothing radiates; zeros over the receive window in the data's class."""
+
+    def not_called(*a, **k):
+        raise AssertionError("no bubble to simulate")
+
+    monkeypatch.setattr(simulators, "compute_bubble_mass_source", not_called)
+    monkeypatch.setattr(simulators, "run_simulation_homogeneous", not_called)
+    out = hybrid_simulator([0, 3, 7], np.zeros((0, 11), dtype), NO_BUBBLES, _grid(), {},
+                           _run_param(n_int), **SETTINGS)  # fmt: skip
+    assert out["p"].dtype == dtype
+    np.testing.assert_array_equal(out["p"], np.zeros((3, 21)))
+
+
+@pytest.mark.parametrize("gridded", [True, False])
+def test_propagate_homogeneous_without_sources(gridded) -> None:
+    from pyproteus.acoustic.homogeneous import propagate_homogeneous
+
+    kw = dict(dt=2e-8, nt=9, medium={"c": 1500.0, "a": 0.0, "b": 1.0}, gridded=gridded)
+    sensors = np.ones((4, 3))
+    p = propagate_homogeneous(np.zeros((0, 5)), np.zeros((0, 3)), sensors, dtype=np.float32, **kw)
+    assert p.shape == (4, 9) and p.dtype == np.float32 and not p.any()
+    out = np.full((4, 9), 2.0)  # accumulates into ``out``: unchanged
+    assert propagate_homogeneous(np.zeros((0, 5)), np.zeros((0, 3)), sensors, out=out, **kw) is out
+    assert (out == 2.0).all()
+
+
+def test_full_simulator_without_bubbles_runs_the_receive_stage_only(monkeypatch) -> None:
+    from pyproteus.backends.kwave import KGrid
+
+    runs = []
+    monkeypatch.setattr(simulators, "compute_bubble_mass_source",
+                        lambda s, r, kg, *a, **k: np.zeros((0, kg.Nt), np.float32))  # fmt: skip
+    monkeypatch.setattr(simulators, "run_simulation",
+                        lambda rp, kg, m, src, sen, **k: runs.append((kg.Nt, src, sen))
+                        or {"p": np.ones((3, kg.Nt), np.float32)})  # fmt: skip
+    grid = _grid()
+    full_simulator({"p_mask": 1}, "sensor_trans", "sensor_frame", sp.csr_matrix((0, 0)),
+                   np.zeros(0, int), np.zeros((0, 11), np.float32), NO_BUBBLES,
+                   KGrid((6, 5, 4), (1e-4,) * 3, grid.dt, 1), grid, {}, _run_param(2),
+                   **SETTINGS)  # fmt: skip
+    assert runs == [(21, {"p_mask": 1}, "sensor_trans")]
+
+
 @pytest.mark.parametrize(
     ("mode", "impulse", "homogeneous", "cached"),
     [("strict", False, False, False), ("impulse_response", True, False, True),
@@ -228,6 +277,90 @@ def test_main_rf_hybrid_resume(tiny, monkeypatch) -> None:
     # everything written: returns without any simulation
     monkeypatch.setattr(main_mod, "prepare_simulation", no_medium)
     _main(root, s, "split", continue_=True)
+
+
+def _move_out(folder: Path, frame: int) -> None:
+    """Move every bubble of ``frame`` out of the grid."""
+    path = folder / f"Frame_{frame}.mat"
+    pulse = scipy.io.loadmat(path)["Frame"]["Pulse1"][0, 0]
+    pulse = {k: pulse[k][0, 0] for k in pulse.dtype.names}
+    pulse["Points"] = pulse["Points"] + 1.0
+    scipy.io.savemat(path, {"Frame": {"Pulse1": pulse}})
+
+
+@pytest.mark.slow
+def test_main_rf_frames_without_bubbles(tiny, tmp_path) -> None:
+    """B-331: a frame without bubbles is the transmit and tissue echo; other frames unchanged."""
+    import copy
+
+    from pyproteus import jobs
+    from pyproteus.acoustic import main_RF
+    from pyproteus.io.frames import RFFile, open_rf
+
+    root, s = tiny
+    n_mb = int(s.Microbubble.Number)
+    ref = list(RFFile(_main(root, s, "with_bubbles")))
+    _write_ground_truth(tmp_path / "gt", s, 2, n_mb)
+    _move_out(tmp_path / "gt", 2)
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        one = list(RFFile(main_RF(s, tmp_path / "gt", tmp_path / "one", verbose=False)))
+    assert not any("lies inside the grid" in str(w.message) for w in seen)
+    np.testing.assert_array_equal(one[0].rf[0], ref[0].rf[0])
+    empty = one[1].rf[0]
+    assert empty.shape == ref[1].rf[0].shape and empty.dtype == ref[1].rf[0].dtype
+    assert one[1].bubbles[0]["radii"].size == 0
+    assert np.abs(ref[1].rf[0] - empty).max() > 0  # the bubbles' echo is what is missing
+
+    # the full path has its own receive run with the transducer as only source: same RF
+    full = copy.deepcopy(s)
+    full.SimulationParameters.HybridSimulation = False
+    _move_out(tmp_path / "gt", 1)  # and no bubble in any frame from here on
+    with pytest.warns(RuntimeWarning, match="lies inside the grid"):
+        out = main_RF(full, tmp_path / "gt", tmp_path / "full", start_frame=2, verbose=False)
+    (f,) = RFFile(out)
+    assert np.abs(f.rf[0] - empty).max() <= 1e-6 * np.abs(empty).max()
+
+    # run folder: the recording on disk has no bubble rows
+    with pytest.warns(RuntimeWarning, match="lies inside the grid"):
+        res = jobs.run(s, tmp_path / "job", ground_truth=tmp_path / "gt")
+    for g in open_rf(res.output):
+        np.testing.assert_array_equal(g.rf[0], empty)
+
+
+@pytest.mark.slow
+def test_main_rf_only_some_pulses_without_bubbles(tiny, tmp_path) -> None:
+    """B-331: bubbles that leave the grid between two pulses; the first pulse is unchanged."""
+    import copy
+
+    from pyproteus.acoustic import main_RF
+    from pyproteus.io.frames import RFFile
+
+    s = copy.deepcopy(tiny[1])
+    s.Acquisition.PulsingScheme = "Pulse inversion"
+    s.Acquisition.NumberOfPulses = 2.0
+    s.Acquisition.NumberOfFrames = 1.0
+    rf = {}
+    for name, shift in (("both", 0.0), ("first", 1.0)):
+        gt = tmp_path / name
+        _write_ground_truth(gt, s, 1, int(s.Microbubble.Number))
+        fsp = scipy.io.loadmat(gt / "FlowSimulationParameters.mat")["FlowSimulationParameters"]
+        fsp["NBPulses"][0, 0] = np.array([[2.0]])
+        scipy.io.savemat(gt / "FlowSimulationParameters.mat", {"FlowSimulationParameters": fsp})
+        pulse = scipy.io.loadmat(gt / "Frame_1.mat")["Frame"]["Pulse1"][0, 0]
+        p1 = {k: pulse[k][0, 0] for k in pulse.dtype.names}
+        p2 = {**p1, "Points": p1["Points"] + shift}
+        scipy.io.savemat(gt / "Frame_1.mat", {"Frame": {"Pulse1": p1, "Pulse2": p2}})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            (f,) = RFFile(main_RF(s, gt, tmp_path / f"out_{name}", verbose=False))
+        rf[name] = f
+    n_mb = int(s.Microbubble.Number)
+    assert [b["radii"].size for b in rf["first"].bubbles] == [n_mb, 0]
+    np.testing.assert_array_equal(rf["first"].rf[0], rf["both"].rf[0])
+    second, with_bubbles = rf["first"].rf[1], rf["both"].rf[1]
+    assert second.shape == with_bubbles.shape and second.dtype == with_bubbles.dtype
+    assert 0 < np.abs(second - with_bubbles).max() < 0.1 * np.abs(second).max()
 
 
 @pytest.mark.slow

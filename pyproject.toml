@@ -33,7 +33,7 @@ dependencies = [
 
 # Core: what every simulation needs. Anything used by one feature is an extra, imported on use.
 [project.optional-dependencies]
-# Compiled bubble solver of the native mode (D-46); without it the NumPy solver runs, slower.
+# Compiled bubble solver of the native mode (D-47); without it the NumPy solver runs, slower.
 # 0.61: Python 3.13 and NumPy 2.1.
 fast = ["numba>=0.61"]
 cuda = ["cupy-cuda12x>=13"]

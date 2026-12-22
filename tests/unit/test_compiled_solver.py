@@ -1,4 +1,4 @@
-"""Compiled bubble solver (D-46) against the NumPy one, a near-exact solution and its helpers."""
+"""Compiled bubble solver (D-47) against the NumPy one, a near-exact solution and its helpers."""
 
 from __future__ import annotations
 
