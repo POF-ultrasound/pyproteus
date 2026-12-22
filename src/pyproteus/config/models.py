@@ -494,7 +494,12 @@ class SimulationParameters(MatStruct):
     ``write_to_file``; ``MaxPrime`` and ``PMLmin`` are optional overrides read
     by ``define_grid`` (``isfield``). ``BubbleBlockSize`` (not in PROTEUS):
     bubbles whose mass sources are computed at once, 0 or absent = sized from
-    the available RAM; results do not depend on it.
+    the available RAM; results do not depend on it. ``DirectReceive`` (not in
+    PROTEUS): bubble echoes of the hybrid simulation computed straight at the
+    element surfaces (true) or through the transducer voxels (false); absent
+    follows the compat mode (native: direct). ``EchoTolerance``: largest part
+    of an echo as received (rms, relative to that echo) its time window may
+    leave out in the direct receive, absent = 3e-4.
     """
 
     IndependentVariable: str | None = None
@@ -512,6 +517,8 @@ class SimulationParameters(MatStruct):
     MaxPrime: Double | None = None
     PMLmin: Double | None = None
     BubbleBlockSize: Double | None = None
+    DirectReceive: Flag | None = None
+    EchoTolerance: Double | None = None
 
 
 _SimulationParameters = SimulationParameters

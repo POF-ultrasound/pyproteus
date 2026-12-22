@@ -3,6 +3,16 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Direct element receive (phasec/direct-receive, D-45)
+- `acoustic/direct_receive.py`: Gauss points on linear/curved element surfaces (integration points for Custom, RCA, apodized), type-1 NUFFT of the delays, in-band only, echoes added at their arrival. Echo windows are measured on each bubble's own signal and checked on the echo as received: they work for short, chirp, coded and custom pulses and interactions without knowing the pulse; solver jitter or tissue scattering can only lengthen a window. NumPy/CuPy, no new dependency.
+- C1-6D, each bubble against a brute-force surface integral of its own echo: ≤ 3e-4 rms at the default tolerance for short, 20 µs chirp and 3-pulse coded drives (voxel receive 4 %). On real k-Wave drives (P4-1, PPW 4, one interaction) direct vs full window ≤ 2e-4, voxel vs direct 3 %.
+- Cost (C1-6D, 48 bubbles, 12 cores): receive 5–7 ms per bubble instead of about 1 s; the bubble ODE (tens of ms) is now the bottleneck.
+- k-Wave part of the element pressure once per pulse (`rf.recorded_element_pressure`), read in element blocks, then the transducer voxels are deleted from the recording. `compute_RF` split into element pressure + receive response; the `"matlab"` path is bit-equal.
+- Review (fresh agent) found and fixed: the loss series stopped at 12 terms and diverged for strong loss across long elements (RCA 10–15 MHz, error up to 100×): linear part of the dispersion moved to the delay, as many terms as needed; the window was measured at the bubble, so an echo whose loud part does not reach the element (superharmonic, coded, deep) was off by up to 7 %: now checked per element response; batches bounded by all arrays, not by the kernels only (long chirps used 3.5× the estimate); smaller-batch retry on the GPU before the CPU. 22 of 23 hard cases are within 3e-4 per element; a bubble 0.1 mm from the array face is at 1.5e-3.
+- A native run records `DirectReceive = true` in its settings: a run folder started with the voxel receive is refused, not continued with the other one. The jobs cache drops its context before the recording is rebuilt.
+- k-Wave resolution (P4-1, 16 elements, native source, drive at 25 bubbles against PPW 8, common delay removed): PPW 4 15 %, PPW 6 8 % (CFL 0.3 and 0.5 alike), so the transmit is now the least accurate stage and a coarser grid is not a free saving. PPW 8 itself is not shown to be converged. B-338 found on the way.
+- GPU path tested with the CuPy stand-in only; no CUDA run yet.
+
 ## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
 - B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
 - Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.

@@ -27,6 +27,9 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
 - **Memory and speed**: one-way recording trimmed on disk per run, bubble blocks
   (`SimulationParameters.BubbleBlockSize`), threaded CPU receive; results unchanged
   (`docs/dev/performance-scaling.md`).
+- **Direct element receive** (hybrid, default under `compat = "native"`,
+  `SimulationParameters.DirectReceive` to choose): bubble echoes go straight to the element surfaces
+  instead of through the transducer voxels; echo windows follow any pulse (`EchoTolerance`).
 - **Example notebooks**: one per run mode and use case in `examples/` (index `examples/README.md`):
   hybrid RF from a geometry, full vs hybrid, pressure field, DAS options and pulsing schemes, single
   bubble, running at scale with the CLI; plus end to end (renal tree), streamlines and paper figures.

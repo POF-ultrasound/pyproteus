@@ -32,6 +32,7 @@ import warnings
 from typing import Any
 
 import numpy as np
+from scipy import sparse
 
 from pyproteus.numerics import convn, matlab_round
 
@@ -41,7 +42,14 @@ from .grid import optimize_grid_size
 from .homogeneous import _irfft, _spectral_factor, array_module, to_numpy
 from .signals import resample_signal
 
-__all__ = ["compute_RF", "compute_RF_data", "rf_signal_length"]
+__all__ = [
+    "apply_receive_response",
+    "compute_RF",
+    "compute_RF_data",
+    "receive_impulse_response",
+    "recorded_element_pressure",
+    "rf_signal_length",
+]
 
 _CASTS = {
     "single": (np.float32, False),
@@ -96,6 +104,81 @@ def compute_RF(
 
     Returns the RF data, ``N_el × (N + numel(IR) - 1)``, in the requested dtype.
     """
+    p = _element_pressure(Transducer, sensor_data, sensor_weights, Grid, run_param)
+    if _get(run_param, "RF_type") == "pressure":
+        return p
+    return apply_receive_response(Transducer, p, Grid)
+
+
+def receive_impulse_response(Transducer: Any, dt: float) -> np.ndarray:
+    """``ReceiveImpulseResponse`` resampled to ``1/dt`` (1-D)."""
+    return resample_signal(
+        _get(Transducer, "ReceiveImpulseResponse"),
+        _scalar(_get(Transducer, "SamplingRate")),
+        1 / dt,
+    )
+
+
+def apply_receive_response(Transducer: Any, p: np.ndarray, Grid: Any) -> np.ndarray:
+    """RF data of the element pressure ``p`` (``N_el × N``): convolved with the receive response."""
+    dt = _scalar(_get(Grid, "dt"))
+    ir = receive_impulse_response(Transducer, dt)
+    return (convn(p, ir.reshape(1, -1)) * dt).astype(p.dtype)
+
+
+def recorded_element_pressure(
+    Transducer: Any, recording: Any, sensor_weights: Any, Grid: Any, run_param: Any
+) -> np.ndarray:
+    """Element pressure (:func:`compute_RF` with ``RF_type = 'pressure'``) of a first k-Wave run.
+
+    ``recording``: :class:`~pyproteus.acoustic.recording.SensorRecording`. Elements are done in
+    blocks that read only their own voxels, so the transducer recording (tens of GB for a large
+    curved array) is never in memory; the values are those of one call on the whole recording.
+    Computed on the host, once per pulse: the k-Wave part of the RF is the same in every frame.
+    """
+    pts = np.asarray(_get(Transducer, "integration_points"))
+    n_el, n_int = pts.shape[:2]
+    cast = str(_get(run_param, "DATA_CAST_RF")).replace("gpuArray-", "")
+    rp = {"DATA_CAST_RF": cast, "MaxArrayElements": _get(run_param, "MaxArrayElements", None)}
+    rp = {k: v for k, v in rp.items() if v is not None}
+    dt = _scalar(_get(Grid, "dt"))
+    delays = np.broadcast_to(
+        np.asarray(_get(Transducer, "integration_receive_delays"), dtype=float), (n_el, n_int)
+    )
+    dtype = _CASTS[cast][0]
+    n = rf_signal_length(recording.nt, float(np.nanmax(delays.astype(dtype))), dt, dtype)
+    weights = sparse.csr_matrix(sensor_weights)
+    out = np.empty((n_el, n), dtype=dtype)
+    per_block = max(1, _MAX_ARRAY_ELEMENTS // (2 * n_int * recording.nt))
+    for i in range(0, n_el, per_block):
+        els = np.arange(i, min(i + per_block, n_el))
+        w = weights[(els[None, :] + n_el * np.arange(n_int)[:, None]).reshape(-1)]
+        cols = np.unique(w.indices)
+        p = recording.transducer_rows(cols)
+        out[els] = _element_pressure(_elements(Transducer, els), p, w[:, cols], Grid, rp, n=n)
+    return out
+
+
+def _elements(T: Any, els: np.ndarray) -> Any:
+    """The integration fields of ``compute_RF`` for the elements ``els``."""
+    shape = np.shape(_get(T, "integration_points"))[:2]
+    out = {"integration_points": np.asarray(_get(T, "integration_points"))[els]}
+    for name in ("integration_receive_apodization", "integration_receive_delays"):
+        out[name] = np.broadcast_to(np.asarray(_get(T, name), dtype=float), shape)[els]
+    w = np.asarray(_get(T, "integration_weights"), dtype=float)
+    out["integration_weights"] = w if w.size == 1 else np.broadcast_to(w, shape)[els]
+    return out
+
+
+def _element_pressure(
+    Transducer: Any,
+    sensor_data: Any,
+    sensor_weights: Any,
+    Grid: Any,
+    run_param: Any,
+    n: int | None = None,
+) -> np.ndarray:
+    """Element pressure ``N_el × n`` (``n``: default :func:`rf_signal_length`)."""
     cast = _get(run_param, "DATA_CAST_RF")
     if cast not in _CASTS:
         raise ValueError(f"DATA_CAST_RF must be one of {sorted(_CASTS)}, got {cast!r}")
@@ -118,7 +201,8 @@ def compute_RF(
 
     p_sensor = _sensor_pressure(sensor_data)
     m = int(np.shape(p_sensor)[1])
-    n = rf_signal_length(m, float(np.nanmax(delays)), dt, dtype)  # MATLAB max skips NaN
+    if n is None:
+        n = rf_signal_length(m, float(np.nanmax(delays)), dt, dtype)  # MATLAB max skips NaN
 
     # sensor pressure → integration points (MATLAB: sensor_weights*double(p)),
     # half spectrum on N points, rows in column-major (element, point) order
@@ -140,17 +224,7 @@ def compute_RF(
         P = xp.fft.rfft(xp.asarray(p_int[blk]), n=n, axis=-1)
         P *= _spectral_factor(u[blk], n_freq, xp, dtype, scale=coef[blk])
         p[blk] = to_numpy(_irfft(xp.sum(P, axis=1), n, xp, overwrite=True))
-
-    if _get(run_param, "RF_type") == "pressure":
-        return p
-
-    ir = resample_signal(
-        _get(Transducer, "ReceiveImpulseResponse"),
-        _scalar(_get(Transducer, "SamplingRate")),
-        1 / dt,
-    )
-    rf = convn(p, ir.reshape(1, -1)) * dt
-    return rf.astype(dtype)
+    return p
 
 
 def compute_RF_data(

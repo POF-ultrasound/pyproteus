@@ -240,6 +240,7 @@ def estimate_memory(
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.mass_source import default_block_size, resolve_block_size
     from pyproteus.acoustic.sensor import define_sensor_transducer
+    from pyproteus.acoustic.simulators import resolve_direct_receive
     from pyproteus.acoustic.transducer_integration import (
         compute_travel_times,
         get_transducer_integration_delays,
@@ -263,6 +264,8 @@ def estimate_memory(
 
     dt = float(grid.dt)
     hybrid = bool(_struct.get(s.SimulationParameters, "HybridSimulation"))
+    with compat_mode(s.compat):
+        direct, _ = resolve_direct_receive(s.SimulationParameters)
     seq = len(setup.sequence)
     acq = s.Acquisition
     n_frames_run = len(setup.frames())
@@ -342,6 +345,8 @@ def estimate_memory(
     )
     # first k-Wave run, kept on disk (cache/recording): bubble voxels for the one-way window only
     n_vox_trans_run = n_vox_trans if hybrid else 0
+    # direct receive (D-45): the transducer rows are read once, when the run is prepared
+    n_vox_trans_frame = 0 if direct else n_vox_trans_run
     recording = seq * 4 * (n_vox_bubbles * nt1 + n_vox_trans_run * nt_kwave)
     add(
         "first-run recording",
@@ -374,9 +379,9 @@ def estimate_memory(
     vox_frame = min(n_vox_bubbles, vox_per_bubble * nb_pulse)
     add(
         "first-run rows of one frame",
-        4 * (vox_frame * nt1 + n_vox_trans_run * nt_kwave),
+        4 * (vox_frame * nt1 + n_vox_trans_frame * nt_kwave),
         "cpu",
-        f"{vox_frame:,} bubble voxels × {nt1:,} steps + {n_vox_trans_run:,} transducer voxels "
+        f"{vox_frame:,} bubble voxels × {nt1:,} steps + {n_vox_trans_frame:,} transducer voxels "
         f"× {nt_kwave:,} steps float32, read from the recording",
     )
     add(
@@ -409,7 +414,26 @@ def estimate_memory(
         f"blocks of {in_block} bubble(s) (BubbleBlockSize {'auto: from the available RAM' if block == 'auto' else block}) "
         f"× {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz, plus the ODE input of all bubbles and a fixed working set (measured)",
     )
-    if hybrid:
+    if direct:
+        from pyproteus.acoustic.direct_receive import BATCH_BYTES_PER_VALUE, MAX_BATCH_VALUES
+        from pyproteus.numerics.parallel import get_num_threads
+
+        batch = MAX_BATCH_VALUES["gpu" if gpu_prop else "cpu"]
+        batch = max(batch, 3 * n_el * nt3)  # at least one bubble
+        threads = 1 if gpu_prop else get_num_threads()
+        add(
+            "direct receive",
+            BATCH_BYTES_PER_VALUE * batch * threads,
+            "gpu" if gpu_prop else "cpu",
+            f"at most {batch:,} values × {BATCH_BYTES_PER_VALUE} B per batch, {threads} batch(es) at once",
+        )
+        add(
+            "echoes of one frame",
+            2 * 8 * n_el * int(1.05 * nt3),
+            "cpu",
+            f"{n_el} elements, float64",
+        )
+    elif hybrid:
         echo = prop_bytes_el * n_vox_trans * nt3
         echo_on_gpu = gpu_prop and n_vox_trans * nt3 <= 2**30
         if echo_on_gpu:
@@ -451,7 +475,7 @@ def estimate_memory(
             "cpu",
             "w_frame, per frame",
         )
-    if gpu_rf:
+    if gpu_rf and not direct:
         add(
             "RF kernel",
             4 * 2 * rf_bytes_el * n_el * (nt3 + nt2),
@@ -706,7 +730,11 @@ def _bubble_stage_time(
     from pyproteus.acoustic import _struct
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.sensor import define_sensor_MB
-    from pyproteus.acoustic.simulators import hybrid_simulator
+    from pyproteus.acoustic.simulators import (
+        hybrid_element_pressure,
+        hybrid_simulator,
+        resolve_direct_receive,
+    )
     from pyproteus.acoustic.source import preprocess_transmit
     from pyproteus.acoustic.transducer_integration import (
         compute_travel_times,
@@ -762,9 +790,16 @@ def _bubble_stage_time(
         say(f"bubble-stage calibration: {n} bubbles")
         t0 = time.perf_counter()
         with compat_mode(s.compat):  # native: exact receive on the CPU (B-313)
-            hybrid_simulator(
-                mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
-            )
+            direct, tol = resolve_direct_receive(s.SimulationParameters)
+            if direct:
+                hybrid_element_pressure(
+                    T, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit,
+                    nt=q["steps_receive"], tol=tol,
+                )  # fmt: skip
+            else:
+                hybrid_simulator(
+                    mask_idx_trans, sensed, mb, grid, medium, rpn, s.Medium, s.Microbubble, transmit
+                )
         if k:
             pts.append((n, time.perf_counter() - t0))
     ns = np.array([p[0] for p in pts], dtype=float)
