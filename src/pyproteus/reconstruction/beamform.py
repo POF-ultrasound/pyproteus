@@ -297,7 +297,7 @@ def rf_has_native_source(folder: str | PathLike[str] | Sequence[str | PathLike[s
     which selects the staggered source, Q-150), whatever settings or ``compat`` the
     beamformer is given. ``False`` for a MATLAB results folder, and for a transducer
     placed on the grid (``TransducerOnGrid``): its points snap to grid nodes, so the
-    half-cell shift does not reach the source (B-338).
+    native source does not shift them (B-338).
     """
     from .rf_data import _rf_set
 

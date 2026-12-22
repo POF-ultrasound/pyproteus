@@ -93,7 +93,7 @@ def test_the_rf_file_decides_not_the_ambient_mode(tmp_path, monkeypatch, which) 
 
 @pytest.mark.parametrize("group", ["Transducer", "SimulationParameters"])
 def test_native_transducer_on_the_grid_keeps_the_correction(tmp_path, group) -> None:
-    """On-grid points snap to nodes: the native half-cell shift does not reach the source."""
+    """The native source does not shift on-grid points, so DAS still corrects dx/(2c)."""
     data, path, _ = write_case(tmp_path)
     S = load_settings_mat(path)
     name = "OnGrid" if group == "Transducer" else "TransducerOnGrid"
@@ -110,8 +110,11 @@ def _lag(x: np.ndarray, ref: np.ndarray, dt: float, up: int = 64) -> float:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("mode", ["matlab", "native"])
-def test_depth_of_a_point_target_with_the_kwave_source(tmp_path, mode) -> None:
+@pytest.mark.parametrize(
+    ("mode", "on_grid", "finer"),
+    [("matlab", 0, 1), ("native", 0, 1), ("native", 1, 1), ("native", 1, 1.37)],
+)  # at 1.37 x the PPW a shifted on-grid source would snap a whole cell away
+def test_depth_of_a_point_target_with_the_kwave_source(tmp_path, mode, on_grid, finer) -> None:
     """The correction equals the head start of the mode's k-Wave transmit, so depth is right.
 
     Reference: the exact field of the integration points. The time left over, times
@@ -136,6 +139,8 @@ def test_depth_of_a_point_target_with_the_kwave_source(tmp_path, mode) -> None:
     s.Medium.AttenuationA = 0.0
     s.Medium.BonA = 0.0
     s.Transducer.ElevationFocus = np.inf
+    s.SimulationParameters.TransducerOnGrid = on_grid
+    s.SimulationParameters.PointsPerWavelength *= finer
     s = update_derived_settings(refresh_settings(s))
     setup = setup_run(s, tmp_path, tmp_path / "out", check_ground_truth=False)
     prep = prepare_simulation(setup)
@@ -169,7 +174,10 @@ def test_depth_of_a_point_target_with_the_kwave_source(tmp_path, mode) -> None:
     early = -_lag(p, np.asarray(exact)[0], dt)
 
     sim = {"SamplingRate": 1 / dt, "GridSize": grid.dx, "HybridSimulation": True}
-    axis = das_time_axis(1, sim, s.Transducer, s.Transmit, c, native_source=mode == "native")
+    RFWriter(tmp_path / "rf.h5", settings=s, sequence=("pulse",), num_frames=1)
+    native_source = rf_has_native_source(tmp_path / "rf.h5")  # from the settings of the run
+    assert native_source is (mode == "native" and not on_grid)
+    axis = das_time_axis(1, sim, s.Transducer, s.Transmit, c, native_source=native_source)
     correction = float(axis[0]) + beamform.time_to_peak(s.Transmit, s.Transducer)
     depth_error = (correction - early) * c / 2
     assert abs(depth_error) < 0.35 * grid.dx / 4

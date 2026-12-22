@@ -41,7 +41,8 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   the values you choose (B-337).
 - Native images are at the right depth: DAS no longer corrects a half-cell delay that the native source
   does not have (`dx/4`, 26 µm at 6 points per wavelength). The mode stored in the RF file decides;
-  `"matlab"` images are unchanged. Native RF files only need beamforming again (B-338).
+  `"matlab"` images are unchanged. Native RF files only need beamforming again, except runs with
+  `TransducerOnGrid`: their source could sit a whole cell off and is fixed too, so simulate them again (B-338).
 
 ### Parity status
 - Every ported function has an oracle test (same inputs through MATLAB and Python); measured error
