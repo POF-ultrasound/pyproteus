@@ -41,6 +41,10 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   the values you choose (B-337).
 - **Frames without bubbles**: when all bubbles of a frame are outside the grid, its RF is the transmit and
   tissue echo (the hybrid path crashed, B-331); a warning says so when this holds for every frame.
+- **Curved-array source scale** (`compat = "native"` only): a curved array transmits over `ElementWidth`
+  instead of the full pitch (Q-244), so its field is weaker by `ElementWidth/Pitch`. Restart native runs
+  with a curved array that were started before this change: `pyproteus run` refuses to resume their RF,
+  but `main_RF(continue_=True)` and existing pressure maps are not checked.
 
 ### Parity status
 - Every ported function has an oracle test (same inputs through MATLAB and Python); measured error

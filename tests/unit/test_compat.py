@@ -380,3 +380,83 @@ def test_native_cpu_receive_is_exact() -> None:
     with compat_mode("native"):
         assert _gridded_receive(None, "double") is False
         assert _gridded_receive(True, "double") is True  # explicit faster path
+
+
+def test_q244_curved_source_scale() -> None:
+    from pyproteus.acoustic import get_transducer_integration_points
+    from pyproteus.transducer import source_scale
+
+    grid = types.SimpleNamespace(dx=1e-4, dy=1e-4, dz=1e-4)
+    base = {"NumberOfElements": 6.0, "Pitch": 4e-4, "ElementWidth": 3e-4, "ElementHeight": 1e-3}
+    curved = Transducer(Configuration="Curved", Radius=0.05, IntegrationDensity=1.5, **base)
+    linear = Transducer(Configuration="Linear", IntegrationDensity=1.5, **base)
+    assert source_scale(curved) == pytest.approx(0.75) and source_scale(linear) == 1.0
+
+    m = get_transducer_integration_points(curved, grid)
+    with compat_mode("native"):
+        n = get_transducer_integration_points(curved, grid)
+        off = get_transducer_integration_points(curved, grid, curved_source_scale=False)
+        lin = get_transducer_integration_points(linear, grid)
+    np.testing.assert_array_equal(n.integration_points, m.integration_points)
+    assert n.integration_weights == pytest.approx(0.75 * m.integration_weights, rel=1e-14)
+    assert off.integration_weights == m.integration_weights  # explicit wins
+    assert (
+        lin.integration_weights
+        == get_transducer_integration_points(linear, grid).integration_weights
+    )
+    # Both shapes now radiate over the same area:
+    area = [T.integration_weights * T.integration_points[..., 0].size for T in (n, lin)]
+    assert area[0] == pytest.approx(area[1], rel=1e-12)
+
+    for w in (0.0, -1e-4, 4.1e-4, float("nan")):
+        bad = curved.copy_struct()
+        bad.ElementWidth = w
+        with pytest.raises(ValueError, match="A curved array needs 0 < Transducer"):
+            get_transducer_integration_points(bad, grid, curved_source_scale=True)
+        get_transducer_integration_points(bad, grid)  # unused under "matlab"
+
+
+def _tiny_curved(compat: str) -> Settings:
+    pytest.importorskip("kwave")
+    from pathlib import Path
+
+    from pyproteus.config import load_settings_json, refresh_settings
+    from pyproteus.estimate import resolve_settings
+
+    s = load_settings_json(Path(__file__).parent / "data" / "main_rf_tiny.json")
+    T = s.Transducer
+    T.Configuration, T.Radius, T.ElementWidth = "Curved", 0.03, 0.5 * float(np.squeeze(T.Pitch))
+    s.compat = compat
+    return resolve_settings(refresh_settings(s))  # domain and pulse of the curved array
+
+
+def test_q244_reaches_the_run_and_the_estimate() -> None:
+    """``Settings.compat`` alone scales the weights the source uses, and nothing else."""
+    from pyproteus.acoustic.main import prepare_simulation
+    from pyproteus.estimate import _setup, estimate_memory
+
+    m, n = (prepare_simulation(_setup(_tiny_curved(c))).transducer for c in ("matlab", "native"))
+    assert n.integration_weights == pytest.approx(0.5 * m.integration_weights, rel=1e-12)
+    np.testing.assert_array_equal(n.integration_points, m.integration_points)
+
+    for c in ("matlab", "native"):
+        s = _tiny_curved(c)
+        s.Transducer.ElementWidth = 1.5 * float(np.squeeze(s.Transducer.Pitch))
+        if c == "matlab":
+            estimate_memory(s)
+        else:
+            with pytest.raises(ValueError, match="A curved array needs 0 < Transducer"):
+                estimate_memory(s)
+
+
+def test_q244_run_identity() -> None:
+    """Only native runs with a curved array get a new identity (no resume across the change)."""
+    from pyproteus.jobs.runner import _identity_options
+
+    options = {"pml_rounding": "floor", "compat": "native", "rng": "numpy"}
+    curved = _tiny_curved("native")
+    linear = _tiny_curved("native")
+    linear.Transducer.Configuration = "Linear"
+    assert _identity_options(options, curved, "native") == {**options, "curved_source_scale": True}
+    assert _identity_options(options, linear, "native") == options
+    assert _identity_options(options, curved, "matlab") == {"pml_rounding": "floor"}

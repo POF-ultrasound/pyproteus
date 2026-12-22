@@ -3,6 +3,10 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Curved-array source scale (Q-244, native)
+- Ported the PROTEUS `revamp` scaling (4cda22c, ac5313f): new compat option `curved_source_scale` (native on) scales the integration weights of a curved array by `ElementWidth/Pitch` (`transducer.source_scale`). `"matlab"` unchanged (oracle 8d37938). Found while testing a new C1-6D characterization.
+- Review: the run identity of native curved runs records the option, so `jobs.run` refuses to resume RF computed without it (`main_RF(continue_=True)` and existing pressure maps are not checked: restart them, see the changelog); `estimate` builds the integration points in the compat mode of the settings, so it checks `ElementWidth` as the run does.
+
 ## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
 - B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.
 

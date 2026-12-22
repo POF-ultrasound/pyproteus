@@ -10,7 +10,8 @@ Conventions (x axial, y lateral, z elevation), as in PROTEUS:
 * Curved array (``Transducer.Configuration == 'Curved'``): the elements are a
   uniform subdivision of an arc of radius R, without kerf. Element i (1-based)
   has its normal at ``theta_i = p*(i - (N+1)/2)/R`` from the x axis and spans
-  ``theta_i -/+ p/(2R)``, p the pitch. ``Transducer.ElementWidth`` is not used.
+  ``theta_i -/+ p/(2R)``, p the pitch. ``Transducer.ElementWidth`` is not used
+  here; it sets the transmitting fraction, :func:`source_scale` (Q-244).
   The two outer edges of the array lie at x = 0, so the centre of curvature is
   at ``x = -R*cos(N*p/(2R))`` and the apex (centre of the array surface) at
   ``x = R - R*cos(N*p/(2R))``.
@@ -30,7 +31,7 @@ import numpy as np
 
 from ._fields import configuration_is, element_count, field, scalar
 
-__all__ = ["ElementGeometry", "get_element_geometry", "is_curved"]
+__all__ = ["ElementGeometry", "get_element_geometry", "is_curved", "source_scale"]
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,9 @@ class ElementGeometry:
         the element normals with the x axis [rad]; 1-D arrays of length N
         (``El.x``, ``El.y``, ``El.theta``, N×1 in MATLAB).
     width
-        Width of each element along the array surface [m] (``El.width``).
+        Width of the surface modelled for each element, along the array surface
+        [m] (``El.width``; ``El.span`` in later PROTEUS versions): the pitch for
+        a curved array, ``ElementWidth`` for a linear one.
     radius
         Radius of curvature, ``inf`` for a linear array [m] (``El.Radius``).
     apex
@@ -155,3 +158,27 @@ def get_element_geometry(transducer: Any) -> ElementGeometry:
         center=-math.inf,
         theta_max=0.0,
     )
+
+
+def source_scale(transducer: Any) -> float:
+    """Fraction of the modelled element surface that transmits (``El.sourceScale``).
+
+    1 for a linear array: the kerf is left out of its geometry. For a curved
+    array each element is modelled over one pitch, and only
+    ``ElementWidth/Pitch`` of it transmits, so the radiating area is ``N*w*H``
+    for both shapes. This corrects the model; it is not the fill fraction of
+    the probe, ``N*w/((N-1)*p + w)``, which must not be applied to the source.
+
+    Raises ``ValueError`` for a curved array unless ``0 < ElementWidth <= Pitch``
+    (``get_element_geometry:invalidElementWidth``).
+    """
+    if not is_curved(transducer):
+        return 1.0
+    p = scalar(transducer, "Pitch")
+    w_value = field(transducer, "ElementWidth")
+    if w_value is None:
+        raise ValueError("Transducer has no field ElementWidth")  # MATLAB: reference error
+    w = np.asarray(w_value, dtype=np.float64)
+    if not (w.size == 1 and (w > 0).all() and (w <= p).all()):
+        raise ValueError("A curved array needs 0 < Transducer.ElementWidth <= Transducer.Pitch.")
+    return float(w.reshape(())) / p

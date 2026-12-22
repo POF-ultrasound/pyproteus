@@ -659,6 +659,7 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | Q-84 | `PDI = 0` gives NaN (`gaussian_distribution`) | none | raise | follows `compat`; shared configurable radius grid: 1.1, S |
 | Q-120 | 0 at the table's right end (`calc_surface_tension`) | precision (measure zero) | `>=` | follows `compat` |
 | Q-150 | no staggered-grid shift without `SourceType` (`define_source_transducer`) | precision (half cell) | `'dipole'` by default | follows `compat` |
+| Q-244 | curved array transmits over the full pitch (`get_transducer_integration_points`) | precision (transmit amplitude, `Pitch/ElementWidth`) | weights scaled by `ElementWidth/Pitch`, as PROTEUS `revamp` | follows `compat` |
 | Q-170 | self-sense delta with the global period (`compute_self_sense_pressure`) | precision (≈ 0.2 %) | local grid's period | follows `compat` |
 | Q-50, Q-121 | stacked batch ODE (`step_control="shared"`) | precision (batch dependence) | `"independent"` | already default; remove the option in 1.1, S |
 | self-sense | one k-Wave run per bubble per interaction (`self_sense="strict"`) | speed (N_int × runs) | impulse responses (D-27) | already default; remove in 1.1, S |

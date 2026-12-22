@@ -109,7 +109,7 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Behaviour: case-sensitive exact match; `'curved'`, `'RCA'` (RC6gV) or a missing field give the linear geometry (elements at x = 0, `ElementWidth` used, `Radius` ignored).
 - Ported in: `pyproteus.transducer.get_element_geometry`.
 - Test: `tests/oracle/test_transducer_geometry.py::test_fixed_cases[other]`, `test_catalogue_transducers[RC6gV]`.
-- Note: a curved array ignores `ElementWidth` (element width = pitch, no kerf); that is PROTEUS's documented convention, not a quirk.
+- Note: the geometry of a curved array ignores `ElementWidth` (each element spans one pitch, no kerf); that is PROTEUS's documented convention, not a quirk. Its effect on the transmit amplitude is Q-244.
 - Planned fix (proposal for after parity; changes results for misspelt values): an enumerated, validated `Configuration` and an explicit RCA geometry. One test, `transducer.is_curved`, keeps the rule in one place meanwhile.
 - 1.1 (D-41): **drop in 1.1** · cost: none (misspelt configuration gives a linear array) · native: enumerated, validated `Configuration` and an RCA geometry · 1.1 work, effort M (API change; RCA geometry is new code).
 
@@ -226,3 +226,11 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Fixed upstream: PROTEUS `revamp` branch (PROTEUS-SIM/PROTEUS#9, commits 041e4bd and b18526e, 2026-12-14). After review (R. Zorgdrager), one pixel mask instead of a per-element plane test: pixels on or behind the transducer face keep no element (on or inside the circle of curvature for a curved array, at or above the element plane for a linear one; `X <= 0` in `compute_das_matrix`). The oracle (8d37938) keeps the old rule.
 - 1.1 (D-41): **drop in 1.1** · cost: precision (DAS pixels on the transducer face) · native: the upstream face mask in both beamformers — **implemented** (`das_face_mask`, also the Q-102 planned fix).
 - Test: `tests/unit/test_reconstruction.py::test_pixels_on_the_transducer_face`, `tests/unit/test_compat.py::test_q102_q243_and_linear_interpolation_in_the_reference_das_matrix`; no oracle test (ulp tie, D-12). The real-data DAS gate (`tools/v1/cases.py`) leaves out pixels at depth exactly 0.
+
+## Q-244 — a curved array transmits over the full pitch, kerf included
+- MATLAB: `acoustic-module/get_transducer_integration_points.m` (oracle commit 8d37938): the weights of a curved array cover one pitch per element and `ElementWidth` is unused, while a linear array transmits over `ElementWidth` only.
+- Behaviour: the transmit source of a curved array is too strong by `Pitch/ElementWidth` (5 % for the shipped C1-6D). Receive is unaffected: `compute_RF` normalises the weights.
+- Ported in: `pyproteus.acoustic.get_transducer_integration_points`.
+- Fixed upstream: PROTEUS `revamp` branch (commits 4cda22c and ac5313f): the weights are scaled by `El.sourceScale = ElementWidth/Pitch`, and `0 < ElementWidth <= Pitch` is required.
+- 1.1 (D-41): **drop in 1.1** · cost: precision (transmit amplitude of curved arrays) · native: the upstream scaling — **implemented** (`curved_source_scale`, `transducer.source_scale`).
+- Test: `tests/unit/test_compat.py::test_q244_curved_source_scale`, `test_q244_reaches_the_run_and_the_estimate`, `test_q244_run_identity`.
