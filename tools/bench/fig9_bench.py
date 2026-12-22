@@ -180,6 +180,17 @@ def probes(c, small: bool) -> list:
     return out
 
 
+def free_cupy_cache(device: int) -> None:
+    from pyproteus.acoustic.homogeneous import release_device_memory
+
+    try:
+        import cupy
+    except ImportError:  # CPU
+        return
+    with cupy.cuda.Device(device):
+        release_device_memory(cupy)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, required=True)
@@ -202,6 +213,8 @@ def main() -> None:
         f()
     for r in range(a.rounds):
         for name, n, f in todo:
+            if name == "kwave" or name.startswith("self_sense"):
+                free_cupy_cache(a.device)  # k-Wave is another process: it needs that memory
             t0 = time.perf_counter()
             value = f()
             dt = float(value) if name == "kwave" else time.perf_counter() - t0
