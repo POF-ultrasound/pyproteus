@@ -591,6 +591,14 @@ def setup_run(
                 f'SimulationParameters.BubbleSolver must be "numba" or "numpy", '
                 f"got {sp.BubbleSolver!r}"
             )
+        if sp.BubbleSolver == "numba":  # now, not after the first k-Wave run
+            try:
+                import numba  # noqa: F401
+            except ImportError as err:
+                raise ImportError(
+                    'SimulationParameters.BubbleSolver = "numba" needs Numba: '
+                    f"pip install 'pyproteus[fast]' ({err})"
+                ) from err
         run_param["BubbleSolver"] = sp.BubbleSolver
 
     mb = settings.Microbubble

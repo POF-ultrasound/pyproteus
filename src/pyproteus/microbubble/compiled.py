@@ -261,6 +261,8 @@ def _shell_arrays(shell: Any, n: int) -> tuple[int, np.ndarray, np.ndarray, np.n
     if model == 1:
         return model, par, np.zeros(2), np.array(shell.coeff, dtype=np.float64).reshape(-1)
     if model == 2:
+        if shell.sig.method != "linear":
+            raise ValueError("the compiled solver interpolates the shell table linearly")
         x = np.array(shell.sig.grid, dtype=np.float64).reshape(-1)
         return model, par, x, np.array(shell.sig.values, dtype=np.float64).reshape(-1)
     return model, par, np.zeros(2), np.zeros(2)
@@ -291,6 +293,8 @@ def integrate_bubbles(
         raise ValueError("output times must be strictly increasing, at least two")
     if t.size < 2 or np.any(np.diff(t) <= 0):
         raise ValueError("t must be strictly increasing with at least two points")
+    if p.shape != (n, t.size):  # the kernel does not check bounds
+        raise ValueError(f"p has shape {p.shape}, expected {(n, t.size)}: one row per bubble")
     model, shell_par, table_x, table_y = _shell_arrays(shell, n)
     params, p = np.ascontiguousarray(params, np.float64), np.ascontiguousarray(p, np.float64)
     t, tq = np.ascontiguousarray(t, np.float64), np.ascontiguousarray(tq, np.float64)

@@ -9,14 +9,15 @@ resumable run folder. Every command has `--help`; errors print `error: ...` and 
 
 ```bash
 git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
-conda env create -f environment.yml          # Python 3.12, NumPy, SciPy, h5py, meshio, k-wave-python 0.6.2, ...
+conda env create -f environment.yml          # Python 3.12
 conda activate pyproteus
-pip install -e .                             # installs the `pyproteus` command (also `python -m pyproteus`)
+pip install -e ".[fast,flow]"                # the packages and the `pyproteus` command (also `python -m pyproteus`)
 pip install cupy-cuda12x                     # NVIDIA GPU only (Linux, Windows)
 ```
 
 Needs Python 3.11 to 3.13. CPU runs work on Linux, Windows and macOS (Apple Silicon: CPU); CUDA on Linux and
-Windows. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
+Windows. The extras are optional: `fast` (Numba) compiles the bubble solver of the native mode, which otherwise
+runs with NumPy, many times slower. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
 
 k-Wave runs through k-wave-python's prebuilt C++ binary, fetched on first use. If it does not start:
 macOS needs `sh tools/tracer_bullet/setup_libs.sh` (or `brew install fftw hdf5 zlib libomp`) and

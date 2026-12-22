@@ -70,6 +70,86 @@ def test_starts_at_rest_and_uneven_times() -> None:
     np.testing.assert_allclose(a.R, b.R, rtol=1e-3)
 
 
+def _attempts(engine, pulse, R, monkeypatch, **kw):
+    """Response and attempted steps per bubble."""
+    counts = []
+    if engine == "numba":
+        real = compiled._bubble
+
+        def spy(*a):
+            out = real(*a)
+            counts.append(out[2])
+            return out
+
+        monkeypatch.setattr(compiled, "_bubble", spy)
+        monkeypatch.setattr(compiled, "get_num_threads", lambda: 1)
+    else:
+        real = dynamics.dopri5_batch
+
+        def spy(*a, **k):
+            res = real(*a, **k)
+            counts.extend(res.nsteps + res.nfailed)
+            return res
+
+        monkeypatch.setattr(dynamics, "dopri5_batch", spy)
+    out = _run(engine, R=R, pulse=pulse, **kw)
+    monkeypatch.undo()
+    return out, np.array(counts)
+
+
+def _late_burst(amplitude, t_end, start, n_cycles=2):
+    """Silence (the largest step applies), then a burst with sharp ends (rejected steps)."""
+    t = np.arange(0, t_end, 1 / 250e6)
+    on = (t >= start) & (t < start + n_cycles / F0)
+    p = np.where(on, np.sin(2 * np.pi * F0 * (t - start)), 0.0)
+    return mb.Pulse(t=t, p=amplitude * p[None], tq=t, w=2 * np.pi * F0)
+
+
+@pytest.mark.parametrize(
+    ("amplitude", "t_end", "start"),
+    # Counts that round-off (1e-13 of the drive) does not change; other sharp bursts are not all so.
+    # The fourth needs the 1 % margin of the last step.
+    [
+        (2e3, 8e-6, 5e-6),
+        (1e3, 3e-6, 1e-6),
+        (20e3, 4e-6, 1.7e-6),
+        (20e3, 3.04e-6, 0.6e-6),
+        (0.0, 2e-6, 0.0),
+    ],
+)
+def test_step_for_step_as_numpy(amplitude, t_end, start, monkeypatch) -> None:
+    """The same steps, not only a close solution: largest step, landing, rejections."""
+    pulse, R = _late_burst(amplitude, t_end, start), np.array([2.5e-6])
+    a, na = _attempts("numba", pulse, R, monkeypatch)
+    b, nb = _attempts("numpy", pulse, R, monkeypatch)
+    np.testing.assert_array_equal(na, nb)
+    # round-off reaches the step sizes, and through them the solution (1e-6 of R here)
+    np.testing.assert_allclose(a.R, b.R, rtol=5e-6)
+    # the step budget: exactly enough, then one short, in both
+    for engine in ("numba", "numpy"):
+        _run(engine, R=R, pulse=pulse, max_steps=int(na[0]))
+        with pytest.raises(mb.BubbleIntegrationError, match="steps attempted"):
+            _run(engine, R=R, pulse=pulse, max_steps=int(na[0]) - 1)
+
+
+@pytest.mark.parametrize("samples", [520, 576, 640, 752])
+def test_no_leftover_step(samples, monkeypatch) -> None:
+    """Ten largest steps end a rounding error before the end: no eleventh one (B-202)."""
+    monkeypatch.setattr(dynamics, "INITIAL_STEP", 1e9)
+    pulse, R = _late_burst(0.0, samples / 250e6, 0.0), np.array([2.5e-6])
+    for engine in ("numba", "numpy"):
+        with monkeypatch.context() as m:
+            assert _attempts(engine, pulse, R, m)[1] == [10]
+
+
+def test_drive_must_match_its_times() -> None:
+    p = _pulse()
+    for bad in (p.p[:, :-5], np.hstack([p.p, p.p])):
+        for engine in ("numba", "numpy"):
+            with pytest.raises(ValueError, match="p has"):
+                _run(engine, pulse=mb.Pulse(t=p.t, p=bad, tq=p.tq, w=p.w))
+
+
 def test_result_does_not_depend_on_batch_or_threads() -> None:
     p = _pulse()
     whole = _run("numba")
@@ -132,7 +212,6 @@ def test_which_solver_runs(monkeypatch) -> None:
 
 def test_without_numba(monkeypatch) -> None:
     """Native falls back to the NumPy solver and says so once; asking for it is an error."""
-    monkeypatch.setattr(dynamics, "find_spec", lambda name: None)
     monkeypatch.setitem(sys.modules, "numba", None)  # import numba fails
     monkeypatch.delitem(sys.modules, "pyproteus.microbubble.compiled")
     monkeypatch.delattr(mb, "compiled")
@@ -161,7 +240,9 @@ def test_slopes_match_the_numpy_interpolant() -> None:
     flat = np.repeat(rng.normal(size=20), 3)  # equal neighbours, sign changes
     nan = rng.normal(size=60)
     nan[[0, 30]] = np.nan
-    for y in (rng.normal(size=60), flat, np.zeros(60), np.arange(60.0), nan):
+    steep = np.zeros(60)  # secants of opposite sign and very different size at both ends
+    steep[1], steep[2], steep[-2], steep[-3] = 0.1, -9.0, 0.1, -9.0
+    for y in (rng.normal(size=60), flat, steep, -steep, np.zeros(60), np.arange(60.0), nan):
         got = compiled._slopes(x, y)
         np.testing.assert_allclose(got, pchip_slopes(x, y), rtol=1e-13, atol=1e-15)
     np.testing.assert_allclose(compiled._slopes(x[:2], x[:2]), 1.0)
@@ -210,7 +291,19 @@ def test_setting_reaches_the_solver() -> None:
         simulators.compute_bubble_mass_source = old
 
 
-def test_setting_is_checked_and_kept(tmp_path) -> None:
+def test_setting_needs_numba_at_once(monkeypatch) -> None:
+    from pyproteus.config.json_io import load_settings_json
+    from pyproteus.estimate import _setup
+    from tests.unit.test_jobs import TINY
+
+    s = load_settings_json(TINY)
+    s.SimulationParameters.BubbleSolver = "numba"
+    monkeypatch.setitem(sys.modules, "numba", None)
+    with pytest.raises(ImportError, match=r"pyproteus\[fast\]"):
+        _setup(s)
+
+
+def test_setting_is_checked_and_kept() -> None:
     from pyproteus.config.json_io import load_settings_json, settings_from_json, settings_to_json
     from pyproteus.estimate import _setup
     from tests.unit.test_jobs import TINY

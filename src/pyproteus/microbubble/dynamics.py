@@ -37,7 +37,6 @@ import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cache
-from importlib.util import find_spec
 from typing import Literal
 
 import numpy as np
@@ -386,12 +385,16 @@ def _independent(liquid, shell, eqparam, R0, P_acc, T, tq, wall, max_steps, rati
 
 @cache
 def _has_numba() -> bool:
-    """Numba is installed; warns once when it is not."""
-    if find_spec("numba") is not None:
+    """Numba can be imported; warns once when it cannot (absent, or too old for this NumPy)."""
+    try:
+        import numba  # noqa: F401
+    except ImportError as err:
+        why = str(err)
+    else:
         return True
     warnings.warn(
-        "Numba is not installed: the bubbles are solved with NumPy, the same method but many "
-        "times slower (pip install 'pyproteus[fast]').",
+        f"Numba is not available ({why}): the bubbles are solved with NumPy, the same method but "
+        "many times slower (pip install 'pyproteus[fast]').",
         RuntimeWarning,
         stacklevel=4,
     )
@@ -403,7 +406,7 @@ def _compiled(liquid, shell, eqparam, R0, t, p, T, tq, max_steps, ratio):
         from .compiled import integrate_bubbles
     except ImportError as err:
         raise ImportError(
-            "the compiled bubble solver needs Numba: pip install 'pyproteus[fast]'"
+            f"the compiled bubble solver needs Numba: pip install 'pyproteus[fast]' ({err})"
         ) from err
 
     sh = _broadcast_shell(shell, R0.size)

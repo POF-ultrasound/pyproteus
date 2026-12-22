@@ -66,11 +66,21 @@ def _pool(n: int) -> ThreadPoolExecutor:
     global _POOL, _POOL_SIZE
     with _LOCK:
         if _POOL is None or n > _POOL_SIZE:
-            if _POOL is not None:
-                _POOL.shutdown(wait=False)
+            # the smaller pool is not shut down: another thread may be about to use it; its
+            # threads end when it is collected
             _POOL = ThreadPoolExecutor(max_workers=n, thread_name_prefix="pyproteus")
             _POOL_SIZE = n
         return _POOL
+
+
+def _forget_pool() -> None:
+    """In a forked child: the parent's pool has no threads here and its lock may be held."""
+    global _POOL, _POOL_SIZE, _LOCK
+    _POOL, _POOL_SIZE, _LOCK = None, 0, threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_forget_pool)
 
 
 def _run(fn: Callable[[Any], T], item: Any) -> T:
