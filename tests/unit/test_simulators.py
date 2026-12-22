@@ -329,6 +329,41 @@ def test_main_rf_frames_without_bubbles(tiny, tmp_path) -> None:
 
 
 @pytest.mark.slow
+def test_main_rf_only_some_pulses_without_bubbles(tiny, tmp_path) -> None:
+    """B-331: bubbles that leave the grid between two pulses; the first pulse is unchanged."""
+    import copy
+
+    from pyproteus.acoustic import main_RF
+    from pyproteus.io.frames import RFFile
+
+    s = copy.deepcopy(tiny[1])
+    s.Acquisition.PulsingScheme = "Pulse inversion"
+    s.Acquisition.NumberOfPulses = 2.0
+    s.Acquisition.NumberOfFrames = 1.0
+    rf = {}
+    for name, shift in (("both", 0.0), ("first", 1.0)):
+        gt = tmp_path / name
+        _write_ground_truth(gt, s, 1, int(s.Microbubble.Number))
+        fsp = scipy.io.loadmat(gt / "FlowSimulationParameters.mat")["FlowSimulationParameters"]
+        fsp["NBPulses"][0, 0] = np.array([[2.0]])
+        scipy.io.savemat(gt / "FlowSimulationParameters.mat", {"FlowSimulationParameters": fsp})
+        pulse = scipy.io.loadmat(gt / "Frame_1.mat")["Frame"]["Pulse1"][0, 0]
+        p1 = {k: pulse[k][0, 0] for k in pulse.dtype.names}
+        p2 = {**p1, "Points": p1["Points"] + shift}
+        scipy.io.savemat(gt / "Frame_1.mat", {"Frame": {"Pulse1": p1, "Pulse2": p2}})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            (f,) = RFFile(main_RF(s, gt, tmp_path / f"out_{name}", verbose=False))
+        rf[name] = f
+    n_mb = int(s.Microbubble.Number)
+    assert [b["radii"].size for b in rf["first"].bubbles] == [n_mb, 0]
+    np.testing.assert_array_equal(rf["first"].rf[0], rf["both"].rf[0])
+    second, with_bubbles = rf["first"].rf[1], rf["both"].rf[1]
+    assert second.shape == with_bubbles.shape and second.dtype == with_bubbles.dtype
+    assert 0 < np.abs(second - with_bubbles).max() < 0.1 * np.abs(second).max()
+
+
+@pytest.mark.slow
 def test_main_rf_gpu_path_end_to_end(tiny, fake_cupy, monkeypatch, tmp_path) -> None:  # noqa: F811
     """B-189: Solver 3DG through main_RF with CuPy (stand-in) propagation and RF.
 
