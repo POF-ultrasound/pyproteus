@@ -658,7 +658,8 @@ into the run's settings (`settings.toml`, the RF file), so DAS of the folder use
 | Q-82 | zero pulses give NaN/Inf (`get_voltage_signal`, `get_pressure_signal`) | none | raise | follows `compat` |
 | Q-84 | `PDI = 0` gives NaN (`gaussian_distribution`) | none | raise | follows `compat`; shared configurable radius grid: 1.1, S |
 | Q-120 | 0 at the table's right end (`calc_surface_tension`) | precision (measure zero) | `>=` | follows `compat` |
-| Q-150 | no staggered-grid shift without `SourceType` (`define_source_transducer`) | precision (half cell) | `'dipole'` by default | follows `compat` |
+| Q-150 | no staggered-grid shift without `SourceType` (`define_source_transducer`) | precision (half cell) | `'dipole'` by default, except on-grid transducers (B-338) | follows `compat` |
+| B-338 (with Q-150) | DAS adds `dx/(2c)` for the uncompensated source (`das_time_axis`) | precision (`dx/4` in depth, 26 µm at PPW 6, if applied to native RF) | term left out for RF of the native source (kept for on-grid transducers) | follows the `compat` stored in the RF file, not the ambient mode |
 | Q-170 | self-sense delta with the global period (`compute_self_sense_pressure`) | precision (≈ 0.2 %) | local grid's period | follows `compat` |
 | Q-50, Q-121 | stacked batch ODE (`step_control="shared"`) | precision (batch dependence) | `"independent"` | already default; remove the option in 1.1, S |
 | self-sense | one k-Wave run per bubble per interaction (`self_sense="strict"`) | speed (N_int × runs) | impulse responses (D-27) | already default; remove in 1.1, S |

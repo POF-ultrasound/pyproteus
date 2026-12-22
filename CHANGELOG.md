@@ -39,6 +39,11 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   pressure with the old pulse) is refused instead of simulated with the old values;
   `pyproteus settings refresh` / `config.refresh_settings` recompute them, and `settings new` writes only
   the values you choose (B-337).
+- Native images are at the right depth: DAS no longer corrects a half-cell delay that the native source
+  does not have (`dx/4`, 26 µm at 6 points per wavelength). The mode stored in the RF file decides;
+  `"matlab"` images are unchanged. Native RF files only need beamforming again, except runs with
+  `TransducerOnGrid`: their source could sit a whole cell off and is fixed too, so simulate them again;
+  resuming or merging their old RF files is refused (B-338).
 - **Frames without bubbles**: when all bubbles of a frame are outside the grid, its RF is the transmit and
   tissue echo (the hybrid path crashed, B-331); a warning says so when this holds for every frame.
 

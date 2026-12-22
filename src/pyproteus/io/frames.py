@@ -333,6 +333,48 @@ def _comparable_settings(settings: Settings) -> str:
     return json.dumps(_settings_doc(settings, RUN_CONTROL_FIELDS), sort_keys=True, allow_nan=True)
 
 
+#: Root attribute of the RF files of native runs with the transducer on the grid (B-338).
+SOURCE_ATTR = "native_on_grid_source"
+
+
+def transducer_on_grid(settings: Settings) -> bool:
+    """Whether the transducer points sit on grid nodes (``Transducer.OnGrid``, which a run
+    sets from ``SimulationParameters.TransducerOnGrid``)."""
+    on_grid = getattr(settings.Transducer, "OnGrid", None)
+    if on_grid is None:
+        on_grid = getattr(settings.SimulationParameters, "TransducerOnGrid", None)
+    return bool(on_grid)
+
+
+def _expected_source(settings: Settings) -> str | None:
+    """Value of :data:`SOURCE_ATTR` for a run of ``settings``; ``None``: no marker needed.
+
+    Before B-338 the native source of an on-grid transducer could sit a whole cell off, with
+    the same settings: those files have no marker. An explicit ``SourceType`` did not change.
+    """
+    native = getattr(settings, "compat", None) == "native"
+    explicit = getattr(settings.Transducer, "SourceType", None) is not None
+    return "unshifted" if native and not explicit and transducer_on_grid(settings) else None
+
+
+def _source_marker(attrs: Mapping[str, Any]) -> str | None:
+    value = attrs.get(SOURCE_ATTR)
+    return None if value is None else str(value)
+
+
+def check_rf_source(path: str | PathLike[str], action: str) -> None:
+    """Refuse (``ValueError``) an RF file whose native on-grid source is not today's (B-338)."""
+    rf_file = RFFile(path)
+    if _source_marker(rf_file.attrs) != _expected_source(rf_file.settings):
+        raise ValueError(f"cannot {action} {rf_file.path}: {_OLD_SOURCE}")
+
+
+_OLD_SOURCE = (
+    "its native run with the transducer on the grid used another transducer source "
+    "(pyproteus before B-338 could place it a grid cell off); simulate it again"
+)
+
+
 def _write_str(group: h5py.Group, name: str, text: str) -> None:
     group.create_dataset(name, data=text, dtype=h5py.string_dtype("utf-8"))
 
@@ -401,7 +443,9 @@ class RFWriter:
     - ``"resume"``: open an existing file written for the same ``settings``
       (ignoring :data:`RUN_CONTROL_FIELDS`), ``sequence`` and ``num_frames``
       (else ``ValueError``), dropping any frame left incomplete by an
-      interrupted run; creates the file if absent. Frames already in the file
+      interrupted run; creates the file if absent. A native run with the
+      transducer on the grid also needs the file's source marker
+      (:data:`SOURCE_ATTR`, B-338). Frames already in the file
       are kept (MATLAB keeps the ``Frame_<m>.mat`` files it does not rewrite).
 
     Each :meth:`write_frame` opens the file, builds the frame group under a
@@ -462,6 +506,8 @@ class RFWriter:
             f.attrs["sequence"] = json.dumps(list(self.sequence))
             for key, value in (attrs or {}).items():
                 f.attrs[key] = _attr(value)
+            if (marker := _expected_source(settings)) is not None:
+                f.attrs[SOURCE_ATTR] = marker
             _write_str(f, "settings", settings_json)
             if flow_simulation_parameters is not None:
                 fsp = json.dumps(tree_to_jsonable(flow_simulation_parameters.to_tree()))
@@ -487,6 +533,8 @@ class RFWriter:
             raise ValueError(
                 f"cannot resume {self.path}: the {', '.join(problems)} differ from this run"
             )
+        if _source_marker(f.attrs) != _expected_source(stored):
+            raise ValueError(f"cannot resume {self.path}: {_OLD_SOURCE}")
 
     def completed_frames(self) -> list[int]:
         """Frame numbers already written (complete groups only), ascending."""
@@ -707,6 +755,8 @@ class RFFileSet:
                 problems.append("number of frames")
             if _comparable_settings(other.settings) != ref:
                 problems.append("settings")
+            if _source_marker(other.attrs) != _source_marker(first.attrs):
+                problems.append("native on-grid transducer sources (B-338)")
             if problems:
                 raise ValueError(
                     f"{other.path} and {first.path} are not from the same run: "
@@ -763,9 +813,12 @@ def merge_rf_files(sources: Any, out: str | PathLike[str]) -> Path:
     Frames are copied as stored (bit-equal), in frame order; file attributes,
     settings and flow parameters come from the first source. ``out`` is written
     under a temporary name and renamed when complete; it may be one of the
-    sources (a previous merge), which is then replaced.
+    sources (a previous merge), which is then replaced. Native on-grid files from
+    before B-338 are refused (``ValueError``).
     """
     rf_set = RFFileSet(sources)
+    for path in rf_set.paths:
+        check_rf_source(path, "merge")
     out = Path(out)
     tmp = out.with_name(out.name + ".partial")
     first = rf_set.files[0].path

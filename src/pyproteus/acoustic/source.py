@@ -190,7 +190,7 @@ def define_source_transducer(
       follows its surface normal.
     * absent: velocity source with the given weights, **no** staggered-grid
       shift (QUIRKS.md Q-150); under ``compat="native"`` (D-41) absent means
-      ``'dipole'``.
+      ``'dipole'``, except for a transducer on the grid (``OnGrid``, B-338).
 
     Divergences (D-15, docs/PARITY.md): the delay is applied on half spectra
     (``rfft``/``irfft``, same result); an unknown ``SeqPulse`` raises
@@ -201,7 +201,10 @@ def define_source_transducer(
     dt = float(grid.dt)
     curved = _struct.config_is(transducer, "Curved")
     source_type = _struct.get(transducer, "SourceType")
-    if source_type is None and is_native("staggered_source"):
+    # On-grid points snap to nodes: a half-cell shift would be a rounding tie (0 or a whole
+    # cell), so the native source leaves them and DAS keeps its dx/(2c) (B-338).
+    on_grid = bool(_struct.get(transducer, "OnGrid"))
+    if source_type is None and is_native("staggered_source") and not on_grid:
         source_type = "dipole"
     W = sp.csr_matrix(source_weights)
     mask_idx = np.asarray(source_mask_idx, dtype=np.intp).reshape(-1)

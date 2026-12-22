@@ -176,7 +176,7 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Ported in: `pyproteus.acoustic.define_source_transducer` (absent `SourceType` reproduced).
 - Test: `tests/oracle/test_source.py::test_define_source_transducer[*-absent]` (MATLAB parity; mask equals the sensor mask), `tests/unit/test_sensor_source.py::test_source_types_and_masks`.
 - Planned fix (after parity, proposal): default `SourceType` to `'dipole'` (with the shift) or `'monopole'`; changes the transmitted field by a half-cell (≈ λ/(2·PPW)) offset and the corresponding arrival times.
-- 1.1 (D-41): **drop in 1.1** · cost: precision (source half a cell off; arrival times shift by ≈ dx/(2c)) · native: absent `SourceType` means `'dipole'` (staggered shift) — **implemented** (`staggered_source`).
+- 1.1 (D-41): **drop in 1.1** · cost: precision (source half a cell off; arrival times shift by ≈ dx/(2c)) · native: absent `SourceType` means `'dipole'` (staggered shift) — **implemented** (`staggered_source`); DAS then leaves out its `dx/(2c)` (B-338).
 
 ## Q-210 — `draw_random_radii`: a zero-probability first radius still anchors the first interval; the sum check is one-sided
 - MATLAB: `streamline-module/private/draw_random_radii.m:19-30` (oracle commit 8d37938).

@@ -106,8 +106,8 @@ A top-level `compat = "matlab"` (written by `settings new`; the default when abs
 behaviour pyproteus copies from MATLAB PROTEUS v1.1.0, so results match MATLAB within the parity
 classes (`docs/parity-report.md`). `compat = "native"` uses the native alternatives instead: the PML
 keeps the last grid point (Q-90), DAS samples linearly and times the pulse peak from 0 (Q-100, Q-102),
-the medium draws use a NumPy generator, the transducer source gets its staggered-grid shift (Q-150),
-the self-sense uses the local grid's period (Q-170), and inputs MATLAB accepts silently (unknown
+the medium draws use a NumPy generator, the transducer source gets its staggered-grid shift (Q-150;
+DAS of the RF file accounts for it, B-338), the self-sense uses the local grid's period (Q-170), and inputs MATLAB accepts silently (unknown
 tissue, transducer or liquid names, pulses without amplitude, `PDI = 0`) raise. Results change by
 these fixes; the full list with costs is in `docs/PARITY.md` ("compat inventory"). `run --compat` and
 `estimate --compat` override the file; options given explicitly in Python win over both. 1.1 drops

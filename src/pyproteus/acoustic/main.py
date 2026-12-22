@@ -276,6 +276,12 @@ def prepare_rf_run(
     ``recording_dir`` as ``first_<pulse>_{mb,trans}.npy`` files there, read per
     frame (not in PROTEUS, which keeps the whole recording in memory).
     ``recording_block_bytes`` bounds the memory used to write them.
+
+    Writing the frames with your own :class:`~pyproteus.io.frames.RFWriter`: set
+    ``Settings.compat = "native"`` for a native run instead of relying on
+    :func:`~pyproteus.config.compat.compat_mode`. The file's stored ``compat`` tells the
+    beamformer which source was used (B-338); without it the RF counts as ``"matlab"``.
+    :func:`main_RF` and :func:`pyproteus.jobs.run` store it themselves.
     """
     with compat_mode(setup.settings.compat):
         return _prepare_rf_run(

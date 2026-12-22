@@ -3,6 +3,11 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Native images at the right depth (phasec/native-depth-offset, B-338)
+- DAS no longer adds `dx/(2c)` for RF simulated with the native source; the RF file's stored settings decide. Point target at PPW 6: depth error from timing 27.7 → 2.1 µm (hybrid), 27.3 → 1.7 µm (full); `"matlab"` files beamform as before.
+- Review found that on-grid transducers (`TransducerOnGrid`) never got the half-cell shift but 0 or a whole cell (rounding tie). The native source now leaves them unshifted and DAS keeps its correction: 77.0 → 2.8 µm on a grid that moved them. RF files of such runs from before the fix are refused on resume and merge (`native_on_grid_source` stamp).
+- Study script `tools/v1/native_depth_offset.py` (no MATLAB). `das_time_axis` is the only user of the correction in the package; `tools/m3/q100_far_field.py` and `tools/investigations/q100_analyse.py` study `"matlab"` runs and are left as they are.
+
 ## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
 - B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.
 

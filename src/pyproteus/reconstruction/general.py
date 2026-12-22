@@ -27,6 +27,7 @@ from .beamform import (
     das_time_axis,
     log_compress,
     pixel_axes,
+    rf_has_native_source,
     time_gain_compensation,
 )
 from .das import (
@@ -56,6 +57,7 @@ def initialize_das_parameters(
     Nt: int,
     *,
     proteus_compat: bool = False,
+    native_source: bool = False,
 ) -> tuple[DasRecon, DasTransducer, DasTransmit]:
     """``[Recon, Trans, Tx] = initialize_das_parameters(Medium, SimulationParameters, ...)``.
 
@@ -72,6 +74,9 @@ def initialize_das_parameters(
       centre and radius of curvature;
     * ``Tx``: ``focus = LateralFocus``, ``steer = deg2rad(Angle)``, transmit
       apodization (``Transmit.Apodization`` or ones), ``axis_delay = 0``.
+
+    ``native_source``: the RF was simulated with the native source
+    (:func:`das_time_axis`, B-338).
 
     Raises ``ValueError`` for a configuration other than ``'Linear'`` or
     ``'Curved'`` or an element count different from ``Nelem`` (MATLAB errors).
@@ -95,7 +100,9 @@ def initialize_das_parameters(
         raise ValueError(f"The RF data has {Nelem} elements, the transducer {El.y.size}.")
     alpha_th = np.pi / 6 if is_curved(transducer) else np.pi / 3
 
-    t = das_time_axis(Nt, simulation_parameters, transducer, transmit, c)
+    t = das_time_axis(
+        Nt, simulation_parameters, transducer, transmit, c, native_source=native_source
+    )
 
     recon = DasRecon(x=x, y=y, c=c, t=t, Fs=Fs, alpha_th=alpha_th, apodization="cosine")
     trans = DasTransducer(
@@ -154,7 +161,8 @@ def das_reconstruction_general(
     (PARITY D-21 (amended)). ``cache``: reuse the DAS matrix of an identical call.
     ``compat``: as in :func:`~pyproteus.reconstruction.das_reconstruction` (the
     general matrix has no Q-102 quirk; ``"native"`` changes the sampling, the
-    time to peak and drops pixels on the transducer face, Q-243).
+    time to peak and drops pixels on the transducer face, Q-243). The k-Wave
+    correction follows the RF file's own mode (B-338).
     """
     S = _settings(filename_parameters, folder)
     with compat_mode(compat if compat is not None else S.compat):
@@ -181,6 +189,7 @@ def _das_reconstruction_general(
         Nelem,
         Nt,
         proteus_compat=proteus_compat,
+        native_source=rf_has_native_source(folder),
     )
     tgc = time_gain_compensation(recon.t, S.Medium, float(S.Transmit.CenterFrequency), recon.c)
     face_mask = resolve("das_face_mask")
