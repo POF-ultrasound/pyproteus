@@ -97,6 +97,17 @@ def paper_window_metric(hybrid: np.ndarray, full: np.ndarray, dt: float) -> dict
     return {"median": float(np.median(e)), "min": float(e.min()), "max": float(e.max())}
 
 
+def delay_ns(hybrid: np.ndarray, full: np.ndarray, dt: float) -> float:
+    """Delay of the hybrid AMPI RF in ``PAPER_WINDOW`` that fits the full one best, all channels."""
+    s = slice(int(PAPER_WINDOW[0] / dt), int(PAPER_WINDOW[1] / dt))
+    h, f = (x[0].sum(axis=0)[:, s] for x in (hybrid, full))
+    n = 2 * f.shape[1]
+    cross = (np.fft.rfft(h, n) * np.fft.rfft(f, n).conj()).sum(axis=0)
+    shift = np.arange(-100, 100.5, 0.5) * 1e-9
+    c = (cross * np.exp(2j * np.pi * np.fft.rfftfreq(n, dt) * shift[:, None])).real.sum(axis=1)
+    return float(shift[int(c.argmax())] * 1e9)
+
+
 def _done(run: Path) -> bool:
     return (run / "rf.h5").is_file()
 
@@ -108,8 +119,8 @@ def compare(bundle: Path) -> dict[str, Any]:
         "runs": {},
         "missing": [],
     }
-    for h in cases.FIG10_INHOMOGENEITY:
-        tag = cases.inh_tag(h)
+    half = [("0.0_half_dt", "inh00_half_dt")]  # B-336: not in the paper
+    for key, tag in [(str(h), cases.inh_tag(h)) for h in cases.FIG10_INHOMOGENEITY] + half:
         pair = [bundle / f"run_{m}_{tag}" for m in ("hybrid", "full")]
         if not all(_done(p) for p in pair):
             out["missing"] += [p.name for p in pair if not _done(p)]
@@ -119,9 +130,10 @@ def compare(bundle: Path) -> dict[str, Any]:
         if not np.isclose(dt, dt_f, rtol=1e-12):
             raise ValueError(f"{tag}: dt differs (hybrid {dt}, full {dt_f})")
         gate = gate_index(bundle / f"run_full_{tag}", dt)
-        out["runs"][str(h)] = {
+        out["runs"][key] = {
             **metrics(rh, rf, gate),
             "paper_window": paper_window_metric(rh, rf, dt),
+            "delay_ns": delay_ns(rh, rf, dt),
             "dt": dt,
         }
     return out
@@ -236,10 +248,11 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         print(f"not finished (skipped): {', '.join(res['missing'])}")
     for h, m in res["runs"].items():
         print(
-            f"inhomogeneity {float(h):.2f}: gated {m['combined_gated']:.3e}, "
+            f"inhomogeneity {h}: paper window {m['paper_window']['median']:.3e}, "
+            f"hybrid late by {m['delay_ns']:.1f} ns, gated {m['combined_gated']:.3e}, "
             f"combined {m['combined']:.3e}, pulses {m['pulses']:.3e}"
             f", per pulse {', '.join(f'{e:.3e}' for e in m['per_pulse'])}; "
-            f"paper {res['paper'][h]:g}"
+            f"paper {res['paper'].get(h, '-')}"
         )
     if not a.no_plot:
         plot(a.bundle, res, stem.with_suffix(".png"), a.element)

@@ -30,8 +30,10 @@ def test_fig10_runs(figmods) -> None:
     cases, _ = figmods
     fig = cases.FIGURES["fig10"]
     names = [r.name for r in fig.runs]
-    assert names == [f"{m}_inh{h}" for h in ("00", "02", "05") for m in ("hybrid", "full")]
-    for run in fig.runs:
+    assert names[:6] == [f"{m}_inh{h}" for h in ("00", "02", "05") for m in ("hybrid", "full")]
+    assert names[6:] == ["hybrid_inh00_half_dt", "full_inh00_half_dt"]
+    assert cases.build_settings(fig, fig.runs[6]).SimulationParameters.CFL == 0.15
+    for run in fig.runs[:6]:
         s = cases.build_settings(fig, run)
         hybrid = run.name.startswith("hybrid")
         assert bool(s.SimulationParameters.HybridSimulation) is hybrid
@@ -42,7 +44,7 @@ def test_fig10_runs(figmods) -> None:
         h = float(run.name[-2:]) / 100
         assert s.Medium.Inhomogeneity == h
         # extrema follow the inhomogeneity (compute_sound_speed_extrema)
-        assert s.Medium.SpeedOfSoundMaximum == pytest.approx(max(1540.0 * (1 + 2 * h), 1575.0))
+        assert s.Medium.SpeedOfSoundMaximum == pytest.approx(max(1540.0 * (1 + 2 * h), 1584.0))
         # the MainGUI defaults the paper relies on
         assert s.Transducer.Type == "P4-1" and s.Transducer.NumberOfElements == 96
         assert s.Transmit.CenterFrequency == 2.5e6 and s.Transmit.NumberOfCycles == 2
@@ -63,41 +65,64 @@ def test_fig10_pairs_differ_only_in_pipeline(figmods) -> None:
         assert settings_to_toml(hyb) == settings_to_toml(full)
 
 
-def test_other_figures_build(figmods) -> None:
+def test_image_figures_have_the_papers_settings(figmods) -> None:
     cases, _ = figmods
-    s = cases.build_settings(cases.FIGURES["fig11_brain"], cases.FIGURES["fig11_brain"].runs[0])
-    assert s.Transducer.Type == "L22-14v" and s.Transmit.CenterFrequency == 18e6
-    assert s.Geometry.Folder == "mouse_brain" and s.Microbubble.Number == 500
-    fig = cases.FIGURES["p2_fig4"]
-    poly, mono = (cases.build_settings(fig, r, solver="3DC", ppw=3) for r in fig.runs)
-    assert poly.Transducer.Type == mono.Transducer.Type == "9L-D"
-    assert np.ravel(mono.Microbubble.Distribution.Radii).tolist() == [cases.MONO_RADIUS]
-    assert np.ravel(poly.Microbubble.Distribution.Radii).size > 100
-    assert (
-        poly.SimulationParameters.PointsPerWavelength == 3
-        and poly.SimulationParameters.Solver == "3DC"
-    )
+    built = {
+        (f, r.name): cases.build_settings(cases.FIGURES[f], r)
+        for f in ("fig11_brain", "fig11_renal", "p2_fig4")
+        for r in cases.FIGURES[f].runs
+    }
+    for s in built.values():
+        v = s.Medium.Vessel
+        assert (v.Density, v.SpeedOfSound, v.AttenuationA, v.AttenuationB) == (
+            1060,
+            1584,
+            0.14,
+            1.5,
+        )
+        assert (s.Medium.Density, s.Medium.SpeedOfSound) == (1000, 1540)
+        assert (s.Medium.AttenuationA, s.Medium.AttenuationB) == (0.75, 1.5)
+        assert np.linalg.det(np.asarray(s.Geometry.Rotation, float)) == pytest.approx(1)
+    brain, renal = built["fig11_brain", "brain"], built["fig11_renal", "renal"]
+    assert brain.Transducer.Type == "L22-14v" and brain.Transmit.CenterFrequency == 18e6
+    assert brain.Transmit.AcousticPressure == 500e3 and brain.Microbubble.Number == 500
+    assert renal.Transducer.Type == "9L-D" and renal.Transducer.NumberOfElements == 192
+    assert renal.Transmit.CenterFrequency == 5.3e6 and renal.Microbubble.Number == 2000
+    assert brain.Medium.Inhomogeneity == renal.Medium.Inhomogeneity == 0
+    assert {n for f, n in built if f == "p2_fig4"} == {
+        "poly_10",
+        "mono_10",
+        "poly_1000",
+        "mono_1000",
+    }
+    for (f, n), s in built.items():
+        if f != "p2_fig4":
+            continue
+        assert s.Transducer.Type == "P4-1" and s.Transmit.CenterFrequency == 2.5e6
+        assert s.Medium.Inhomogeneity == 0.02 and s.Microbubble.Number == int(n.split("_")[1])
+        d = s.Microbubble.Distribution
+        r, p = np.ravel(d.Radii), np.ravel(d.Probabilities)
+        mean = (r * p).sum()
+        pdi = np.sqrt(((r - mean) ** 2 * p).sum()) / mean
+        assert p.sum() == pytest.approx(1)
+        if n.startswith("mono"):
+            assert mean == pytest.approx(2.14e-6, rel=1e-3) and pdi == pytest.approx(0.05, rel=1e-2)
+        else:
+            assert pdi > 0.3
+    gts = [r.ground_truth for r in cases.FIGURES["p2_fig4"].runs]
+    assert len(set(gts)) == 4  # positions drawn independently
 
 
-def test_monodisperse_ground_truth_keeps_positions(figmods) -> None:
-    cases, _ = figmods
-    from pyproteus.io.groundtruth import GroundTruth
+def test_fig10_delay(figmods) -> None:
+    _, fig10 = figmods
+    dt = 14e-9
+    t = np.arange(4000) * dt
 
-    n = (3, 1, 4)
-    gt = GroundTruth(
-        positions=np.random.default_rng(0).random((*n, 3)),
-        velocities=np.zeros((*n, 3)),
-        radii=np.full(n, 1.5e-6),
-        stream_numbers=np.ones(n, int),
-        acquisition_times=np.zeros(n[:2]),
-        frame_rate=100.0,
-        time_between_pulses=1e-4,
-        size_distribution=(np.array([0.5, 0.5]), np.array([1e-6, 2e-6])),
-    )
-    mono = cases.FIGURES["p2_fig4"].derived_ground_truths["ground_truth_mono.h5"](gt)
-    np.testing.assert_array_equal(mono.positions, gt.positions)
-    assert np.all(mono.radii == cases.MONO_RADIUS)
-    assert mono.size_distribution[1].tolist() == [cases.MONO_RADIUS]
+    def rf(shift):
+        x = t - 44e-6 - shift
+        return np.tile(np.sin(2 * np.pi * 2.5e6 * x) * np.exp(-((x / 1e-6) ** 2)), (1, 3, 2, 1))
+
+    assert fig10.delay_ns(rf(17e-9), rf(0), dt) == pytest.approx(17, abs=0.5)
 
 
 def test_fig10_metric(figmods) -> None:

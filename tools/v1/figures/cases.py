@@ -4,27 +4,30 @@ Every figure is a set of runs that share one ground truth. Settings are built na
 (``default_settings`` = MainGUI defaults, then the figure's changes; no MATLAB), so a bundle can
 be made on any machine and run with ``pyproteus run`` on a GPU node (``bundle.py``).
 
-Figures (``FIGURES``):
+Figures (``FIGURES``), with the settings of the papers' text, tables and axes (what they don't state
+is a MainGUI default and is listed as an assumption in ``docs/dev/v1-paper-figure.md``). All use the
+blood and tissue of Part I Table II (``PAPER_MEDIUM``; today's PROTEUS defaults differ for blood):
 
-- ``fig10`` — Part I Fig. 10: hybrid vs full pipeline at tissue inhomogeneity 0, 2 and 5 %
-  (renal tree at 25 mm, P4-1 96 elements, 2.5 MHz 2-cycle 200 kPa, 10 polydisperse SonoVue
-  bubbles, amplitude modulation with pulse inversion, λ/8 grid). These are the MainGUI defaults
-  apart from PPW, scheme and inhomogeneity, so the paper's other parameters are PROTEUS's
-  defaults. 6 runs, one ground truth.
-- ``fig11_brain`` — Part I Fig. 11c: mouse-brain arteriole, L22-14v, 500 bubbles (draft
-  parameters: scheme, frames and PPW are not taken from the paper).
-- ``p2_fig4`` — Part II Fig. 4: amplitude-modulation imaging of 10 polydisperse vs 10
-  monodisperse bubbles in the renal tree (draft: 9L-D stands in for the paper's L12-3-class
-  probe, which PROTEUS's catalogue does not have). Two runs; the monodisperse ground truth is the
-  polydisperse one with every radius set to ``MONO_RADIUS`` (same positions).
+- ``fig10``: Part I Fig. 10, hybrid vs full pipeline at tissue inhomogeneity 0, 2 and 5 % (renal
+  tree at 25 mm, P4-1, 2.5 MHz 2-cycle 200 kPa, 10 SonoVue bubbles, amplitude modulation with pulse
+  inversion, λ/8 grid). 6 runs, one ground truth, plus the homogeneous pair at half the time step
+  (``*_half_dt``, not in the paper: B-336's delay should halve).
+- ``fig11_brain``: Part I Fig. 11c, mouse-brain arteriole at 5 mm, L22-14v 18 MHz 500 kPa, 500
+  bubbles, λ/6, homogeneous tissue.
+- ``fig11_renal``: Part I Fig. 11b, renal tree at 9 mm, 9L-D (192 elements) 5.3 MHz 200 kPa, 2000
+  bubbles, homogeneous tissue; λ/6 instead of λ/8 to fit 24 GB.
+- ``p2_fig4``: Part II Fig. 4, renal tree at 52 mm, P4-1 2.5 MHz 200 kPa, 2 % inhomogeneity, 10 and
+  1000 bubbles, polydisperse and monodisperse (2.14 µm, PDI 5 %), positions drawn independently.
+
+The image figures run amplitude modulation: its third pulse alone is the full-aperture single pulse,
+so one run gives both images (``images.py``).
 
 ``scale`` (``bundle.py --ppw``) lowers PPW for a local smoke test of a bundle.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -33,8 +36,20 @@ import numpy as np
 #: RMS(difference)/max of the RF for each (Part I, Fig. 10 text)
 FIG10_INHOMOGENEITY = (0.0, 0.02, 0.05)
 FIG10_PAPER = {0.0: 0.01, 0.02: 0.03, 0.05: 0.30}
-#: monodisperse radius of Part II Fig. 4 (m): SonoVue's mean radius in PROTEUS's defaults
-MONO_RADIUS = 2.14e-6
+#: monodisperse population (Part I Sec. IV): Gaussian, mean radius (m) and std / mean
+MONO_RADIUS, MONO_PDI = 2.14e-6, 0.05
+#: Part I Table II (tissue equals the MainGUI defaults)
+PAPER_MEDIUM = {
+    "Medium.Vessel.Density": 1060.0,
+    "Medium.Vessel.SpeedOfSound": 1584.0,
+    "Medium.Vessel.AttenuationA": 0.14,
+    "Medium.Vessel.AttenuationB": 1.5,
+}
+AM = {
+    "Acquisition.PulsingScheme": "Amplitude modulation",
+    "Acquisition.NumberOfPulses": 3.0,
+    "Acquisition.NumberOfFrames": 1.0,
+}
 
 
 def inh_tag(h: float) -> str:
@@ -50,7 +65,7 @@ class Run:
 
     name: str
     edit: dict[str, Any]  # dotted MATLAB field name → value
-    ground_truth: str = "ground_truth.h5"
+    ground_truth: str = "ground_truth.h5"  # runs with the same name share the bubbles
 
 
 @dataclass
@@ -59,23 +74,23 @@ class Figure:
     geometry: str
     base: dict[str, Any]  # dotted field → value, applied to every run
     runs: list[Run]
-    flow_seed: int = 10  # seed of ``pyproteus streamlines``
+    flow_seed: int = 10  # seed of ``pyproteus streamlines`` (+1 per further ground truth)
     seed: int = 7  # acoustic medium seed of ``pyproteus run`` (same for every run)
-    #: extra ground truths derived from the first: file name → function(GroundTruth) → GroundTruth
-    derived_ground_truths: dict[str, Callable[[Any], Any]] = field(default_factory=dict)
     note: str = ""
 
 
-def _mono(gt: Any) -> Any:
-    from dataclasses import replace
+def mono_distribution() -> dict[str, Any]:
+    """Settings of the monodisperse population, on the radii of the default distribution."""
+    from pyproteus.config import default_settings
 
-    radii = np.full_like(gt.radii, MONO_RADIUS)
-    return replace(
-        gt,
-        radii=radii,
-        size_distribution=(np.array([1.0]), np.array([MONO_RADIUS])),
-        settings={**gt.settings, "monodisperse_radius": MONO_RADIUS},
-    )
+    r = np.asarray(default_settings().Microbubble.Distribution.Radii, float).reshape(1, -1)
+    p = np.exp(-0.5 * ((r - MONO_RADIUS) / (MONO_PDI * MONO_RADIUS)) ** 2)
+    return {
+        "Microbubble.Distribution.Radii": r,
+        "Microbubble.Distribution.Probabilities": p / p.sum(),
+        "Microbubble.Distribution.MeanRadius": MONO_RADIUS,
+        "Microbubble.Distribution.PDI": 100 * MONO_PDI,
+    }
 
 
 FIGURES: dict[str, Figure] = {
@@ -83,6 +98,7 @@ FIGURES: dict[str, Figure] = {
         name="fig10",
         geometry="renal_tree",
         base={
+            **PAPER_MEDIUM,
             "SimulationParameters.PointsPerWavelength": 8.0,
             "Acquisition.PulsingScheme": "Amplitude modulation with pulse inversion",
             "Acquisition.NumberOfPulses": 3.0,
@@ -98,6 +114,17 @@ FIGURES: dict[str, Figure] = {
             )
             for h in FIG10_INHOMOGENEITY
             for mode in ("hybrid", "full")
+        ]
+        + [
+            Run(
+                f"{mode}_inh00_half_dt",
+                {
+                    "SimulationParameters.HybridSimulation": mode == "hybrid",
+                    "Medium.Inhomogeneity": 0.0,
+                    "SimulationParameters.CFL": 0.15,  # default 0.3
+                },
+            )
+            for mode in ("hybrid", "full")
         ],
         note="paper: RMS(hybrid - full)/max = 1 %, 3 %, 30 % at inhomogeneity 0, 2, 5 %",
     ),
@@ -105,47 +132,59 @@ FIGURES: dict[str, Figure] = {
         name="fig11_brain",
         geometry="mouse_brain",
         base={
+            **PAPER_MEDIUM,
+            **AM,
             "Transducer.Type": "L22-14v",
+            "Transmit.AcousticPressure": 500e3,
+            "Medium.Inhomogeneity": 0.0,
             "Microbubble.Number": 500.0,
             "SimulationParameters.PointsPerWavelength": 6.0,
-            "Acquisition.PulsingScheme": "Pulse inversion",
-            "Acquisition.NumberOfPulses": 2.0,
-            "Acquisition.NumberOfFrames": 1.0,
-            "Geometry.startDepth": 3e-3,
+            "Geometry.startDepth": 5e-3,
+            # vessel axis along the array, inlet at positive lateral (published image)
+            "Geometry.Rotation": np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]]),
         },
         runs=[Run("brain", {})],
-        note="draft parameters (scheme, frames, PPW, depth): confirm against the paper",
+        note="Part I Fig. 11c; pulsing scheme not stated (single pulse and AM from one run)",
+    ),
+    "fig11_renal": Figure(
+        name="fig11_renal",
+        geometry="renal_tree",
+        base={
+            **PAPER_MEDIUM,
+            **AM,
+            "Transducer.Type": "9L-D",
+            "Transducer.NumberOfElements": 192.0,
+            "Medium.Inhomogeneity": 0.0,
+            "Microbubble.Number": 2000.0,
+            # λ/8 as published is 221 M points, too large for a 24 GB GPU with today's k-Wave
+            "SimulationParameters.PointsPerWavelength": 6.0,
+            "Geometry.startDepth": 9e-3,
+            # inlet at the deep side (published image; which lateral side is a guess)
+            "Geometry.Rotation": np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]]),
+        },
+        runs=[Run("renal", {})],
+        note="Part I Fig. 11b; pulsing scheme not stated (single pulse and AM from one run)",
     ),
     "p2_fig4": Figure(
         name="p2_fig4",
         geometry="renal_tree",
         base={
-            "Transducer.Type": "9L-D",
-            # 22 mm aperture over the 13 mm tree (all 192 elements: 113 M grid points)
-            "Transducer.NumberOfElements": 96.0,
-            "SimulationParameters.PointsPerWavelength": 6.0,
-            "Acquisition.PulsingScheme": "Amplitude modulation",
-            "Acquisition.NumberOfPulses": 3.0,
-            "Acquisition.NumberOfFrames": 1.0,
-            "Geometry.startDepth": 10e-3,
+            **PAPER_MEDIUM,
+            **AM,
+            "Medium.Inhomogeneity": 0.02,
+            "SimulationParameters.PointsPerWavelength": 8.0,
+            "Geometry.startDepth": 52e-3,
         },
         runs=[
-            Run("polydisperse", {}),
             Run(
-                "monodisperse",
-                {
-                    "Microbubble.Distribution.Radii": np.array([[MONO_RADIUS]]),
-                    "Microbubble.Distribution.Probabilities": np.array([[1.0]]),
-                    "Microbubble.Distribution.MeanRadius": MONO_RADIUS,
-                },
-                ground_truth="ground_truth_mono.h5",
-            ),
+                f"{pop}_{n}",
+                {"Microbubble.Number": float(n), **(mono_distribution() if pop == "mono" else {})},
+                ground_truth=f"ground_truth_{pop}_{n}.h5",
+            )
+            for n in (10, 1000)
+            for pop in ("poly", "mono")
         ],
-        derived_ground_truths={"ground_truth_mono.h5": _mono},
-        note=(
-            "draft: 9L-D (96 of 192 elements) instead of an L12-3-class probe; depth and PPW "
-            "not from the paper"
-        ),
+        note="Part II Fig. 4; probe, frequency and pressure as in the neighbouring experiments",
     ),
 }
 

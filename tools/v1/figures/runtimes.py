@@ -15,8 +15,9 @@ only adds time); whiskers go to the median (usual node load). Without it all cos
 bubble ODE from a laptop CPU, the self-sense runs assumed.
 
 PROTEUS values were read off the published figure (about ±10 %): MATLAB, on a Quadro RTX 6000, the
-GPU model of the node used here. Its case is the 1024 x 432 x 270 grid; the number of time steps is
-not published and is scaled here from the Fig. 10 case by depth.
+GPU model of the node used here, for :data:`PUB_FRAMES` frames.
+Its case is the 1024 x 432 x 270 grid; the number of time steps is not published and is scaled here
+from the Fig. 10 case by depth.
 """
 
 from __future__ import annotations
@@ -118,6 +119,7 @@ def units_from_bench(rep: dict, stat) -> Units:
 # ------------------------------------------------------------------ published Fig. 9 [minutes]
 
 N3 = (100, 1000, 10_000)
+PUB_FRAMES = 2  # "two frames were simulated"
 PUB_SEMI = {0: (20, 23, 52), 1: (20, 26, 127), 2: (21, 28, 205), 5: (21, 36, None)}
 PUB_NUM = {0: (50, 52, 71), 1: (98, 300, 2150), 2: (150, 560, None), 5: (300, None, None)}
 PUB_C = {
@@ -187,7 +189,10 @@ def fig9(u: Units, load: Units | None, note: str, png: Path) -> None:
     ticks = ["$10^2$", "$10^3$", "$10^4$"]
 
     def sweep(color, label, pub, **kw):
-        f = [[minutes(PAPER, q, n, **kw) for n in N3] if q else None for q in (u, load)]
+        f = [
+            [minutes(PAPER, q, n, frames=PUB_FRAMES, **kw) for n in N3] if q else None
+            for q in (u, load)
+        ]
         return (label, color, *f, pub)
 
     for a, pubs, colors, hyb, ylim in (
@@ -209,7 +214,7 @@ def fig9(u: Units, load: Units | None, note: str, png: Path) -> None:
     ser = []
     for c, (k, p) in zip((REDS[2], BLUES[1]), PUB_D.items(), strict=True):
         f = [
-            [minutes(PAPER, q, 1000, 1, "Semi" in k, True, n) for n in SCHEMES.values()]
+            [minutes(PAPER, q, 1000, 1, "Semi" in k, True, n, PUB_FRAMES) for n in SCHEMES.values()]
             if q
             else None
             for q in (u, load)
@@ -265,7 +270,7 @@ def overview(u: Units, note: str, png: Path) -> None:
         ],
         loc="upper right", fontsize=9,
     )  # fmt: skip
-    frames = (1, 10, 100, 1000)
+    frames = (PUB_FRAMES, 10, 100, 1000)
     rows = [(100, True), (1000, True), (10_000, True), (1000, False)]
     colors = (REDS[3], REDS[2], REDS[0], BLUES[1])
     w = 0.2
@@ -276,12 +281,12 @@ def overview(u: Units, note: str, png: Path) -> None:
         b.bar(x, v, 0.9 * w, color=c, ec="k", lw=0.7, label=name)
         pub = (PUB_SEMI if hyb else PUB_NUM)[0][N3.index(n)]
         for f, xi, vi in zip(frames, x, v, strict=True):
-            top = max(vi, 1.12 * pub) if f == 1 else vi  # clear of the published marker
+            top = max(vi, 1.12 * pub) if f == PUB_FRAMES else vi  # clear of the published marker
             b.text(
                 xi, top * 1.12, human(vi).replace(" ", "\n"), ha="center", va="bottom", fontsize=8
             )
         b.plot(x[0], pub, "D", ms=6, mfc="w", mec="k", mew=1.2, zorder=5,
-               label="PROTEUS, published (1 frame)" if k == 3 else None)  # fmt: skip
+               label="PROTEUS, published (2 frames)" if k == 3 else None)  # fmt: skip
     b.set(yscale="log", ylim=(5, 3e6), ylabel="Runtime (minutes)", xlabel="Number of frames")
     b.set_xticks(range(4), [f"{f:,}" for f in frames])
     b.set_title(f"(b) Estimated, free GPU{note}, published grid, 1 pulse, 1 worker", loc="left",
@@ -323,7 +328,7 @@ def main(argv: list[str] | None = None) -> None:
     for n in N3:
         print(n, "bubbles, 0 interactions [min]:",
               {("semi" if h else "num", f): f"{minutes(PAPER, u, n, 0, h, frames=f):.1f}"
-               for h in (True, False) for f in (1, 1000)})  # fmt: skip
+               for h in (True, False) for f in (PUB_FRAMES, 1000)})  # fmt: skip
 
 
 if __name__ == "__main__":

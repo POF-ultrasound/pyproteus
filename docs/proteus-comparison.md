@@ -12,9 +12,9 @@ numerical one. GPU: Quadro RTX 6000 (24 GB) in a shared node, the model used for
 | Check | Compared with | Result |
 |---|---|---|
 | [RF on three real geometries](#rf-on-three-real-geometries-gpu) | MATLAB PROTEUS, same settings and bubbles | pass: ≤ 9.4e-7 of the maximum (limit 1e-3) |
-| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | same order and strong rise at 5 %; homogeneous case 6.4 % instead of 1 % (open, B-336) |
-| [Part I Fig. 9](#part-i-fig-9-run-times) | published figure | estimated: hybrid similar (slower at 10,000 bubbles without interactions), full 2–5× faster |
-| [Part I Fig. 11 (brain), Part II Fig. 4](#images-part-i-fig-11-brain-part-ii-fig-4) | bubble positions; not measured against the published images | echoes lie on the bubbles; parameters still to be confirmed |
+| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | 2 and 5 % agree; homogeneous case 6.4 % instead of 1 %, cause known and shared with MATLAB PROTEUS (B-336). Rerun with the paper's blood values pending |
+| [Part I Fig. 9](#part-i-fig-9-run-times) | published figure | estimated: hybrid 0.8× the published time at 100 bubbles, 1.3× at 1000, up to 3.5× at 10,000; full 0.4–0.9× |
+| [Part I Fig. 11 (brain), Part II Fig. 4](#images-part-i-fig-11-brain-part-ii-fig-4) | bubble positions | echoes lie on the bubbles; run with draft settings, reruns with the published ones pending |
 
 ## RF on three real geometries (GPU)
 
@@ -41,18 +41,24 @@ channels:
 | 2 % | 3.3 % (2.0–5.1) | 3 % |
 | 5 % | 27 % (19–37) | 30 % |
 
-The homogeneous case differs because the hybrid echo arrives about 19 ns late. About 17.5 ns of that is explained
-(time-step offsets and the blood path, B-336 in [BUGS.md](dev/BUGS.md)); removing 17.5 ns gives 3.0 %. Whether MATLAB
-PROTEUS shows the same delay on this case has not been checked. The published grid is deeper (1024 against 640 points), and the
-values depend on the random draw of the tissue. Data: [fig10.json](dev/figures/fig10.json). Redo:
-`tools/v1/figures/bundle.py fig10`, `pyproteus run`, `tools/v1/figures/fig10.py <bundle>`.
+**The homogeneous case.** The hybrid echo arrives about 19 ns late. Half a time step (7 ns) and k-Wave's time-step
+error in the attenuation (about 7 ns at this depth) make k-Wave early; blood on the way back, which the hybrid pipeline
+ignores, adds 0–6 ns. For the loudest bubbles this predicts 14–18 ns and we measure 14–16. MATLAB PROTEUS with k-Wave's own
+solver gives the same delay for a single source, and shifting the hybrid signal by the delay brings the difference to
+3.0 %. The published curves show only about 4 ns, which neither code gives; the paper used k-Wave 1.3, not tested here
+(B-336 in [BUGS.md](dev/BUGS.md)).
+
+These runs used the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³), not those of the paper (1584 m/s,
+1060 kg/m³). The published grid is deeper (1024 against 640 points), and the values depend on the random draws of tissue and
+bubbles. Data: [fig10.json](dev/figures/fig10.json). Redo: `tools/v1/figures/bundle.py fig10`, `pyproteus run`,
+`tools/v1/figures/fig10.py <bundle>`.
 
 ## Part I Fig. 9: run times
 
 ![Fig. 9](dev/figures/fig9_paper.png)
 
 The pyproteus bars are **estimates**, not whole runs: measured costs per step, added up as the pipelines use
-them. Bars are the best case seen on the shared node, whiskers its usual load. They leave out start-up, file writing
+them, for 2 frames as published. Bars are the best case seen on the shared node, whiskers its usual load. They leave out start-up, file writing
 and the final RF step. The PROTEUS values were read off the published figure (about ±10 %), and the published
 number of time steps is not given, so it is inferred from the depth.
 
@@ -64,6 +70,10 @@ number of time steps is not given, so it is inferred from the depth.
 
 ## Images: Part I Fig. 11 (brain), Part II Fig. 4
 
+**Draft settings, to be replaced.** These runs show that the chain works up to the image. They used other pressures, depths,
+probes and tissue than the papers; `cases.py` now has the published settings
+([v1-paper-figure.md](dev/v1-paper-figure.md)).
+
 ![Fig. 11 brain](dev/figures/fig11_brain.png)
 
 Mouse-brain arteriole, L22-14v, 500 bubbles, pulse inversion, cropped to the bubbles.
@@ -73,6 +83,5 @@ Mouse-brain arteriole, L22-14v, 500 bubbles, pulse inversion, cropped to the bub
 Ten bubbles in the renal tree, amplitude modulation: SonoVue sizes (left) and all 2.14 µm (right), each image on its own
 40 dB scale. In both, the brightest spot is on a bubble.
 
-These two show that the whole chain works up to the image. They don't reproduce the published images yet: transducer,
-pulses and depths are drafts, listed in [v1-paper-figure.md](dev/v1-paper-figure.md). Redo:
-`tools/v1/figures/bundle.py fig11_brain` or `p2_fig4`, `pyproteus run`, `tools/v1/figures/images.py <bundle>`.
+Redo: `tools/v1/figures/bundle.py fig11_brain`, `fig11_renal` or `p2_fig4`, `pyproteus run`,
+`tools/v1/figures/images.py <bundle>`.

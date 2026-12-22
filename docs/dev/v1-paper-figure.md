@@ -17,21 +17,43 @@ Reproduce all three, on the cluster, in this priority; none is run in PR #63, th
 1. **Part I Fig. 10** (hybrid vs full pipeline, 1 / 3 / 30 %) and **Part I Fig. 7** (radial response of one bubble), first;
 2. then **Part II Fig. 4** (AM imaging of 10 polydisperse vs monodisperse bubbles, renal branch) and **Part I Fig. 11** (brain arteriole, L22-14v).
 
-## Status per figure (1.0 piece C, 2026-12-04)
+## Settings of the published figures (2026-12-22)
+
+From the text, tables and axes of the papers (Part II as in chapter 5 of Blanken's 2024 thesis). `cases.py` uses these.
+
+| | Fig. 10 | Fig. 11b | Fig. 11c | Part II Fig. 4 |
+|---|---|---|---|---|
+| Probe | P4-1 | 9L-D | L22-14v | P4-1 (assumed) |
+| Pulse | 2 cycles, 2.5 MHz, 200 kPa | 5.3 MHz, 200 kPa | 18 MHz, 500 kPa | 2.5 MHz, 200 kPa (assumed) |
+| Scheme | AMPI | not stated | not stated | AM |
+| Vessel, start depth | renal, 25 mm | renal, 9 mm (image) | brain, 5 mm (image) | renal, 52 mm (image) |
+| Bubbles | 10 | 2000 | 500 | 10 and 1000, poly- and monodisperse |
+| Inhomogeneity | 0, 2, 5 % | 0 | 0 | 2 % |
+| Grid | λ/8 | λ/8 (we: λ/6, 24 GB GPU) | λ/6 | λ/8 (assumed) |
+
+- Tissue for all (Table II): 1540 m/s, 1000 kg/m³, 0.75 dB/(MHz^1.5 cm); blood 1584 m/s, 1060 kg/m³,
+  0.14 dB/(MHz^1.5 cm). Today's PROTEUS defaults for blood are 1575, 1055 and 0.15 with exponent 1.21.
+- Part II Fig. 4: the assumed probe, depth and λ/8 give a 1000 × 432 × 270 grid, Part I's deep-imaging grid is
+  1024 × 432 × 270. Two cycles is the default. Monodisperse: 2.14 µm, PDI 5 %.
+- Fig. 11: "not stated" is covered by an AM run, whose full pulse alone is the single-pulse image. The vessels are rotated
+  as in the images; for the renal tree the lateral side is a guess.
+- Fig. 11a needs the pipe flow, which is not shipped.
+- Fig. 9: the same tissue, 7.5 cm deep, 1 cycle, **two frames**.
+
+## Status per figure (1.0 piece C, 2026-12-04; earlier settings)
 
 Scripts in `tools/v1/figures/`: `cases.py` (run definitions), `bundle.py` (settings of every run + shared
 ground truth + vessel files; no MATLAB), `fig07.py`, `fig10.py` (RF metric and figure), `images.py` (DAS images
 with the ground truth), notebook `examples/paper_figures.ipynb`. A bundle runs on any node with the
 `pyproteus run` line of each run in its `runs.json` (`--seed 7 --gridded-receive`, MATLAB's receive rounding).
-The paper PDF could not be read from here (the open-access copy sits behind a bot check), so the parameters
-below come from this file's figure list and PROTEUS's defaults; open questions are listed per figure.
+The settings of each figure, with what the papers leave open, are in the next table.
 
 | Fig. | State | Runs | Grid (with PML) | `estimate` per run (GPU / host) | Expected GPU time per run |
 |---|---|---|---|---|---|
 | I-7 | **done** (local, 0.1 s): R from 2.14 to 3.37 / 0.94 µm, echo spectrum peak 2.1 MHz; MATLAB `main.m` chain on the same pulse: 0.08 (R) / 0.27 (Rdot) of the bubble class | – | – | – | – |
 | I-10 | **done** (2026-12-21): 6.4 / 3.3 / 27 % at 0 / 2 / 5 % | 6 | 640 × 432 × 270 (74.6 M) | 7.8 GB / 15.6 GB hybrid, 7.8 GB / 8.1 GB full | hybrid ~25 min (3 × 5272 steps), full ~30 min (3 × 3028 first-run steps + the bubble runs); budget 1 h each, ~2 h for all six on 3 GPUs |
-| I-11 brain | run done with draft parameters | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | ~20 min (2 × 7057 steps + 500 bubbles); budget 45 min |
-| II-4 | runs done with draft parameters | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | ~20 min (3 × 5619 steps); budget 40 min |
+| I-11 brain | rerun pending (first run: draft parameters) | 1 | 288 × 960 × 180 (49.8 M) | 5.7 GB / 18.9 GB | ~20 min (2 × 7057 steps + 500 bubbles); budget 45 min |
+| II-4 | rerun pending (first runs: draft parameters) | 2 | 648 × 512 × 180 (59.7 M) | 6.3 GB / 12.5 GB | ~20 min (3 × 5619 steps); budget 40 min |
 
 `estimate`'s memory was 1.3–1.7× low on the GPU node (`docs/dev/scaling-benchmark.md`): plan for up to
 13 GB of device memory (fits one 24 GB RTX per run). GPU times: grid points × steps × ~1.2 ns (the node's
@@ -64,16 +86,7 @@ default), so the hybrid − full difference also holds the receive rounding and 
 full pipeline includes; an exact-receive hybrid run (the GPU default, D-31) is the cheap extra that separates
 the first (launch notes).
 
-**Fig. 11 brain, Part II Fig. 4** (`bundle.py fig11_brain | p2_fig4`, then `images.py <bundle>`): draft
-parameters. Brain: L22-14v, 500 bubbles, pulse inversion, PPW 6, 1 frame, 3 mm start depth. Part II Fig. 4:
-9L-D with 96 of its 192 elements stands in for the L12-3-class probe (not in PROTEUS's catalogue; all 192
-elements give 113 M points), amplitude modulation, PPW 6, 10 mm depth; the monodisperse run uses the
-polydisperse ground truth with every radius set to 2.14 µm (same positions). `images.py` overlays the frame's
-bubble positions (`points[:, 0]` axial, `[:, 1]` lateral) on the DAS image; that they land on the vessels is
-checked on the first real run. The mouse-brain arteriole is about 0.3 mm across, so the full L22-14v image shows the 500 crosses as one dot: plot it with `images.py <bundle> --zoom 0.3` (bubbles ± 0.3 mm). Open: transducer, scheme, frames
-and depths from the papers.
-
-**Results (2026-12-22):** all runs are done; figures, numbers and caveats in [proteus-comparison.md](../proteus-comparison.md).
+**Results (2026-12-22):** the first runs are done (Fig. 10 with default blood, the images with draft settings); figures, numbers and caveats in [proteus-comparison.md](../proteus-comparison.md).
 
 ## Part I (numerical methods)
 
