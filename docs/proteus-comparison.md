@@ -12,7 +12,7 @@ numerical one. GPU: Quadro RTX 6000 (24 GB) in a shared node, the model used for
 | Check | Compared with | Result |
 |---|---|---|
 | [RF on three real geometries](#rf-on-three-real-geometries-gpu) | MATLAB PROTEUS, same settings and bubbles | pass: ≤ 9.4e-7 of the maximum (limit 1e-3) |
-| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | 2 and 5 % agree; homogeneous case 6.4 % instead of 1 %, cause known and shared with MATLAB PROTEUS (B-336). Rerun with the paper's blood values pending |
+| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | 2 and 5 % agree; homogeneous case 6.4 % instead of 1 %, mostly a delay that MATLAB PROTEUS also has (B-336). Rerun with the paper's blood values pending |
 | [Part I Fig. 9](#part-i-fig-9-run-times) | published figure | estimated: hybrid 0.8× the published time at 100 bubbles, 1.3× at 1000, up to 3.5× at 10,000; full 0.4–0.9× |
 | [Part I Fig. 11 (brain), Part II Fig. 4](#images-part-i-fig-11-brain-part-ii-fig-4) | bubble positions | echoes lie on the bubbles; run with draft settings, reruns with the published ones pending |
 
@@ -44,8 +44,8 @@ channels:
 **The homogeneous case.** The hybrid echo arrives about 19 ns late. Half a time step (7 ns) and k-Wave's time-step
 error in the attenuation (about 7 ns at this depth) make k-Wave early; blood on the way back, which the hybrid pipeline
 ignores, adds 0–6 ns. For the loudest bubbles this predicts 14–18 ns and we measure 14–16. MATLAB PROTEUS with k-Wave's own
-solver gives the same delay for a single source, and shifting the hybrid signal by the delay brings the difference to
-3.0 %. The published curves show only about 4 ns, which neither code gives; the paper used k-Wave 1.3, not tested here
+solver gives the same delay for a single source, (up to 12 mm, homogeneous). Removing
+17.5 ns from the hybrid signal leaves 3.0 %, still above the published 1 %. The published curves show only about 4 ns, which neither code gives; the paper used k-Wave 1.3, not tested here
 (B-336 in [BUGS.md](dev/BUGS.md)).
 
 These runs used the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³), not those of the paper (1584 m/s,

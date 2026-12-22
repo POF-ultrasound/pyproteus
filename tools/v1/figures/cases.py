@@ -11,7 +11,7 @@ blood and tissue of Part I Table II (``PAPER_MEDIUM``; today's PROTEUS defaults 
 - ``fig10``: Part I Fig. 10, hybrid vs full pipeline at tissue inhomogeneity 0, 2 and 5 % (renal
   tree at 25 mm, P4-1, 2.5 MHz 2-cycle 200 kPa, 10 SonoVue bubbles, amplitude modulation with pulse
   inversion, λ/8 grid). 6 runs, one ground truth, plus the homogeneous pair at half the time step
-  (``*_half_dt``, not in the paper: B-336's delay should halve).
+  (``*_half_dt``, not in the paper: halves the time-step part of B-336's delay).
 - ``fig11_brain``: Part I Fig. 11c, mouse-brain arteriole at 5 mm, L22-14v 18 MHz 500 kPa, 500
   bubbles, λ/6, homogeneous tissue.
 - ``fig11_renal``: Part I Fig. 11b, renal tree at 9 mm, 9L-D (192 elements) 5.3 MHz 200 kPa, 2000
@@ -80,12 +80,16 @@ class Figure:
 
 
 def mono_distribution() -> dict[str, Any]:
-    """Settings of the monodisperse population, on the radii of the default distribution."""
+    """Monodisperse population as MicrobubblesGUI sets type Gaussian: sizes and gas (C4F10)."""
     from pyproteus.config import default_settings
+    from pyproteus.config.models import Gas
+    from pyproteus.microbubble import get_gas_properties
 
     r = np.asarray(default_settings().Microbubble.Distribution.Radii, float).reshape(1, -1)
     p = np.exp(-0.5 * ((r - MONO_RADIUS) / (MONO_PDI * MONO_RADIUS)) ** 2)
     return {
+        "Microbubble.Type": "Gaussian",
+        "Microbubble.Gas": get_gas_properties(Gas(Type="Perfluorobutane")),
         "Microbubble.Distribution.Radii": r,
         "Microbubble.Distribution.Probabilities": p / p.sum(),
         "Microbubble.Distribution.MeanRadius": MONO_RADIUS,
@@ -184,7 +188,7 @@ FIGURES: dict[str, Figure] = {
             for n in (10, 1000)
             for pop in ("poly", "mono")
         ],
-        note="Part II Fig. 4; probe, frequency and pressure as in the neighbouring experiments",
+        note="Part II Fig. 4; frequency and pressure as in the other experiments, 2 cycles assumed",
     ),
 }
 

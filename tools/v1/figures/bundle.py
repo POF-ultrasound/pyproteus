@@ -44,6 +44,13 @@ def run_command(fig: cases.Figure, run: cases.Run, gridded: bool = True) -> str:
     )
 
 
+def plain(v: object) -> object:
+    """JSON form of an edited settings value (array, settings model or scalar)."""
+    if hasattr(v, "model_dump"):
+        return v.model_dump(exclude_none=True)
+    return v.tolist() if hasattr(v, "tolist") else v
+
+
 def main(argv: list[str] | None = None) -> Path:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("figure", choices=sorted(cases.FIGURES))
@@ -109,7 +116,7 @@ def main(argv: list[str] | None = None) -> Path:
                 "name": r.name,
                 "settings": f"{r.name}.toml",
                 "ground_truth": r.ground_truth,
-                "edit": {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in r.edit.items()},
+                "edit": {k: plain(v) for k, v in r.edit.items()},
                 "command": run_command(fig, r),
             }
             for r in fig.runs

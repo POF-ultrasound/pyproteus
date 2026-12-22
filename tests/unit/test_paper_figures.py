@@ -88,6 +88,15 @@ def test_image_figures_have_the_papers_settings(figmods) -> None:
     assert brain.Transmit.AcousticPressure == 500e3 and brain.Microbubble.Number == 500
     assert renal.Transducer.Type == "9L-D" and renal.Transducer.NumberOfElements == 192
     assert renal.Transmit.CenterFrequency == 5.3e6 and renal.Microbubble.Number == 2000
+    assert renal.Transmit.AcousticPressure == 200e3
+    for s, depth, ppw in ((brain, 5e-3, 6), (renal, 9e-3, 6)):
+        assert s.Geometry.startDepth == depth
+        assert s.SimulationParameters.PointsPerWavelength == ppw
+    # depth, lateral of the inlet (vessel frame, from the box centre): deep side; lateral for brain
+    inlet = np.asarray(brain.Geometry.Rotation) @ [0, 0, -1]
+    np.testing.assert_array_equal(inlet, [0, 1, 0])
+    inlet = np.asarray(renal.Geometry.Rotation) @ [1, 0, 0]
+    np.testing.assert_array_equal(inlet, [1, 0, 0])
     assert brain.Medium.Inhomogeneity == renal.Medium.Inhomogeneity == 0
     assert {n for f, n in built if f == "p2_fig4"} == {
         "poly_10",
@@ -100,6 +109,11 @@ def test_image_figures_have_the_papers_settings(figmods) -> None:
             continue
         assert s.Transducer.Type == "P4-1" and s.Transmit.CenterFrequency == 2.5e6
         assert s.Medium.Inhomogeneity == 0.02 and s.Microbubble.Number == int(n.split("_")[1])
+        assert s.Transmit.AcousticPressure == 200e3 and s.Geometry.startDepth == 52e-3
+        assert s.SimulationParameters.PointsPerWavelength == 8
+        gas = "Perfluorobutane" if n.startswith("mono") else "Sulfur hexafluoride"
+        assert s.Microbubble.Gas.Type == gas
+        assert (s.Microbubble.Gas.MolarMass > 0.2) is n.startswith("mono")
         d = s.Microbubble.Distribution
         r, p = np.ravel(d.Radii), np.ravel(d.Probabilities)
         mean = (r * p).sum()
@@ -110,7 +124,7 @@ def test_image_figures_have_the_papers_settings(figmods) -> None:
         else:
             assert pdi > 0.3
     gts = [r.ground_truth for r in cases.FIGURES["p2_fig4"].runs]
-    assert len(set(gts)) == 4  # positions drawn independently
+    assert len(set(gts)) == 4  # one per run, each with its own flow seed
 
 
 def test_fig10_delay(figmods) -> None:
