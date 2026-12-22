@@ -47,6 +47,7 @@ def _rf_file(tmp_path: Path, S, data: Path, compat: str | None) -> Path:
     S = S.model_copy(deep=True)
     S.compat = compat
     out = tmp_path / f"rf_{compat}.h5"
+    out.unlink(missing_ok=True)
     w = RFWriter(out, settings=S, sequence=("pulse",), num_frames=2)
     for frame in iter_rf_source(data):
         w.write_frame(frame.frame, frame.rf, frame.dt)
@@ -88,6 +89,17 @@ def test_the_rf_file_decides_not_the_ambient_mode(tmp_path, monkeypatch, which) 
         other.compat = "native"
         das(data, other, cache=False)
         assert seen == [False]
+
+
+@pytest.mark.parametrize("group", ["Transducer", "SimulationParameters"])
+def test_native_transducer_on_the_grid_keeps_the_correction(tmp_path, group) -> None:
+    """On-grid points snap to nodes: the native half-cell shift does not reach the source."""
+    data, path, _ = write_case(tmp_path)
+    S = load_settings_mat(path)
+    name = "OnGrid" if group == "Transducer" else "TransducerOnGrid"
+    for value, expected in ((0.0, True), (1.0, False)):
+        setattr(getattr(S, group), name, value)
+        assert rf_has_native_source(_rf_file(tmp_path, S, data, "native")) is expected
 
 
 def _lag(x: np.ndarray, ref: np.ndarray, dt: float, up: int = 64) -> float:

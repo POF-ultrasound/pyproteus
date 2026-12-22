@@ -295,14 +295,20 @@ def rf_has_native_source(folder: str | PathLike[str] | Sequence[str | PathLike[s
 
     Read from the settings stored in the pyproteus RF file(s) (``compat = "native"``,
     which selects the staggered source, Q-150), whatever settings or ``compat`` the
-    beamformer is given. ``False`` for a MATLAB results folder.
+    beamformer is given. ``False`` for a MATLAB results folder, and for a transducer
+    placed on the grid (``TransducerOnGrid``): its points snap to grid nodes, so the
+    half-cell shift does not reach the source (B-338).
     """
     from .rf_data import _rf_set
 
     rf_set = _rf_set(folder)
-    return rf_set is not None and bool(
-        resolve("staggered_source", compat=rf_set.settings.compat or "matlab")
-    )
+    if rf_set is None:
+        return False
+    S = rf_set.settings
+    on_grid = _field(S.Transducer, "OnGrid")  # set by the run from TransducerOnGrid
+    if on_grid is None:
+        on_grid = _field(S.SimulationParameters, "TransducerOnGrid")
+    return bool(resolve("staggered_source", compat=S.compat or "matlab")) and not on_grid
 
 
 def _peek(frames):
