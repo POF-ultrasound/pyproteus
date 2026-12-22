@@ -228,7 +228,9 @@ Plan: D-41. Parity confirmed; nothing published yet.
 - [ ] Drop MATLAB parity: "native" the only path, parity-only code and MatlabRNG removed, `.mat` export kept as interop only
 - [ ] MATLAB references out of docstrings (short provenance notes only); Pythonic APIs replace pure ports
 - [ ] Phase B CI gating (below); oracle tests archived, non-gating
-- [ ] Documentation site linked from the repo: tutorials and how-tos, full API reference, workflows, behaviours, limitations, quirks
+- [x] Documentation site skeleton and first content: MkDocs + Material + mkdocstrings (D-44), strict build in CI (workflow `docs`), getting started, user guide per pipeline stage, native and MATLAB-compat builds, API reference, developer guide
+- [ ] TODO: deploy the site to GitHub Pages (release step) and link it from the README; rewrite the MATLAB-compat page as a "differences from MATLAB PROTEUS" page once the MATLAB modes are dropped
+- [ ] Documentation site complete: tutorials and how-tos, full API reference, workflows, behaviours, limitations, quirks
 - [ ] Reference data on Zenodo (versioned); CITATION.cff with software DOI
 - [ ] Trusted publishing to PyPI; tag `v1.1.0`
 - [ ] Short software paper; announce (IUS, k-Wave forum, mailing lists); good first issues

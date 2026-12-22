@@ -41,7 +41,8 @@ flow = ["meshio>=5.3"]
 oracle = ["matlabengine==25.1.*"]
 # Execute the example notebooks (examples/*.ipynb) and their plots.
 notebooks = ["nbclient>=0.10", "nbformat>=5.9", "ipykernel>=6", "matplotlib>=3.8"]
-docs = ["mkdocs-material>=9", "mkdocstrings[python]>=0.25"]
+# Documentation site (mkdocs.yml; `mkdocs build --strict`). MkDocs 2 drops the plugin API Material needs.
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5", "mkdocstrings[python]>=0.25"]
 dev = [
     "meshio>=5.3",
     "pytest>=8",

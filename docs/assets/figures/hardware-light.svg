@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" role="img"><title>Which process and which hardware runs each part of a GPU run</title><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8a8a8a"/></marker></defs><rect width="960" height="500" fill="#ffffff"/><rect x="20" y="40" width="590" height="340" rx="8" fill="#f5f5f5" />
+<text x="36" y="64" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >CPU and system memory</text>
+<rect x="640" y="40" width="300" height="340" rx="8" fill="#f5f5f5" />
+<text x="656" y="64" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >GPU</text>
+<text x="690" y="64" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >only with Solver = &quot;3DG&quot;</text>
+<rect x="36" y="80" width="258" height="284" rx="6" fill="#ffffff" stroke="#8a8a8a" />
+<text x="52" y="104" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Main process</text>
+<text x="52" y="121" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >pyproteus run, once</text>
+<rect x="52" y="134" width="226" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="52" y="134" width="5" height="58" rx="2" fill="#257de0" />
+<text x="66" y="156" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Settings, grid, tissue</text>
+<text x="66" y="175" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >probe, pulse</text>
+<rect x="52" y="204" width="226" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="52" y="204" width="5" height="58" rx="2" fill="#f47230" />
+<text x="66" y="226" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Starts k-Wave</text>
+<text x="66" y="245" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >transmit run of each pulse</text>
+<rect x="52" y="290" width="226" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="52" y="290" width="5" height="58" rx="2" fill="#257de0" />
+<text x="66" y="312" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Merges the parts</text>
+<text x="66" y="331" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >checks, writes the final RF</text>
+<rect x="338" y="96" width="256" height="268" rx="6" fill="#ffffff" stroke="#8a8a8a" />
+<rect x="330" y="88" width="256" height="268" rx="6" fill="#ffffff" stroke="#8a8a8a" />
+<rect x="322" y="80" width="256" height="268" rx="6" fill="#ffffff" stroke="#8a8a8a" />
+<text x="338" y="104" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Workers 1 to N</text>
+<text x="338" y="121" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >one process per range of frames</text>
+<rect x="338" y="134" width="224" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="338" y="134" width="5" height="58" rx="2" fill="#257de0" />
+<text x="352" y="156" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Bubble response</text>
+<text x="352" y="175" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >always NumPy</text>
+<rect x="338" y="204" width="224" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="338" y="204" width="5" height="58" rx="2" fill="#00b894" />
+<text x="352" y="226" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Back to the probe, RF</text>
+<text x="352" y="245" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >NumPy threads, or CuPy</text>
+<rect x="338" y="274" width="224" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="338" y="274" width="5" height="58" rx="2" fill="#f47230" />
+<text x="352" y="296" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Starts k-Wave</text>
+<text x="352" y="315" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >only for full simulation</text>
+<path d="M280 163 L308 163 L308 163 L335 163" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="656" y="134" width="268" height="58" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="656" y="134" width="5" height="58" rx="2" fill="#00b894" />
+<text x="670" y="156" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >CuPy arrays</text>
+<text x="670" y="175" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >propagation, element signals</text>
+<rect x="656" y="230" width="268" height="76" rx="6" fill="#ffffff" stroke="#e4e4e4" />
+<rect x="656" y="230" width="5" height="76" rx="2" fill="#f47230" />
+<text x="670" y="252" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >k-Wave CUDA binary</text>
+<text x="670" y="271" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >separate program; one GPU</text>
+<text x="670" y="287" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >per worker with --devices 0,1</text>
+<text x="656" y="340" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >Without a GPU (Solver = &quot;3DC&quot;) k-Wave</text>
+<text x="656" y="356" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >runs as an OpenMP program on the CPU.</text>
+<path d="M564 233 L622 233 L622 163 L653 163" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M564 303 L622 303 L622 268 L653 268" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="20" y="404" width="920" height="56" rx="8" fill="#ebebeb" />
+<text x="36" y="428" font-size="14" fill="#191919" font-weight="600" text-anchor="start" >Run folder on disk</text>
+<text x="36" y="446" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >resume and status read this</text>
+<text x="240" y="428" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >cache/</text>
+<text x="240" y="446" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >shared stage</text>
+<text x="420" y="428" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >rf_01-06.h5 ...</text>
+<text x="420" y="446" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >one part per worker</text>
+<text x="620" y="428" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >rf.h5</text>
+<text x="620" y="446" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >all frames</text>
+<text x="780" y="428" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >run.json, timing.json</text>
+<text x="780" y="446" font-size="12" fill="#666666" font-weight="400" text-anchor="start" >seed, versions, times</text>
+<rect x="24" y="476" width="12" height="12" rx="2" fill="#257de0" />
+<text x="42" y="486" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" >Python on the CPU</text>
+<rect x="181.9" y="476" width="12" height="12" rx="2" fill="#00b894" />
+<text x="199.9" y="486" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" >NumPy on the CPU or CuPy on the GPU</text>
+<rect x="460.4" y="476" width="12" height="12" rx="2" fill="#f47230" />
+<text x="478.4" y="486" font-size="12.5" fill="#191919" font-weight="400" text-anchor="start" >k-Wave binary, CPU or GPU</text></svg>

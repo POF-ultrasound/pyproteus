@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" role="img"><title>Packages of pyproteus in layers; imports go downwards</title><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8a8d96"/></marker></defs><rect width="960" height="440" fill="#1e2129"/><rect x="16" y="24" width="928" height="80" rx="8" fill="#272b35" />
+<text x="32" y="69" font-size="14" fill="#efefef" font-weight="600" text-anchor="start" >Run</text>
+<rect x="130" y="36" width="262" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="261" y="60" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >cli</text>
+<text x="261" y="78" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >pyproteus command</text>
+<rect x="402" y="36" width="262" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="533" y="60" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >jobs</text>
+<text x="533" y="78" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >workers, resume, merge</text>
+<rect x="674" y="36" width="262" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="805" y="60" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >estimate</text>
+<text x="805" y="78" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >memory and time</text>
+<path d="M533 105 L533 120" fill="none" stroke="#8a8d96" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="16" y="122" width="928" height="80" rx="8" fill="#272b35" />
+<text x="32" y="167" font-size="14" fill="#efefef" font-weight="600" text-anchor="start" >Simulate</text>
+<rect x="130" y="134" width="262" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="261" y="158" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >flow</text>
+<text x="261" y="176" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >CFD, bubble tracks</text>
+<rect x="402" y="134" width="262" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="533" y="158" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >acoustic</text>
+<text x="533" y="176" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >k-Wave runs, RF</text>
+<rect x="674" y="134" width="262" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="805" y="158" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >reconstruction</text>
+<text x="805" y="176" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >delay-and-sum</text>
+<path d="M533 203 L533 218" fill="none" stroke="#8a8d96" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="16" y="220" width="928" height="80" rx="8" fill="#272b35" />
+<text x="32" y="265" font-size="14" fill="#efefef" font-weight="600" text-anchor="start" >Model</text>
+<rect x="130" y="232" width="126" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="193" y="256" font-size="12.5" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >geometry</text>
+<text x="193" y="274" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >vessel mask</text>
+<rect x="266" y="232" width="126" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="329" y="256" font-size="12.5" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >medium</text>
+<text x="329" y="274" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >tissue maps</text>
+<rect x="402" y="232" width="126" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="465" y="256" font-size="12.5" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >transducer</text>
+<text x="465" y="274" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >probe</text>
+<rect x="538" y="232" width="126" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="601" y="256" font-size="12.5" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >transmit</text>
+<text x="601" y="274" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >pulse</text>
+<rect x="674" y="232" width="126" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="737" y="256" font-size="12.5" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >microbubble</text>
+<text x="737" y="274" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >bubble ODE</text>
+<rect x="810" y="232" width="126" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="873" y="256" font-size="12.5" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >io</text>
+<text x="873" y="274" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >HDF5 files</text>
+<path d="M533 301 L533 316" fill="none" stroke="#8a8d96" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="16" y="318" width="928" height="80" rx="8" fill="#272b35" />
+<text x="32" y="363" font-size="14" fill="#efefef" font-weight="600" text-anchor="start" >Base</text>
+<rect x="130" y="330" width="194" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="227" y="354" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >config</text>
+<text x="227" y="372" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >settings, compat</text>
+<rect x="334" y="330" width="194" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="431" y="354" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >numerics</text>
+<text x="431" y="372" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >MATLAB semantics</text>
+<rect x="538" y="330" width="194" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="635" y="354" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >data</text>
+<text x="635" y="372" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >constants</text>
+<rect x="742" y="330" width="194" height="56" rx="6" fill="#1e2129" stroke="#3b404d" />
+<text x="839" y="354" font-size="14" fill="#efefef" font-weight="400" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" >backends</text>
+<text x="839" y="372" font-size="12" fill="#a6a8ae" font-weight="400" text-anchor="middle" >k-Wave adapter</text>
+<text x="32" y="428" font-size="12.5" fill="#a6a8ae" font-weight="400" text-anchor="start" >At load time a package imports only from the rows below it.</text></svg>

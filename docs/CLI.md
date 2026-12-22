@@ -7,28 +7,9 @@ resumable run folder. Every command has `--help`; errors print `error: ...` and 
 
 ## Install
 
-```bash
-git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
-conda env create -f environment.yml          # Python 3.12, NumPy, SciPy, h5py, meshio, k-wave-python 0.6.2, ...
-conda activate pyproteus
-pip install -e .                             # installs the `pyproteus` command (also `python -m pyproteus`)
-pip install cupy-cuda12x                     # NVIDIA GPU only (Linux, Windows)
-```
-
-Needs Python 3.11 to 3.13. CPU runs work on Linux, Windows and macOS (Apple Silicon: CPU); CUDA on Linux and
-Windows. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
-
-k-Wave runs through k-wave-python's prebuilt C++ binary, fetched on first use. If it does not start:
-macOS needs `sh tools/tracer_bullet/setup_libs.sh` (or `brew install fftw hdf5 zlib libomp`) and
-`PYPROTEUS_KWAVE_BINARY=tools/tracer_bullet/bin/kspaceFirstOrder-OMP`; Ubuntu-incompatible Linux needs
-`sh tools/m3/setup_linux_libs.sh` and `PYPROTEUS_KWAVE_BINARY=tools/m3/bin` (B-188, needs glibc 2.35+; the
-CUDA binary a driver 580+). Check the whole install, including workers, resume and the GPU, with
-
-```bash
-python tools/validate_install.py            # about 2 minutes; report in pyproteus_validation_<host>/
-```
-
-(see `docs/dev/hardware-validation.md`).
+See [Install](getting-started/install.md) (moved from this page): `pip install -e .` in the repository installs
+the `pyproteus` command (also `python -m pyproteus`); the k-Wave binary notes and
+`python tools/validate_install.py` are there.
 
 ## Quick start
 
@@ -111,7 +92,8 @@ the self-sense uses the local grid's period (Q-170), and inputs MATLAB accepts s
 tissue, transducer or liquid names, pulses without amplitude, `PDI = 0`) raise. Results change by
 these fixes; the full list with costs is in `docs/PARITY.md` ("compat inventory"). `run --compat` and
 `estimate --compat` override the file; options given explicitly in Python win over both. 1.1 drops
-the MATLAB modes ("native" only).
+the MATLAB modes ("native" only). What each mode does: [Native build](native/index.md) and
+[MATLAB-compat build](matlab-compat/index.md).
 
 ### Commands
 
