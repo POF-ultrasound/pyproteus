@@ -11,10 +11,12 @@ every sample: the minimum is the cost on a (nearly) free node, the median the us
 Blocks, on the Fig. 10 case (P4-1, renal tree domain, PPW 8, single precision):
 
 - ``kwave``: s per time step of the full grid (as ``pyproteus estimate``: slope, without start-up);
-- ``mass_poly``, ``mass_mono``: bubble ODE and mass source, n bubbles over the receive window;
+- ``mass_poly``, ``mass_mono``: bubble ODE and mass source, n bubbles over the one-way
+  window (their length follows the driving pressure, not the propagation window);
 - ``receive``: analytic propagation of n bubbles to the transducer voxels;
 - ``pairs``: analytic propagation from n bubbles to n bubbles (one interaction order);
-- ``self_sense``: local k-Wave runs of n bubbles (numerical pipeline, interactions only).
+- ``self_sense``, ``self_sense_first``: local k-Wave runs of n bubbles (numerical pipeline,
+  interactions only) over the interaction and the one-way window: start-up and cost per step.
 """
 
 from __future__ import annotations
@@ -103,13 +105,13 @@ def medium(c, shape=(1, 1, 1)) -> dict:
     }
 
 
-def mass_source(c, n: int, nt: int, radius: float | None = None):
+def mass_source(c, n: int, radius: float | None = None):
     from pyproteus.acoustic.simulators import _mass_source
 
     pts, radii, drive = bubbles(c, n, radius)
     ms = _mass_source(
-        drive, {"radii": radii}, kgrid(c, nt), c.s.Medium, c.s.Microbubble, c.transmit,
-        "independent", c.rp,
+        drive, {"radii": radii}, kgrid(c, c.q["steps_receive"]), c.s.Medium, c.s.Microbubble,
+        c.transmit, "independent", c.rp,
     )  # fmt: skip
     return pts, ms
 
@@ -129,7 +131,7 @@ def propagate(c, pts, ms, sensors, nt: int) -> None:
     )
 
 
-def self_sense(c, pts, ms, med) -> None:
+def self_sense(c, pts, ms, med, nt: int) -> None:
     from pyproteus.acoustic.full import compute_self_sense_pressure
     from pyproteus.acoustic.simulators import self_sense_support
     from pyproteus.backends.kwave import KGrid
@@ -138,7 +140,7 @@ def self_sense(c, pts, ms, med) -> None:
     vox = voxelize_media_points(pts, c.grid)
     g = c.grid
     compute_self_sense_pressure(
-        KGrid(g.shape, (g.dx, g.dy, g.dz), g.dt, ms.shape[1]),
+        KGrid(g.shape, (g.dx, g.dy, g.dz), g.dt, nt),
         g, vox.index, vox.points, ms, med, self_sense_support(c.s.Medium, c.transmit, g), c.rp,
     )  # fmt: skip
 
@@ -147,7 +149,7 @@ def probes(c, small: bool) -> list:
     """``(name, n, function)``; the mass sources of the propagation probes are made beforehand."""
     from pyproteus import estimate as E
 
-    nt2, nt3 = c.q["steps_bubble_stage"], c.q["steps_receive"]
+    nt1, nt2, nt3 = (c.q[f"steps_{k}"] for k in ("first_run", "bubble_stage", "receive"))
     out = [
         (
             "kwave",
@@ -158,13 +160,13 @@ def probes(c, small: bool) -> list:
         )
     ]
     for n in (16, 32) if small else (64, 256):
-        out.append(("mass_poly", n, lambda n=n: mass_source(c, n, nt3)))
-        out.append(("mass_mono", n, lambda n=n: mass_source(c, n, nt3, MONO_RADIUS)))
+        out.append(("mass_poly", n, lambda n=n: mass_source(c, n)))
+        out.append(("mass_mono", n, lambda n=n: mass_source(c, n, MONO_RADIUS)))
     for n in (2, 4) if small else (8, 32):
-        a = mass_source(c, n, nt3)
+        a = mass_source(c, n)
         out.append(("receive", n, lambda a=a: propagate(c, *a, c.voxels, nt3)))
     for n in (16, 32) if small else (300, 1000, 3000):
-        p, m = mass_source(c, 16, nt2)  # the propagation cost does not depend on the signal
+        p, m = mass_source(c, 16)  # the propagation cost does not depend on the signal
         reps = -(-n // 16)
         rng = np.random.default_rng(1)
         p = (np.tile(p, (reps, 1)) + rng.normal(0, 1e-3, (16 * reps, 3)))[:n]
@@ -172,8 +174,9 @@ def probes(c, small: bool) -> list:
         out.append(("pairs", n, lambda a=a: propagate(c, *a, a[0], nt2)))
     med = medium(c, c.grid.shape)
     for n in (1, 2) if small else (2, 6):
-        a = mass_source(c, n, nt2)
-        out.append(("self_sense", n, lambda a=a: self_sense(c, *a, med)))
+        a = mass_source(c, n)
+        out.append(("self_sense", n, lambda a=a: self_sense(c, *a, med, nt2)))
+        out.append(("self_sense_first", n, lambda a=a: self_sense(c, *a, med, nt1)))
     return out
 
 

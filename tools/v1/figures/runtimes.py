@@ -7,9 +7,11 @@ diamonds = PROTEUS, published) and ``runtimes.png`` (measured runs next to their
 estimates against frames and bubbles).
 
 Estimates add up unit costs as the pipelines call them (:func:`pulse_seconds`), without start-up,
-file I/O and set-up. ``--bench`` takes the unit costs of ``tools/bench/fig9_bench.py`` (minimum of
-the repeats; whiskers go to the median, i.e. the usual load of the node). Without it they are
-``PROVISIONAL``: the fastest rate seen in any run on the shared node, since load only adds time.
+file I/O, set-up and the final receive filtering (``compute_RF_data``).
+``--bench`` takes the unit costs of ``tools/bench/fig9_bench.py`` (minimum of the repeats; whiskers
+go to the median, i.e. the usual load of the node). Without it they are ``PROVISIONAL``: k-Wave and
+propagation at the fastest rate seen in any run on the shared node (load only adds time), the
+bubble ODE from a laptop CPU, the self-sense runs assumed.
 
 PROTEUS values were read off the published figure (about ±10 %): MATLAB, on a Quadro RTX 6000, the
 GPU model of the node used here. Its case is the 1024 x 432 x 270 grid; the number of time steps is
@@ -35,16 +37,18 @@ class Units:
     mass_mono: float
     propagate: float  # per source-receiver pair and time step (receive)
     pairs: float  # the same, bubble to bubble
-    self_sense: float  # per bubble (local k-Wave run)
+    self_start: float  # self-sense: per bubble (local k-Wave run)
+    self_step: float  # self-sense: per bubble and time step
 
 
 PROVISIONAL = Units(
     kwave=0.0623 / 74_649_600,  # `estimate` on the node, Fig. 10 hybrid
-    mass_poly=5.40 / 256 / 5184,  # Apple M5 Pro (CPU code), Fig. 10 case
-    mass_mono=3.01 / 256 / 5184,
+    mass_poly=5.40 / 256 / 2816,  # Apple M5 Pro (CPU code), Fig. 10 case
+    mass_mono=3.01 / 256 / 2816,
     propagate=441.7 / (2 * 500 * 102_265 * 7057),  # Fig. 11 brain run, whole bubble stage
     pairs=441.7 / (2 * 500 * 102_265 * 7057),  # same kernel
-    self_sense=1.0 + 1.15e-9 * 54**3 * 5800,  # ~1 s start-up + 54^3 points (assumed)
+    self_start=1.0,  # assumed
+    self_step=1.15e-9 * 54**3,  # assumed: small-grid k-Wave rate, 54^3 points
 )
 
 
@@ -68,11 +72,15 @@ def pulse_seconds(
     """``(once per run, once per frame)`` seconds of one pulse."""
     ode = (u.mass_mono if mono else u.mass_poly) * bubbles
     step = u.kwave * c.points
-    if hybrid:
-        each = inter * c.inter * (ode + u.pairs * bubbles**2)
-        return step * c.receive, each + c.receive * (ode + u.propagate * bubbles * c.voxels)
-    each = inter * c.inter * (ode + step) + (inter > 0) * bubbles * u.self_sense
-    return step * c.first, each + c.receive * (ode + step)
+    if hybrid:  # the bubble drive keeps the one-way length
+        each = inter * (c.first * ode + c.inter * u.pairs * bubbles**2)
+        each += c.first * ode + c.receive * u.propagate * bubbles * c.voxels
+        return step * c.receive, each
+    # the drive has the one-way length first, the interaction window's afterwards
+    each = (c.first + inter * c.inter) * ode + step * (inter * c.inter + c.receive)
+    if inter:  # impulse responses once per frame and pulse
+        each += bubbles * (u.self_start + c.inter * u.self_step)
+    return step * c.first, each
 
 
 def minutes(c, u, bubbles, inter, hybrid, mono=False, pulses=1, frames=1) -> float:
@@ -89,13 +97,18 @@ def units_from_bench(rep: dict, stat) -> Units:
         return max((stat(s[name][hi]) - stat(s[name][lo])) / (int(hi) - int(lo)), 0.0)
 
     n = max(s["pairs"], key=int)
+    first, inter = c["steps_first_run"], c["steps_bubble_stage"]
+    long = slope("self_sense")
+    # per step, at most what the whole run costs (the difference of two noisy times)
+    self_step = min(max((long - slope("self_sense_first")) / (inter - first), 0.0), long / inter)
     return Units(
         kwave=stat(s["kwave"]["1"]) / c["grid_points_full"],
-        mass_poly=slope("mass_poly") / c["steps_receive"],
-        mass_mono=slope("mass_mono") / c["steps_receive"],
+        mass_poly=slope("mass_poly") / first,
+        mass_mono=slope("mass_mono") / first,
         propagate=slope("receive") / (c["transducer_voxels"] * c["steps_receive"]),
-        pairs=stat(s["pairs"][n]) / (int(n) ** 2 * c["steps_bubble_stage"]),
-        self_sense=slope("self_sense"),
+        pairs=stat(s["pairs"][n]) / (int(n) ** 2 * inter),
+        self_start=long - inter * self_step,
+        self_step=self_step,
     )
 
 
@@ -223,7 +236,7 @@ def fig9(u: Units, load: Units | None, note: str, png: Path) -> None:
     print(f"figure: {png}")
 
 
-def overview(u: Units, png: Path) -> None:
+def overview(u: Units, note: str, png: Path) -> None:
     import matplotlib.pyplot as plt
 
     fig, (a, b) = plt.subplots(1, 2, figsize=(14, 6.2), width_ratios=(1.05, 1))
@@ -245,7 +258,7 @@ def overview(u: Units, png: Path) -> None:
         handles=[
             box((0, 0), 1, 1, fc=REDS[2], ec="k", label="Semi-analytical, measured"),
             box((0, 0), 1, 1, fc=BLUES[1], ec="k", label="Numerical, measured"),
-            box((0, 0), 1, 1, fc="w", ec="0.4", hatch="///", label="Estimated, free GPU"),
+            box((0, 0), 1, 1, fc="w", ec="0.4", hatch="///", label=f"Estimated, free GPU{note}"),
         ],
         loc="upper right", fontsize=9,
     )  # fmt: skip
@@ -268,7 +281,7 @@ def overview(u: Units, png: Path) -> None:
                label="PROTEUS, published (1 frame)" if k == 3 else None)  # fmt: skip
     b.set(yscale="log", ylim=(5, 3e6), ylabel="Runtime (minutes)", xlabel="Number of frames")
     b.set_xticks(range(4), [f"{f:,}" for f in frames])
-    b.set_title("(b) Estimated, free GPU, published grid, 1 pulse, 1 worker", loc="left",
+    b.set_title(f"(b) Estimated, free GPU{note}, published grid, 1 pulse, 1 worker", loc="left",
                 fontweight="bold", fontsize=11)  # fmt: skip
     b.legend(loc="upper left", fontsize=9)
     style(b)
@@ -298,7 +311,7 @@ def main(argv: list[str] | None = None) -> None:
     print(u)
     a.out_dir.mkdir(parents=True, exist_ok=True)
     fig9(u, load, note, a.out_dir / "fig9_paper.png")
-    overview(u, a.out_dir / "runtimes.png")
+    overview(u, "" if a.bench else " (provisional)", a.out_dir / "runtimes.png")
     for n in N3:
         print(n, "bubbles, 0 interactions [min]:",
               {("semi" if h else "num", f): round(minutes(PAPER, u, n, 0, h, frames=f), 1)
