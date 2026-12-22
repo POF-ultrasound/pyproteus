@@ -92,8 +92,10 @@ def units_from_bench(rep: dict, stat) -> Units:
     s, c = rep["samples"], rep["case"]
 
     def slope(name: str) -> float:
-        n = sorted(s[name], key=int)
+        n = sorted(s.get(name, {"0": []}), key=int)
         lo, hi = n[0], n[-1]
+        if lo == hi:
+            raise SystemExit(f"{name}: timed for one bubble count only; run fig9_bench.py again")
         return max((stat(s[name][hi]) - stat(s[name][lo])) / (int(hi) - int(lo)), 0.0)
 
     n = max(s["pairs"], key=int)
@@ -102,7 +104,7 @@ def units_from_bench(rep: dict, stat) -> Units:
     # per step, at most what the whole run costs (the difference of two noisy times)
     self_step = min(max((long - slope("self_sense_first")) / (inter - first), 0.0), long / inter)
     return Units(
-        kwave=stat(s["kwave"]["1"]) / c["grid_points_full"],
+        kwave=stat([t / int(points) for points, v in s["kwave"].items() for t in v]),
         mass_poly=slope("mass_poly") / first,
         mass_mono=slope("mass_mono") / first,
         propagate=slope("receive") / (c["transducer_voxels"] * c["steps_receive"]),

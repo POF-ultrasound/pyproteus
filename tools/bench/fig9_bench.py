@@ -10,7 +10,9 @@ every sample: the minimum is the cost on a (nearly) free node, the median the us
 
 Blocks, on the Fig. 10 case (P4-1, renal tree domain, PPW 8, single precision):
 
-- ``kwave``: s per time step of the full grid (as ``pyproteus estimate``: slope, without start-up);
+- ``kwave``: s per time step of the full grid (as ``pyproteus estimate``: slope, without start-up),
+  keyed by grid points; on a GPU with too little free memory for it, of the same domain at a lower
+  PPW (0.42 x the points at PPW 6; ``runtimes.py`` scales by grid points);
 - ``mass_poly``, ``mass_mono``: bubble ODE and mass source, n bubbles over the one-way
   window (their length follows the driving pressure, not the propagation window);
 - ``receive``: analytic propagation of n bubbles to the transducer voxels;
@@ -145,20 +147,39 @@ def self_sense(c, pts, ms, med, nt: int) -> None:
     )  # fmt: skip
 
 
-def probes(c, small: bool) -> list:
-    """``(name, n, function)``; the mass sources of the propagation probes are made beforehand."""
+def kwave_probe(settings, device: int) -> tuple:
     from pyproteus import estimate as E
 
+    q = E.estimate_memory(settings).quantities
+
+    def run() -> float:
+        return E._kwave_step_time(settings, q, (10, 40), lambda m: None, None, None, 1, device)
+
+    return "kwave", int(q["grid_points_full"]), run
+
+
+def smaller_kwave_probe(solver: str, ppw: float, device: int) -> tuple:
+    """The k-Wave probe on the same domain at 3/4 of the points per wavelength."""
+    import cases
+
+    from pyproteus import estimate as E
+
+    fig = cases.FIGURES["fig10"]
+    s = cases.build_settings(fig, fig.runs[0], solver=solver, ppw=0.75 * ppw)
+    return kwave_probe(E.resolve_settings(s), device)
+
+
+def out_of_memory(exc: Exception) -> bool:
+    """k-Wave's or CuPy's (``run_simulation_homogeneous`` retries once) out-of-memory error."""
+    from pyproteus.acoustic.homogeneous import is_device_oom
+
+    return is_device_oom(exc) or ("not enough" in str(exc).lower() and "memory" in str(exc))
+
+
+def probes(c, small: bool) -> list:
+    """``(name, n, function)``; the mass sources of the propagation probes are made beforehand."""
     nt1, nt2, nt3 = (c.q[f"steps_{k}"] for k in ("first_run", "bubble_stage", "receive"))
-    out = [
-        (
-            "kwave",
-            1,
-            lambda: E._kwave_step_time(
-                c.settings, c.q, (10, 40), lambda m: None, None, None, 1, c.device
-            ),
-        )
-    ]
+    out = [kwave_probe(c.settings, c.device)]
     for n in (16, 32) if small else (64, 256):
         out.append(("mass_poly", n, lambda n=n: mass_source(c, n)))
         out.append(("mass_mono", n, lambda n=n: mass_source(c, n, MONO_RADIUS)))
@@ -180,15 +201,18 @@ def probes(c, small: bool) -> list:
     return out
 
 
-def free_cupy_cache(device: int) -> None:
-    from pyproteus.acoustic.homogeneous import release_device_memory
+def free_cupy_cache(device: int) -> str:
+    """Give CuPy's cached memory back to the GPU; the free memory then, as text."""
+    from pyproteus.acoustic.homogeneous import device_free_bytes, release_device_memory
 
     try:
         import cupy
     except ImportError:  # CPU
-        return
+        return ""
     with cupy.cuda.Device(device):
+        cupy.fft.config.get_plan_cache().clear()  # cached FFT plans hold work areas
         release_device_memory(cupy)
+        return f" ({(device_free_bytes(cupy) or 0) / 2**30:.1f} GB free on GPU {device})"
 
 
 def main() -> None:
@@ -218,16 +242,37 @@ def main() -> None:
     todo = probes(c, small=a.ppw < 6)
     for i, (name, n, f) in enumerate(todo[1:], 1):  # imports, FFT plans, first GPU use: not timed
         say(f"warm-up {i}/{len(todo) - 1} (not timed): {name}, n={n}")
-        f()
+        try:
+            f()
+        except Exception as exc:
+            if not out_of_memory(exc):
+                raise
+            say("  not enough GPU memory now; tried again in round 1")
+    ppw = a.ppw
     for r in range(a.rounds):
-        for i, (name, n, f) in enumerate(todo, 1):
-            say(f"round {r + 1}/{a.rounds}, probe {i}/{len(todo)}: {name}, n={n}")
-            if name == "kwave" or name.startswith("self_sense"):
-                free_cupy_cache(a.device)  # k-Wave is another process: it needs that memory
-            t0 = time.perf_counter()
-            value = f()
-            dt = float(value) if name == "kwave" else time.perf_counter() - t0
-            rep["samples"].setdefault(name, {}).setdefault(str(n), []).append(dt)
+        for i in range(len(todo)):
+            while True:
+                name, n, f = todo[i]
+                # k-Wave is another process: it needs the memory CuPy keeps
+                k_wave = name == "kwave" or name.startswith("self_sense")
+                free = free_cupy_cache(a.device) if k_wave else ""
+                say(f"round {r + 1}/{a.rounds}, probe {i + 1}/{len(todo)}: {name}, n={n}{free}")
+                t0 = time.perf_counter()
+                try:
+                    value = f()
+                except Exception as exc:
+                    if not out_of_memory(exc):
+                        raise
+                    if name == "kwave" and ppw == a.ppw:
+                        say("  not enough GPU memory for the full grid: using a smaller one")
+                        ppw *= 0.75
+                        todo[i] = smaller_kwave_probe(a.solver, a.ppw, a.device)
+                        continue
+                    say("  not enough GPU memory now: skipped in this round")
+                    break
+                dt = float(value) if name == "kwave" else time.perf_counter() - t0
+                rep["samples"].setdefault(name, {}).setdefault(str(n), []).append(dt)
+                break
         a.out.write_text(json.dumps(rep, indent=1))  # after every round: a stopped run is usable
         say(f"round {r + 1}/{a.rounds} done, saved to {a.out}")
     for name, by_n in rep["samples"].items():
