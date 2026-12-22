@@ -216,4 +216,5 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 
 ## 2026-12-22 — Fig. 10 in the published layout, run-time bars
 - `fig10.py` also writes `<out>_paper.png` (single AMPI channel, 36–52 µs and a 2 µs zoom, as the published figure) and the per-channel RMS(difference)/max in that window: median 6.4 / 3.3 / 27 % at 0 / 2 / 5 % inhomogeneity (paper 1 / 3 / 30 %). Open: the homogeneous case, where the hybrid AMPI echo is about 19 ns late.
-- `runtimes.py`: run times in the layout of Part I Fig. 9 (`docs/dev/figures/runtimes.png`), estimates for 100 / 1000 bubbles × 1–1000 frames and the measured GPU runs.
+- The homogeneous delay is explained to ~17.5 of 19.4 ns (B-336).
+- Run times on the shared node measure the neighbours: `tools/bench/fig9_bench.py` times each building block in short repeated probes and keeps the minimum (smoke-tested on the Mac CPU at PPW 2; not yet run on the GPU). `tools/v1/figures/runtimes.py` adds them up: `fig9_paper.png` (Fig. 9 panels, published PROTEUS values as markers) and `runtimes.png` (measured vs estimated runs). Both are on provisional unit costs until the benchmark runs. The P4-1 calibration of 2026-12-22 was inflated by load (1.7 ns per voxel and step, against at most 0.61 in the Fig. 11 brain run).

@@ -1,81 +1,288 @@
-"""Run times of the two pipelines on one 24 GB Quadro RTX 6000, in the layout of Part I Fig. 9.
+"""Run times of pyproteus next to the published PROTEUS ones (Part I Fig. 9).
 
-    python tools/v1/figures/runtimes.py [--out docs/dev/figures/runtimes]
+    python tools/v1/figures/runtimes.py [--bench fig9_bench.json] [--out-dir docs/dev/figures]
 
-(a), (b): estimates against bubbles per frame and number of frames, for the P4-1 case of
-``docs/dev/performance-scaling.md`` section 3 (124 M grid points, 1 pulse, no interactions, one
-worker).
-From two ``pyproteus estimate`` calibrations on the node (2026-12-22):
+Writes ``fig9_paper.png`` (the four panels of the published Fig. 9: bars = pyproteus, estimated;
+diamonds = PROTEUS, published) and ``runtimes.png`` (measured runs next to their estimate, and
+estimates against frames and bubbles).
 
-- semi-analytical = one k-Wave run (7593 steps) + frames x bubble stage;
-- numerical = first k-Wave run (3967 steps, one-way) + frames x one k-Wave run (7593 steps). Bubble
-  ODEs are not included, so this is a lower bound and does not depend on the bubble count.
+Estimates add up unit costs as the pipelines call them (:func:`pulse_seconds`), without start-up,
+file I/O and set-up. ``--bench`` takes the unit costs of ``tools/bench/fig9_bench.py`` (minimum of
+the repeats; whiskers go to the median, i.e. the usual load of the node). Without it they are
+``PROVISIONAL``: the fastest rate seen in any run on the shared node, since load only adds time.
 
-Both use the faster of the two k-Wave rates (114 and 395 ms/step; the node is shared).
-
-(c), (d): measured wall times (``run.log``/``timing.json``, 2026-12-18 to 21), 1 frame each, on the
-same shared node: load moves them by a factor 1.3-3 or more.
+PROTEUS values were read off the published figure (about ±10 %): MATLAB, on a Quadro RTX 6000, the
+GPU model of the node used here. Its case is the 1024 x 432 x 270 grid; the number of time steps is
+not published and is scaled here from the Fig. 10 case by depth.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-KWAVE_S_PER_STEP = 0.114
-STEPS_ROUND_TRIP, STEPS_ONE_WAY = 7593, 3967
-#: bubble stage, seconds per frame: 16 h 18 min and 171 h 02 min for 1000 frames
-BUBBLE_S_PER_FRAME = {100: 58.68, 1000: 615.72}
-FRAMES = (1, 10, 100, 1000)
 
-#: Fig. 10 case (10 bubbles, AMPI): inhomogeneity -> (semi-analytical, numerical) seconds.
-#: numerical at 0 %: first runs 1690 s (12:39:37-13:07:47) + resumed frame 3406 s
-FIG10_S = {"0%": (5600.0, 5096.0), "2%": (4815.7, 4254.5), "5%": (4889.1, 4678.5)}
-#: semi-analytical runs: label -> (k-Wave and set-up, bubble stage) seconds
-HYBRID_S = {
-    "Renal\n10": (2009.2, 224.9),
-    "Brain\n100": (2064.2, 286.7),
-    "Pipe\n300": (145.6, 150.0),
-    "Renal\n401": (439.4, 154.8),
-    "Brain\n500": (1380.6, 441.7),
+@dataclass(frozen=True)
+class Units:
+    """Unit costs [s]."""
+
+    kwave: float  # per grid point and time step
+    mass_poly: float  # per bubble and time step (ODE and mass source, CPU)
+    mass_mono: float
+    propagate: float  # per source-receiver pair and time step (receive)
+    pairs: float  # the same, bubble to bubble
+    self_sense: float  # per bubble (local k-Wave run)
+
+
+PROVISIONAL = Units(
+    kwave=0.0623 / 74_649_600,  # `estimate` on the node, Fig. 10 hybrid
+    mass_poly=5.40 / 256 / 5184,  # Apple M5 Pro (CPU code), Fig. 10 case
+    mass_mono=3.01 / 256 / 5184,
+    propagate=441.7 / (2 * 500 * 102_265 * 7057),  # Fig. 11 brain run, whole bubble stage
+    pairs=441.7 / (2 * 500 * 102_265 * 7057),  # same kernel
+    self_sense=1.0 + 1.15e-9 * 54**3 * 5800,  # ~1 s start-up + 54^3 points (assumed)
+)
+
+
+@dataclass(frozen=True)
+class Case:
+    points: int
+    first: int  # steps: one-way window (bubbles), interactions, round trip
+    inter: int
+    receive: int
+    voxels: int  # transducer voxels
+
+
+#: Fig. 10 case, and the published grid (steps x 980/596, the ratio of the depths)
+FIG10 = Case(74_649_600, 2863, 3973, 5272, 77_625)
+PAPER = Case(1024 * 432 * 270, 4700, 5800, 8650, 77_625)
+
+
+def pulse_seconds(
+    c: Case, u: Units, bubbles: int, inter: int, hybrid: bool, mono: bool = False
+) -> tuple[float, float]:
+    """``(once per run, once per frame)`` seconds of one pulse."""
+    ode = (u.mass_mono if mono else u.mass_poly) * bubbles
+    step = u.kwave * c.points
+    if hybrid:
+        each = inter * c.inter * (ode + u.pairs * bubbles**2)
+        return step * c.receive, each + c.receive * (ode + u.propagate * bubbles * c.voxels)
+    each = inter * c.inter * (ode + step) + (inter > 0) * bubbles * u.self_sense
+    return step * c.first, each + c.receive * (ode + step)
+
+
+def minutes(c, u, bubbles, inter, hybrid, mono=False, pulses=1, frames=1) -> float:
+    once, each = pulse_seconds(c, u, bubbles, inter, hybrid, mono)
+    return pulses * (once + frames * each) / 60
+
+
+def units_from_bench(rep: dict, stat) -> Units:
+    s, c = rep["samples"], rep["case"]
+
+    def slope(name: str) -> float:
+        n = sorted(s[name], key=int)
+        lo, hi = n[0], n[-1]
+        return max((stat(s[name][hi]) - stat(s[name][lo])) / (int(hi) - int(lo)), 0.0)
+
+    n = max(s["pairs"], key=int)
+    return Units(
+        kwave=stat(s["kwave"]["1"]) / c["grid_points_full"],
+        mass_poly=slope("mass_poly") / c["steps_receive"],
+        mass_mono=slope("mass_mono") / c["steps_receive"],
+        propagate=slope("receive") / (c["transducer_voxels"] * c["steps_receive"]),
+        pairs=stat(s["pairs"][n]) / (int(n) ** 2 * c["steps_bubble_stage"]),
+        self_sense=slope("self_sense"),
+    )
+
+
+# ------------------------------------------------------------------ published Fig. 9 [minutes]
+
+N3 = (100, 1000, 10_000)
+PUB_SEMI = {0: (20, 23, 52), 1: (20, 26, 127), 2: (21, 28, 205), 5: (21, 36, None)}
+PUB_NUM = {0: (50, 52, 71), 1: (98, 300, 2150), 2: (150, 560, None), 5: (300, None, None)}
+PUB_C = {
+    "Semi-analytical, polydisperse": (21, 30, 180),
+    "Semi-analytical, monodisperse": (20, 26, 127),
+    "Numerical, polydisperse": (98, 290, 2250),
+    "Numerical, monodisperse": (97, 300, 2150),
 }
+SCHEMES = {"none": 1, "AM": 3, "PI": 2, "AMPI": 3}
+PUB_D = {"Semi-analytical": (26, 74, 50, 74), "Numerical": (300, 860, 575, 870)}
 
 REDS = ("#7a1518", "#c4242b", "#ef5a5a", "#f7b9b9")
 BLUES = ("#252a6b", "#1673b8", "#6cb2e2", "#c3def2")
 
+#: measured runs, 1 frame: (label, case, bubbles, pulses, interactions, hybrid, measured minutes)
+_RENAL = Case(36_864_000, 2361, 3600, 4368, 56_949)
+_PIPE = Case(9_331_200, 1460, 1928, 2580, 21_791)
+_BRAIN = Case(69_984_000, 3927, 4769, 7316, 102_265)
+_BRAIN11 = Case(49_766_400, 3797, 4115, 7057, 102_265)
+_AM = Case(59_719_680, 2986, 4751, 5619, 56_949)
+MEASURED = [
+    ("Pipe, 300 bubbles, 2 pulses", _PIPE, 300, 2, 1, True, (4.9,)),
+    ("Renal, 401 bubbles, 2 pulses", _RENAL, 401, 2, 1, True, (9.9,)),
+    ("Brain, 500 bubbles, 2 pulses", _BRAIN11, 500, 2, 0, True, (30.4,)),
+    ("Brain, 100 bubbles, 2 pulses", _BRAIN, 100, 2, 1, True, (39.3,)),
+    ("Renal 9L-D, 10 bubbles, 3 pulses", _AM, 10, 3, 0, True, (35.6, 37.3)),
+    ("Renal P4-1, 10 bubbles, 3 pulses", FIG10, 10, 3, 0, True, (80.3, 81.5, 93.3)),
+    ("Renal P4-1, 10 bubbles, 3 pulses", FIG10, 10, 3, 0, False, (70.9, 78.0, 84.9)),
+]
 
-def semi_analytical(bubbles: int, frames: int) -> float:
-    return KWAVE_S_PER_STEP * STEPS_ROUND_TRIP + frames * BUBBLE_S_PER_FRAME[bubbles]
+
+def human(m: float) -> str:
+    if m < 100:
+        return f"{m:.0f} min"
+    return f"{m / 60:.0f} h" if m < 72 * 60 else f"{m / 1440:.0f} d"
 
 
-def numerical(frames: int) -> float:
-    return KWAVE_S_PER_STEP * (STEPS_ONE_WAY + frames * STEPS_ROUND_TRIP)
-
-
-def bars(ax, groups, series, colors, title, ylim, hatch=None) -> None:
-    """Grouped bars of ``series`` (label -> seconds per group), in minutes on a log axis."""
-    w = 0.8 / len(series)
-    for k, ((label, sec), c) in enumerate(zip(series.items(), colors, strict=True)):
-        x = np.arange(len(groups)) + (k - (len(series) - 1) / 2) * w
-        ax.bar(x, np.array(sec) / 60, 0.88 * w, color=c, ec="k", lw=0.7, hatch=hatch, label=label)
-    ax.set(yscale="log", ylim=ylim, ylabel="Runtime (minutes)", xlim=(-0.6, len(groups) - 0.4))
-    ax.set_xticks(range(len(groups)), groups)
+def style(ax) -> None:
     ax.grid(axis="y", which="major", color="0.85")
     ax.grid(axis="y", which="minor", color="0.88", ls=":")
     ax.set_axisbelow(True)
     ax.tick_params(which="both", direction="in", right=True)
-    leg = ax.legend(
-        title=title, loc="upper left", fontsize=9, fancybox=False, edgecolor="k", framealpha=1,
-        alignment="left", ncols=2 if len(series) > 2 else 1,
+
+
+def panel(ax, groups, series, ylim) -> None:
+    """``series``: (label, colour, values, usual-load values or None, published values)."""
+    w = 0.84 / len(series)
+    for k, (label, color, val, load, pub) in enumerate(series):
+        x = np.arange(len(groups)) + (k - (len(series) - 1) / 2) * w
+        ok = np.array([p is not None for p in pub])
+        v = np.array(val, float)
+        ax.bar(x[ok], v[ok], 0.88 * w, color=color, ec="k", lw=0.7, label=label)
+        if load is not None:
+            up = np.maximum(np.array(load, float) - v, 0)
+            ax.errorbar(x[ok], v[ok], yerr=[0 * up[ok], up[ok]], fmt="none", ecolor="0.35", lw=1)
+        y = np.array([p for p in pub if p is not None], float)
+        ax.plot(x[ok], y, "D", ms=6, mfc="w", mec="k", mew=1.2, zorder=5)
+    ax.set(yscale="log", ylim=ylim, ylabel="Runtime (minutes)", xlim=(-0.6, len(groups) - 0.4))
+    ax.set_xticks(range(len(groups)), groups)
+    style(ax)
+
+
+def fig9(u: Units, load: Units | None, note: str, png: Path) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(2, 2, figsize=(10.4, 9.2))
+    ticks = ["$10^2$", "$10^3$", "$10^4$"]
+
+    def sweep(color, label, pub, **kw):
+        f = [[minutes(PAPER, q, n, **kw) for n in N3] if q else None for q in (u, load)]
+        return (label, color, *f, pub)
+
+    for a, pubs, colors, hyb, ylim in (
+        (ax[0, 0], PUB_SEMI, REDS, True, (5, 3e3)),
+        (ax[0, 1], PUB_NUM, BLUES, False, (5, 3e4)),
+    ):
+        ser = [
+            sweep(c, f"{i} interaction{'s' * (i != 1)}", p, inter=i, hybrid=hyb, mono=True)
+            for c, (i, p) in zip(colors, pubs.items(), strict=True)
+        ]
+        panel(a, ticks, ser, ylim)
+        a.set_xlabel("Number of bubbles")
+    ser = [
+        sweep(c, k, p, inter=1, hybrid="Semi" in k, mono="mono" in k)
+        for c, (k, p) in zip((REDS[3], REDS[2], BLUES[3], BLUES[1]), PUB_C.items(), strict=True)
+    ]
+    panel(ax[1, 0], ticks, ser, (5, 1e5))
+    ax[1, 0].set_xlabel("Number of bubbles")
+    ser = []
+    for c, (k, p) in zip((REDS[2], BLUES[1]), PUB_D.items(), strict=True):
+        f = [
+            [minutes(PAPER, q, 1000, 1, "Semi" in k, True, n) for n in SCHEMES.values()]
+            if q
+            else None
+            for q in (u, load)
+        ]
+        ser.append((k, c, *f, p))
+    panel(ax[1, 1], list(SCHEMES), ser, (5, 1e4))
+    ax[1, 1].set_xlabel("Pulsing scheme")
+    for a, tag, title in zip(
+        ax.flat, "abcd", ("Semi-analytical", "Numerical", None, None), strict=True
+    ):
+        leg = a.legend(
+            title=title, loc="upper left", fontsize=8.5, fancybox=False, edgecolor="k",
+            framealpha=1, alignment="left",
+        )  # fmt: skip
+        leg.get_title().set(fontweight="bold", fontsize=9)
+        a.text(-0.12, 1.0, f"({tag})", transform=a.transAxes, ha="right", family="serif", size=13)
+    fig.legend(
+        handles=[
+            plt.Rectangle((0, 0), 1, 1, fc="0.6", ec="k", label=f"pyproteus, estimated ({note})"),
+            plt.Line2D([], [], ls="", marker="D", ms=6, mfc="w", mec="k", mew=1.2,
+                       label="PROTEUS, published (Fig. 9)"),
+        ],
+        loc="upper center", ncols=2, frameon=False, fontsize=11,
     )  # fmt: skip
-    leg.get_title().set(fontweight="bold", fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    fig.savefig(png, dpi=200)
+    print(f"figure: {png}")
+
+
+def overview(u: Units, png: Path) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, (a, b) = plt.subplots(1, 2, figsize=(14, 6.2), width_ratios=(1.05, 1))
+    y = np.arange(len(MEASURED))[::-1]
+    for yi, (_, case, n, pulses, inter, hyb, runs) in zip(y, MEASURED, strict=True):
+        est = minutes(case, u, n, inter, hyb, pulses=pulses)
+        a.barh(yi + 0.19, max(runs), 0.34, color=REDS[2] if hyb else BLUES[1], ec="k", lw=0.7)
+        a.barh(
+            yi - 0.19, est, 0.34, color="w", ec=REDS[2] if hyb else BLUES[1], lw=1.4, hatch="///"
+        )
+        span = human(min(runs))[:-4] + "–" if len(runs) > 1 else ""
+        a.text(max(runs) * 1.06, yi + 0.19, span + human(max(runs)), va="center", fontsize=9)
+        a.text(est * 1.06, yi - 0.19, human(est), va="center", fontsize=9, color="0.35")
+    a.set_yticks(y, [m[0] for m in MEASURED])
+    a.set(xscale="log", xlim=(0.8, 260), xlabel="Runtime (minutes), 1 frame")
+    a.set_title("(a) Runs on the shared GPU node", loc="left", fontweight="bold", fontsize=11)
+    box = plt.Rectangle
+    a.legend(
+        handles=[
+            box((0, 0), 1, 1, fc=REDS[2], ec="k", label="Semi-analytical, measured"),
+            box((0, 0), 1, 1, fc=BLUES[1], ec="k", label="Numerical, measured"),
+            box((0, 0), 1, 1, fc="w", ec="0.4", hatch="///", label="Estimated, free GPU"),
+        ],
+        loc="upper right", fontsize=9,
+    )  # fmt: skip
+    frames = (1, 10, 100, 1000)
+    rows = [(100, True), (1000, True), (10_000, True), (1000, False)]
+    colors = (REDS[3], REDS[2], REDS[0], BLUES[1])
+    w = 0.2
+    for k, ((n, hyb), c) in enumerate(zip(rows, colors, strict=True)):
+        v = [minutes(PAPER, u, n, 0, hyb, frames=f) for f in frames]
+        x = np.arange(4) + (k - 1.5) * w
+        name = f"Semi-analytical, {n:,} bubbles" if hyb else "Numerical, 1,000 bubbles"
+        b.bar(x, v, 0.9 * w, color=c, ec="k", lw=0.7, label=name)
+        pub = (PUB_SEMI if hyb else PUB_NUM)[0][N3.index(n)]
+        for f, xi, vi in zip(frames, x, v, strict=True):
+            top = max(vi, 1.12 * pub) if f == 1 else vi  # clear of the published marker
+            b.text(
+                xi, top * 1.12, human(vi).replace(" ", "\n"), ha="center", va="bottom", fontsize=8
+            )
+        b.plot(x[0], pub, "D", ms=6, mfc="w", mec="k", mew=1.2, zorder=5,
+               label="PROTEUS, published (1 frame)" if k == 3 else None)  # fmt: skip
+    b.set(yscale="log", ylim=(5, 3e6), ylabel="Runtime (minutes)", xlabel="Number of frames")
+    b.set_xticks(range(4), [f"{f:,}" for f in frames])
+    b.set_title("(b) Estimated, free GPU, published grid, 1 pulse, 1 worker", loc="left",
+                fontweight="bold", fontsize=11)  # fmt: skip
+    b.legend(loc="upper left", fontsize=9)
+    style(b)
+    a.grid(axis="x", which="major", color="0.85")
+    a.set_axisbelow(True)
+    fig.tight_layout()
+    fig.savefig(png, dpi=200)
+    print(f"figure: {png}")
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--out", type=Path, default=Path("docs/dev/figures/runtimes"))
+    ap.add_argument("--bench", type=Path, help="JSON of tools/bench/fig9_bench.py")
+    ap.add_argument("--out-dir", type=Path, default=Path("docs/dev/figures"))
     a = ap.parse_args(argv)
     import matplotlib
 
@@ -83,42 +290,19 @@ def main(argv: list[str] | None = None) -> None:
     import matplotlib.pyplot as plt
 
     plt.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "font.size": 11})
-    fig, ax = plt.subplots(2, 2, figsize=(10, 8.4))
-    n = tuple(BUBBLE_S_PER_FRAME)
-    names = [f"{f} frame{'s' * (f > 1)}" for f in FRAMES]
-    sa = {k: [semi_analytical(b, f) for b in n] for k, f in zip(names, FRAMES, strict=True)}
-    nu = {k: [numerical(f)] * len(n) for k, f in zip(names, FRAMES, strict=True)}
-    ticks = ["$10^2$", "$10^3$"]
-    bars(ax[0, 0], ticks, sa, REDS, "Semi-analytical, estimated", (10, 2e5))
-    bars(ax[0, 1], ticks, nu, BLUES, "Numerical, estimated (lower bound)", (10, 2e5))
-    pair = {
-        "Semi-analytical": [v[0] for v in FIG10_S.values()],
-        "Numerical": [v[1] for v in FIG10_S.values()],
-    }
-    bars(ax[1, 0], list(FIG10_S), pair, (REDS[2], BLUES[1]), "Measured, Fig. 10 case", (1, 1e3))
-    split = {
-        "k-Wave and set-up": [v[0] for v in HYBRID_S.values()],
-        "Bubble stage": [v[1] for v in HYBRID_S.values()],
-    }
-    bars(ax[1, 1], list(HYBRID_S), split, (REDS[0], REDS[2]), "Measured, semi-analytical", (1, 1e3))
-    for x in ax[0]:
-        x.set_xlabel("Number of bubbles")
-    ax[1, 0].set_xlabel("Tissue inhomogeneity (10 bubbles, 3 pulses, 1 frame)")
-    ax[1, 1].set_xlabel("Geometry and number of bubbles (1 frame)")
-    for x, tag in zip(ax.flat, "abcd", strict=True):
-        x.text(-0.13, 1.0, f"({tag})", transform=x.transAxes, ha="right", family="serif", size=13)
-    fig.tight_layout()
-    a.out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(a.out.with_suffix(".png"), dpi=200)
-    print(f"figure: {a.out.with_suffix('.png')}")
-    for k in names:
-        print(
-            k,
-            "| semi-analytical",
-            [f"{v / 3600:.2f} h" for v in sa[k]],
-            "| numerical",
-            f"{nu[k][0] / 3600:.2f} h",
-        )
+    u, load, note = PROVISIONAL, None, "provisional unit costs"
+    if a.bench:
+        rep = json.loads(a.bench.read_text())
+        u, load = units_from_bench(rep, min), units_from_bench(rep, np.median)
+        note = "whisker: usual node load"
+    print(u)
+    a.out_dir.mkdir(parents=True, exist_ok=True)
+    fig9(u, load, note, a.out_dir / "fig9_paper.png")
+    overview(u, a.out_dir / "runtimes.png")
+    for n in N3:
+        print(n, "bubbles, 0 interactions [min]:",
+              {("semi" if h else "num", f): round(minutes(PAPER, u, n, 0, h, frames=f), 1)
+               for h in (True, False) for f in (1, 1000)})  # fmt: skip
 
 
 if __name__ == "__main__":
