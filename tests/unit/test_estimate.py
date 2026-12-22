@@ -138,6 +138,25 @@ def test_gpu_solver_puts_kwave_on_the_device() -> None:
     assert est.max_workers(gpu_bytes=3 * est.gpu_bytes) == 3
 
 
+def test_hybrid_echo_counted_once_on_the_device_and_twice_on_the_host() -> None:
+    """B-335: one pulse's field on the GPU at a time; gathered and summed on the host."""
+    s = load_settings_json(TINY)
+    s.SimulationParameters.Solver = "3DG"
+    s.SimulationParameters.DeviceNumber = 0.0
+    est = estimate_memory(s)
+    assert est.quantities["hybrid"]
+    by = {i.name: i for i in est.items}
+    dev, host = by["bubble echo at the transducer voxels"], by["bubble echo on the host"]
+    assert (dev.where, host.where) == ("gpu", "cpu")
+    assert host.nbytes == 2 * dev.nbytes
+    # the receive stage's temporaries: within MaxArrayElements, and on the device
+    assert by["propagation temporaries"].where == "gpu"
+    assert by["propagation temporaries"].nbytes <= 4 * 8 * (2**26 // 4) + dev.nbytes
+    cpu = {i.name: i for i in estimate_memory(load_settings_json(TINY)).items}
+    assert "bubble echo at the transducer voxels" not in cpu
+    assert cpu["bubble echo on the host"].nbytes == host.nbytes
+
+
 def test_exact_counts_from_ground_truth(tmp_path: Path) -> None:
     s = load_settings_json(TINY)
     gt = tmp_path / "gt"

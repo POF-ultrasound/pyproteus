@@ -38,6 +38,10 @@ __all__ = [
 DISTRIBUTIONS = ("uniform", "loguniform", "int_uniform", "choice", "normal")
 
 _RANDOM_KEY, _MEDIUM_KEY, _GT_KEY = 0, 1, 2
+#: ``pyproteus.jobs.run`` defaults that differ for sweeps (D-41: datasets use the fast paths).
+RUN_DEFAULTS: dict[str, Any] = {"compat": "native"}
+#: Version of the rules that turn overrides into settings (2: computed settings follow, B-337).
+_SETTINGS_RULES = 2
 #: fields the sweep sets itself (not sweepable)
 _SWEEP_SET_FIELDS = ("Acquisition.NumberOfFrames", "Acquisition.StartFrame", "Acquisition.EndFrame")
 
@@ -188,23 +192,161 @@ def check_fields(settings: Settings, fields: Sequence[str]) -> None:
         _resolve_field(settings, f)
 
 
+#: Settings that a run reads only through what is computed from them (or, for a name,
+#: through the values it stands for): ``field -> (struct, fields)``; ``None``: all others.
+_ACTS_THROUGH: dict[str, tuple[str, tuple[str, ...] | None]] = {
+    **{
+        f"Transmit.{f}": ("Transmit", ("PressureSignal",))
+        for f in (
+            "Type", "NumberOfCycles", "Envelope", "AcousticPressure", "VoltageAmplitude",
+            "MechanicalIndex",
+        )
+    },
+    **{
+        f"Transducer.{f}": ("Transducer", ("TransmitImpulseResponse", "ReceiveImpulseResponse"))
+        for f in ("BandwidthLow", "BandwidthHigh")
+    },
+    **{
+        f"Microbubble.{f}": ("Microbubble.Distribution", ("Radii", "Probabilities"))
+        for f in ("Type", "Distribution.MeanRadius", "Distribution.PDI")
+    },
+    "Transducer.Type": ("Transducer", None),
+    "Medium.Tissue": ("Medium", None),
+    "Medium.Vessel.Tissue": ("Medium.Vessel", None),
+    "Microbubble.Gas.Type": ("Microbubble.Gas", None),
+}  # fmt: skip
+
+
+def _get(settings: Settings, path: str) -> Any:
+    obj: Any = settings
+    for name in path.split("."):
+        obj = getattr(obj, name, None)
+    return obj
+
+
+def _equal(a: Any, b: Any, same: Callable[[Any, Any], bool]) -> bool:
+    if isinstance(a, MatStruct):
+        a = a.to_tree()
+    if isinstance(b, MatStruct):
+        b = b.to_tree()
+    if isinstance(a, Mapping) and isinstance(b, Mapping):
+        return all(k in b and _equal(v, b[k], same) for k, v in a.items())
+    if a is None or b is None:
+        return a is b
+    try:
+        return same(a, b)
+    except (TypeError, ValueError):  # not numbers: cells, struct arrays
+        return bool(np.array_equal(np.asarray(a, dtype=object), np.asarray(b, dtype=object)))
+
+
+def _exact(a: Any, b: Any) -> bool:
+    if isinstance(a, str) or isinstance(b, str):
+        return a == b
+    return bool(np.array_equal(np.asarray(a, dtype=float), np.asarray(b, dtype=float)))
+
+
+def _set_all(settings: Settings, overrides: Mapping[str, Any]) -> None:
+    for path, value in overrides.items():
+        parent, leaf = _resolve_field(settings, path)
+        setattr(parent, leaf, _value(value))
+
+
+def _recompute(settings: Settings, overrides: Mapping[str, Any]) -> Settings:
+    """``settings`` with ``overrides`` set and everything computed from them redone."""
+    from pyproteus.config import refresh_settings, update_derived_settings
+    from pyproteus.config.consistency import _same
+
+    s = settings.model_copy(deep=True)
+    _set_all(s, overrides)
+    wanted = {path: copy.deepcopy(_get(s, path)) for path in overrides}
+    s = refresh_settings(s)
+    # A new name replaces the values left over from the old one; a value that was overridden
+    # together with the name is the user's own, even if it is the old name's.
+    _set_all(s, overrides)
+    s = update_derived_settings(refresh_settings(s))
+
+    def kept(path: str, v: Any) -> bool:
+        got = _get(s, path)
+        own = str(s.Transmit and s.Transmit.Type).startswith("Custom")
+        if own and path in ("Transmit.PressureSignal", "Transmit.VoltageSignal"):
+            # the user's pulse shape: AcousticPressure/VoltageAmplitude set its amplitude
+            v, got = (np.asarray(x) / (np.max(np.abs(x)) or 1.0) for x in (v, got))
+        return _equal(v, got, _same)
+
+    lost = [path for path, v in wanted.items() if not kept(path, v)]
+    if lost:
+        raise ValueError(
+            f"{', '.join(lost)}: computed from other settings, which give another value; "
+            "override those instead, or choose the type that takes your own data (Custom, "
+            "Load ...)"
+        )
+    return s
+
+
+def _as_given(settings: Settings, overrides: Mapping[str, Any]) -> Settings:
+    """``settings`` with ``overrides`` set, nothing recomputed; contradictions raise."""
+    from pyproteus.config import complete_settings
+
+    s = settings.model_copy(deep=True)
+    _set_all(s, overrides)
+    return complete_settings(s)
+
+
+def _check_effect(
+    base: Settings,
+    overrides: Mapping[str, Any],
+    result: Settings,
+    apply: Callable[[Settings, Mapping[str, Any]], Settings],
+) -> None:
+    """Refuse an override that the simulation does not see (its record would be wrong)."""
+    for path, value in overrides.items():
+        if path not in _ACTS_THROUGH or str(value).startswith("Custom"):
+            continue
+        if _equal(_get(base, path), _get(result, path), _exact):
+            continue
+        without = {k: v for k, v in overrides.items() if k != path}
+        try:
+            other = apply(base, without)
+        except ValueError:  # the other overrides need this one, so it matters
+            continue
+        struct, fields = _ACTS_THROUGH[path]
+        a, b = _get(result, struct).to_tree(), _get(other, struct).to_tree()
+        names = set(fields) if fields is not None else (set(a) | set(b)) - {path.split(".")[-1]}
+        if all(_equal(a.get(f), b.get(f), _exact) for f in names):
+            raise ValueError(
+                f"overriding {path} = {value!r} changes nothing in the simulation: the type or "
+                "mode of the base settings does not use it, or the base gives its own values "
+                f"for what it stands for ({struct})"
+            )
+
+
 def apply_overrides(
     settings: Settings, overrides: Mapping[str, Any], *, derive: bool = True
 ) -> Settings:
-    """A copy of ``settings`` with ``overrides`` set (MATLAB field names), derived fields redone.
+    """A copy of ``settings`` with ``overrides`` set (MATLAB field names) and followed through.
 
-    ``derive``: run :func:`~pyproteus.config.update_derived_settings` afterwards (as the
-    GUI does after an edit), so the domain, sampling rate, grid size and delays follow the
-    new values.
+    What a run reads is recomputed from the new values: pulse, impulse response, probe,
+    tissue and gas values, bubble size table, speed-of-sound limits
+    (:func:`~pyproteus.config.refresh_settings`), then domain, sampling rate, grid size and
+    delays (:func:`~pyproteus.config.update_derived_settings`). The order of ``overrides``
+    does not matter. The user's own data (``Custom`` types, ``Load ...``) is kept.
+
+    Raises ``ValueError`` instead of recording a value that is not simulated:
+
+    * ``settings`` contradict themselves (:class:`~pyproteus.config.StaleSettingsError`);
+    * an override of a computed field contradicts what its inputs give;
+    * an override changes nothing (e.g. ``MeanRadius`` with ``Microbubble.Type =
+      "SonoVue"``).
+
+    ``derive=False``: recompute nothing. The settings must be complete and every computed
+    field that an override touches must be overridden with it; a contradiction raises.
     """
-    s = settings.model_copy(deep=True)
-    for path, value in overrides.items():
-        parent, leaf = _resolve_field(s, path)
-        setattr(parent, leaf, _value(value))
-    if derive:
-        from pyproteus.config import update_derived_settings
+    from pyproteus.config import complete_settings
 
-        s = update_derived_settings(s)
+    complete_settings(settings, derived=not derive)  # refresh must not hide a stale base
+    apply = _recompute if derive else _as_given
+    s = apply(settings, overrides)
+    _check_effect(settings, overrides, s, apply)
     return s
 
 
@@ -266,6 +408,10 @@ class SweepSpec:
         nested = sorted({a for a in names for b in names if b.startswith(a + ".")})
         if nested:
             raise ValueError(f"fields swept together with their sub-fields: {nested}")
+        if isinstance(self.ground_truth, Mapping) and self.ground_truth.get("file"):
+            sizes = [n for n in names if n.startswith(("Microbubble.Type", "Microbubble.Distrib"))]
+            if sizes:
+                raise ValueError(f"{sizes}: the bubble sizes come from the ground-truth file")
         fixed = sorted(set(names) & set(_SWEEP_SET_FIELDS))
         if fixed:
             raise ValueError(
@@ -383,9 +529,11 @@ class SweepSpec:
 
     def point_settings(self, point: Point | int, *, frames: int | None = None) -> Settings:
         """Settings of a point; ``Acquisition.NumberOfFrames`` set to ``frames`` (default
-        ``frames_per_sample``)."""
+        ``frames_per_sample``) and ``compat`` to the run's (it changes computed values)."""
         pt = self.point(point) if isinstance(point, int) else point
-        s = apply_overrides(self.base_settings(), pt.overrides, derive=self.derive)
+        base = self.base_settings()
+        base.compat = {**RUN_DEFAULTS, **self.run}["compat"] or base.compat
+        s = apply_overrides(base, pt.overrides, derive=self.derive)
         s.Acquisition.NumberOfFrames = float(frames or self.frames_per_sample)
         for name in ("StartFrame", "EndFrame"):
             if s.Acquisition.isfield(name):
@@ -393,12 +541,18 @@ class SweepSpec:
         return s
 
     def validate(self) -> None:
-        """Check the field names against the base settings and build point 0."""
+        """Check the field names against the base settings, and build point 0 and the points
+        that take each other grid value once: a refused value stops the sweep here."""
         base = self.base_settings()
         check_fields(base, [a.field for a in self.grid + self.random])
         if base.Acquisition is None:
             raise ValueError("the base settings have no Acquisition group")
-        self.point_settings(0)
+        points, step = [0], self.n_points
+        for a in self.grid:
+            step //= len(a.values)
+            points += [k * step for k in range(1, len(a.values))]
+        for p in points:
+            self.point_settings(p)
 
     # ------------------------------------------------------------------ identity
 
@@ -457,6 +611,7 @@ class SweepSpec:
 
         doc = self.to_json()
         doc["base_settings"] = _canonical_settings(self.base_settings())
+        doc["settings_rules"] = _SETTINGS_RULES
         doc["ground_truth_files"] = self._ground_truth_files()
         # run-control options do not change samples
         doc["run"] = {

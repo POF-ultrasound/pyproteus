@@ -17,6 +17,7 @@ from pyproteus.cli import app  # noqa: E402
 from pyproteus.config import (  # noqa: E402
     load_settings_json,
     load_settings_toml,
+    refresh_settings,
     save_settings_toml,
 )
 from pyproteus.io import read_ground_truth  # noqa: E402
@@ -270,7 +271,7 @@ def test_run_status_merge_end_to_end(tiny, tmp_path: Path) -> None:
     other = load_settings_toml(tiny.toml)
     other.Transmit.AcousticPressure = 1e5
     f2 = tiny.root / "other.toml"
-    save_settings_toml(other, f2)
+    save_settings_toml(refresh_settings(other), f2)
     res = invoke("run", f2, "--out", run_dir, ok=False)
     assert res.exit_code == 1 and "differ" in res.output
 

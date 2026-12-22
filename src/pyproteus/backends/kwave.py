@@ -697,6 +697,20 @@ def _time_blocks(ds: Any, n_sensor: int, Nt: int, p_sink: Any):
         yield t0, a.T
 
 
+def _out_of_memory_hint(output: str, device: str, device_num: Any) -> str:
+    """Advice when the binary cannot allocate its fields (B-335)."""
+    if "Not enough memory" not in output:
+        return ""
+    if device == "gpu":
+        return (
+            f"\nGPU {device_num if device_num is not None else 0} has too little free memory for "
+            "this grid (`pyproteus estimate` gives the need under 'k-Wave grid fields'). On a "
+            "shared node other jobs may hold it: check nvidia-smi and choose another GPU "
+            "(--devices for run, --device for estimate) or run later."
+        )
+    return "\nNot enough host RAM for this grid: free memory or use a machine with more RAM."
+
+
 def _missing_library_hint(stderr: str) -> str:
     """Advice when the binary cannot load its shared libraries (B-188)."""
     if "error while loading shared libraries" in stderr:  # Linux ld.so
@@ -730,6 +744,7 @@ def _run_cpp(
         raise RuntimeError(
             f"k-Wave binary failed ({r.returncode}): {' '.join(cmd)}\n{r.stdout}\n{r.stderr}"
             + _missing_library_hint(r.stderr)
+            + _out_of_memory_hint(r.stdout + r.stderr, device, device_num)
         )
     n_sensor = int(np.count_nonzero(sensor.mask))
     return read_cpp_output(output_file, record, n_sensor, kgrid.Nt, p_sink)

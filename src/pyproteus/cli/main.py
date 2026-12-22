@@ -182,19 +182,48 @@ def settings_new(
 ) -> None:
     """Write the default settings (MainGUI defaults) as a commented TOML file."""
     from pyproteus.config import default_settings
-    from pyproteus.config.toml_io import default_comments, save_settings_toml
+    from pyproteus.config.toml_io import save_editable_toml
 
     _check_overwrite(path, force)
     s = default_settings(geometry)
     s.compat = "matlab"
-    header = (
-        "# pyproteus settings: one table per settings group, MATLAB field names.\n"
-        "# Derived values (domain, sampling rate, grid size, delays) are filled in by `pyproteus run`.\n"
-        "# Matrices are lists of rows: [[1.0, 2.0]] is 1x2; a flat [1.0, 2.0] is read as a row.\n"
-    )
     path.parent.mkdir(parents=True, exist_ok=True)
-    save_settings_toml(s, path, default_comments(), header=header)
+    save_editable_toml(s, path)
     info(f"wrote {path}")
+
+
+@settings_app.command("refresh")
+@handled
+def settings_refresh(
+    path: _SETTINGS_ARG,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="File to write (default: PATH, old one kept as .bak)."),
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", help="Overwrite --out or the .bak.")] = False,
+) -> None:
+    """Recompute what follows from the edited values (pulse signals, tables, probe values, ...).
+
+    Use it when a command says the settings contradict each other. Your own data is kept
+    (Custom types, loaded delays); comments you added to the file are not.
+    """
+    from pyproteus.config import refresh_settings
+    from pyproteus.config.toml_io import save_editable_toml
+
+    s = refresh_settings(load_any(path))
+    target = out if out is not None else path
+    if target.suffix.lower() != ".toml":
+        raise CliError("settings refresh writes TOML: pass --out FILE.toml")
+    if out is not None:
+        _check_overwrite(target, force)
+        target.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        backup = path.with_name(path.name + ".bak")
+        _check_overwrite(backup, force)
+        backup.write_bytes(path.read_bytes())
+        info(f"previous file kept as {backup}")
+    save_editable_toml(s, target)
+    info(f"wrote {target}")
 
 
 @settings_app.command("show")
@@ -521,6 +550,15 @@ def estimate(
     time_run: Annotated[
         bool, typer.Option("--time/--no-time", help="Calibrate the time with a short run.")
     ] = True,
+    device: Annotated[
+        int | None,
+        typer.Option(
+            "--device",
+            min=0,
+            help="GPU to calibrate on (default: the settings' device, usually 0); "
+            "pick one with enough free memory on a shared node. GPU solver (3DG) only.",
+        ),
+    ] = None,
     geometries_path: _GEOMETRIES = None,
     compat: _COMPAT = None,
 ) -> None:
@@ -561,7 +599,9 @@ def estimate(
         )
     if time_run:
         typer.echo("\ncalibrating time ...")
-        est.time = calibrate_time(s, est, progress=info, ground_truth=ground_truth)
+        est.time = calibrate_time(
+            s, est, progress=info, ground_truth=ground_truth, device_number=device
+        )
         t = est.time
         scaled = ""  # worker scaling is measured, not assumed: tools/bench/scaling.py
         typer.echo(

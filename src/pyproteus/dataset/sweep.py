@@ -33,14 +33,12 @@ from .manifest import (
     versions,
     write_manifest,
 )
-from .spec import SweepSpec, load_spec
+from .spec import RUN_DEFAULTS, SweepSpec, load_spec
 
 __all__ = ["SweepResult", "describe_sweep", "group_dir", "plan_sweep", "run_sweep"]
 
 IMAGES_FILE = "images.h5"
 SPEC_COPY = "sweep.toml"
-#: ``pyproteus.jobs.run`` defaults that differ for sweeps (D-41: datasets use the fast paths).
-RUN_DEFAULTS: dict[str, Any] = {"compat": "native"}
 
 
 def group_name(point: int, n_points: int) -> str:
@@ -205,6 +203,8 @@ def run_sweep(
     }
     if "seed" in run_kw or "ground_truth" in run_kw:
         raise ValueError("[run] cannot set seed or ground_truth (they come from the sweep)")
+    if run_kw["compat"] != {**RUN_DEFAULTS, **spec.run}["compat"]:
+        raise ValueError("set compat in the spec's [run] table: it changes the samples")
     root = Path(out)
     if run_fn is None:
         from pyproteus import jobs
@@ -345,8 +345,6 @@ def describe_sweep(
         first = None
         for p in chosen:
             s = spec.point_settings(p, frames=R * F)
-            if "compat" in {**RUN_DEFAULTS, **spec.run}:
-                s.compat = {**RUN_DEFAULTS, **spec.run}["compat"]
             est = estimate_memory(s)
             q = est.quantities
             work = int(q["grid_points_full"]) * int(q["steps_kwave"]) * int(q["pulses_per_frame"])

@@ -257,9 +257,179 @@ def test_overrides_redo_derived_fields() -> None:
     assert float(s.SimulationParameters.GridSize) == pytest.approx(
         float(base.SimulationParameters.GridSize) / 2
     )
-    kept = apply_overrides(base, {"Transmit.CenterFrequency": 1e6}, derive=False)
-    assert kept.SimulationParameters.GridSize == base.SimulationParameters.GridSize
-    assert float(base.Transmit.CenterFrequency) != 1e6  # base untouched
+    assert float(base.Transmit.CenterFrequency) != float(s.Transmit.CenterFrequency)
+
+
+# ------------------------------------------------------------------ overrides are simulated (B-337)
+
+
+def _at(s, path: str):
+    for name in path.split("."):
+        s = getattr(s, name)
+    return s
+
+
+GAUSS = {"Microbubble.Type": "Gaussian"}
+
+
+@pytest.mark.parametrize(
+    "path, values, extra, seen",
+    [
+        ("Transmit.AcousticPressure", [1e5, 4e5], {},
+         lambda s: -np.min(s.Transmit.PressureSignal)),
+        ("Transmit.NumberOfCycles", [4, 8], {},
+         lambda s: s.Transmit.VoltageSignal.size * s.Transmit.CenterFrequency / 250e6),
+        ("Transmit.CenterFrequency", [2e6, 4e6], {},
+         lambda s: 2 * 250e6 / s.Transmit.VoltageSignal.size),
+        ("Transducer.NumberOfElements", [32, 64], {}, lambda s: s.Transmit.Delays.size),
+        ("Medium.SpeedOfSound", [1480.0, 1500.0], {},
+         lambda s: s.Medium.SpeedOfSoundMinimum
+         / (1 - s.Medium.Inhomogeneity * s.Medium.InhomogeneityCutoff)),
+        ("Microbubble.Distribution.MeanRadius", [1e-6, 2e-6], GAUSS,
+         lambda s: s.Microbubble.Distribution.Radii.ravel()[
+             np.argmax(s.Microbubble.Distribution.Probabilities)]),
+    ],
+)  # fmt: skip
+def test_swept_value_is_the_simulated_one(tmp_path: Path, path, values, extra, seen) -> None:
+    """The settings given to jobs.run hold signals and tables of the manifest's value."""
+    base = apply_overrides(base_settings(), extra)  # complete: computed fields present
+    runs = {}
+
+    def run(settings, run_dir, **kw):
+        runs[Path(run_dir).name] = settings
+        return FakeRun()(settings, run_dir, **kw)
+
+    sp = make_spec(base=base, grid={path: values}, random={}, random_samples=1, realizations=1)
+    assert not run_sweep(sp, tmp_path, run_fn=run).failed
+    for rec in read_manifest(tmp_path).samples:
+        s = runs[Path(rec["group"]).name]
+        assert float(seen(s)) == pytest.approx(rec["overrides"][path], rel=0.01)
+        assert float(_at(s, path)) == rec["overrides"][path]
+
+
+@pytest.mark.parametrize(
+    "path, value, struct, field, want",
+    [
+        ("Transducer.Type", "L22-14v", "Transducer", "Pitch", 100e-6),
+        ("Medium.Tissue", "Fat", "Medium", "SpeedOfSound", 1450.0),
+        ("Medium.Vessel.Tissue", "Water", "Medium.Vessel", "Temperature", 293.0),
+    ],
+)
+def test_swept_name_brings_its_values(path, value, struct, field, want) -> None:
+    s = apply_overrides(base_settings(), {path: value})
+    assert float(getattr(_at(s, struct), field)) == pytest.approx(want)
+
+
+def test_pdi_changes_the_size_table() -> None:
+    a, b = (
+        apply_overrides(base_settings(), {**GAUSS, "Microbubble.Distribution.PDI": v})
+        for v in (3.0, 9.0)
+    )
+
+    def spread(s):
+        d = s.Microbubble.Distribution
+        r, w = d.Radii.ravel(), d.Probabilities.ravel() / d.Probabilities.sum()
+        return np.sqrt(np.sum(w * (r - np.sum(r * w)) ** 2))
+
+    assert spread(b) > 1.5 * spread(a)
+
+
+@pytest.mark.parametrize(
+    "overrides, check",
+    [
+        ({"Transducer.Type": "L22-14v", "Transducer.NumberOfElements": 32},
+         lambda s: (s.Transducer.NumberOfElements, s.Transducer.Pitch) == (32, 100e-6)
+         and s.Transmit.Delays.size == 32),
+        # the old probe's own pitch, asked for explicitly
+        ({"Transducer.Type": "L22-14v", "Transducer.Pitch": 295e-6},
+         lambda s: s.Transducer.Pitch == 295e-6 and s.Transducer.NumberOfElements == 128),
+        ({"Microbubble.Type": "Custom", "Microbubble.Distribution.Radii": [1e-6, 2e-6],
+          "Microbubble.Distribution.Probabilities": [0.5, 0.5]},
+         lambda s: s.Microbubble.Distribution.Radii.size == 2),
+        ({"Transmit.DelayType": "Load delays", "Transmit.Delays": [1e-7] * 96},
+         lambda s: np.all(s.Transmit.Delays == 1e-7)),
+        ({"Transducer.ImpulseResponseType": "Load file",
+          "Transducer.TransmitImpulseResponse": [0.0, 1.0, -1.0, 0.0]},
+         lambda s: s.Transducer.TransmitImpulseResponse.size == 4
+         and s.Transmit.PressureSignal.size == s.Transmit.VoltageSignal.size + 3),
+        ({"Transmit.Type": "Custom (pressure)", "Transmit.AcousticPressure": 3e5,
+          "Transmit.PressureSignal": [0.0, 1.0, -1.0, 0.0]},
+         lambda s: np.allclose(s.Transmit.PressureSignal, [[0, 3e5, -3e5, 0]])),
+    ],
+)  # fmt: skip
+def test_own_data_and_combined_overrides_in_any_order(overrides, check) -> None:
+    for items in (list(overrides.items()), list(overrides.items())[::-1]):
+        assert check(apply_overrides(base_settings(), dict(items)))
+
+
+@pytest.mark.parametrize(
+    "overrides, msg",
+    [
+        ({"Transmit.PressureSignal": [0.0, 1.0, -1.0]}, "PressureSignal: computed"),
+        ({"Transmit.Delays": [1e-6] * 96}, "Delays: computed"),
+        ({"Microbubble.Distribution.Radii": [1e-6, 2e-6]}, "Radii: computed"),
+        ({"SimulationParameters.GridSize": 1e-4}, "GridSize: computed"),
+        ({"Medium.SpeedOfSoundMaximum": 1700.0}, "SpeedOfSoundMaximum: computed"),
+        ({"Transmit.MechanicalIndex": 0.4}, "MechanicalIndex: computed"),
+        ({"Microbubble.Distribution.MeanRadius": 1e-6}, "changes nothing"),
+        ({"Microbubble.Type": "BR-14"}, "changes nothing"),  # same table as SonoVue
+        ({"Transmit.VoltageAmplitude": 20.0}, "changes nothing"),
+    ],
+)
+@pytest.mark.filterwarnings("ignore::pyproteus.config.UnusedSettingWarning")
+def test_overrides_that_would_not_be_simulated_are_refused(overrides, msg) -> None:
+    with pytest.raises(ValueError, match=msg):
+        apply_overrides(base_settings(), overrides)
+
+
+def test_derive_false_takes_values_as_given() -> None:
+    from pyproteus.config import StaleSettingsError, update_derived_settings
+
+    base = update_derived_settings(base_settings())
+    s = apply_overrides(base, {"Microbubble.Number": 9}, derive=False)
+    np.testing.assert_array_equal(s.Transmit.PressureSignal, base.Transmit.PressureSignal)
+    for path, v in (("Transmit.AcousticPressure", 4e5), ("SimulationParameters.CFL", 0.2)):
+        with pytest.raises(StaleSettingsError):
+            apply_overrides(base, {path: v}, derive=False)
+    both = {
+        "Transmit.AcousticPressure": 4e5,
+        "Transmit.PressureSignal": (2 * base.Transmit.PressureSignal).tolist(),
+    }
+    assert np.min(
+        apply_overrides(base, both, derive=False).Transmit.PressureSignal
+    ) == pytest.approx(-4e5)
+
+
+def test_stale_base_is_refused_not_repaired() -> None:
+    from pyproteus.config import StaleSettingsError
+
+    s = base_settings()
+    s.Transmit.PressureSignal = 3 * s.Transmit.PressureSignal  # own data, wrong type
+    with pytest.raises(StaleSettingsError, match="PressureSignal"):
+        apply_overrides(s, {"Transmit.NumberOfCycles": 4})
+
+
+def test_refused_grid_value_stops_the_sweep_at_planning(tmp_path: Path) -> None:
+    sp = make_spec(random={}, random_samples=1,
+                   grid={"Transmit.CenterFrequency": [2e6, 3e6],
+                         "Microbubble.Type": ["SonoVue", "BR-14"]})  # fmt: skip
+    with pytest.raises(ValueError, match="changes nothing"):
+        plan_sweep(sp, tmp_path / "d")
+    assert not (tmp_path / "d").exists()
+    with pytest.raises(ValueError, match="ground-truth file"):
+        make_spec(ground_truth={"file": "gt.h5"}, realizations=1,
+                  grid={"Microbubble.Distribution.MeanRadius": [1e-6]})  # fmt: skip
+
+
+def test_point_settings_use_the_run_compat_and_pass_the_run_check(tmp_path: Path) -> None:
+    from pyproteus.config import complete_settings
+
+    sp = make_spec(grid={"Transmit.AcousticPressure": [1e5, 4e5]})
+    s = sp.point_settings(0)
+    assert s.compat == "native" and complete_settings(s) is s
+    assert make_spec(run={"compat": "matlab"}).point_settings(0).compat == "matlab"
+    with pytest.raises(ValueError, match="compat"):
+        run_sweep(sp, tmp_path, run_fn=FakeRun(), compat="matlab")
 
 
 def test_point_settings_frames() -> None:

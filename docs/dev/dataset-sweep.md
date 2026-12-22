@@ -38,7 +38,7 @@ random_samples = 8          # random draws per grid point (only with [random] ax
 realizations = 4            # ground-truth draws per settings point (share a transmit run)
 frames_per_sample = 1
 medium_seed = "per_point"   # or an integer: the same medium for every point
-derive = true               # recompute derived fields after the overrides
+derive = true               # recompute what follows from the overrides (see below)
 
 [grid]                      # Cartesian product, in file order (last axis fastest)
 "Transmit.CenterFrequency" = [2.5e6, 3.0e6]
@@ -64,8 +64,32 @@ beamform = true             # images.h5 per group (DAS)
 ```
 
 Field names are the MATLAB ones (`Group.Field[.Sub]`), set on the settings models as the
-TOML/JSON readers do. Each point is `base` + overrides, then `update_derived_settings`
-(like the GUI) unless `derive = false`.
+TOML/JSON readers do.
+
+### From overrides to settings (B-337)
+
+A run reads mostly *computed* values (`Transmit.PressureSignal`, probe and tissue values, size
+table, speed-of-sound limits, domain, delays), so each point is `base` + overrides, then
+`refresh_settings`, then `update_derived_settings`. The order of the overrides does not matter
+(`Transducer.Type` with `NumberOfElements` gives the new probe with that element count). The
+user's own data (`Custom` types, `Load ...`) is kept; the amplitude of a custom pulse still
+follows `AcousticPressure`/`VoltageAmplitude`. `compat` is the run's, also for the computed values.
+
+The manifest must not record a value that is not simulated, so these raise:
+
+- a base whose settings contradict each other (`pyproteus settings refresh` repairs it);
+- an override of a computed field that its inputs contradict (`PressureSignal` with a
+  three-level pulse, `GridSize`, `Domain.Xmax` without `Domain.Manual`);
+- an override that changes nothing: `MeanRadius`/`PDI` unless `Microbubble.Type = "Gaussian"`,
+  `VoltageAmplitude` in pressure mode, `BR-14` for `SonoVue` (same size table), a tissue name when
+  the base types its own values; bubble types and sizes with `[ground_truth] file`.
+
+Planning builds point 0 and one point per further grid value, so most refusals come before
+any run; one in another point makes that point `failed`.
+
+`derive = false` recomputes nothing: the base must be complete (derived fields included), values
+are taken as given, and a contradiction raises, as the run itself would. Use it only to override
+computed fields together with their inputs.
 
 ## Seeding
 
