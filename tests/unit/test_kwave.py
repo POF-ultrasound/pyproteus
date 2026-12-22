@@ -505,6 +505,15 @@ def test_linux_wrapper_reports_missing_binary(tmp_path) -> None:
     assert r.returncode == 127 and "no executable kspaceFirstOrder-CUDA" in r.stderr
 
 
+def test_out_of_memory_hint_names_the_gpu() -> None:
+    """B-335: k-Wave's 'Not enough memory' on a shared GPU."""
+    out = "Memory allocation: Failed\n Error: Not enough memory to run the simulation."
+    assert "GPU 2" in kw._out_of_memory_hint(out, "gpu", 2)
+    assert "--device" in kw._out_of_memory_hint(out, "gpu", 2)
+    assert "RAM" in kw._out_of_memory_hint(out, "cpu", None)
+    assert kw._out_of_memory_hint("some other failure", "gpu", 0) == ""
+
+
 def test_missing_libcuda_hint_names_the_driver() -> None:
     err = "x: error while loading shared libraries: libcuda.so.1: cannot open shared object file"
     assert "driver" in kw._missing_library_hint(err)

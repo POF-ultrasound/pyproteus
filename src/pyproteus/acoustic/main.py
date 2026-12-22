@@ -425,6 +425,7 @@ def _simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict
                 gridded_receive=run.gridded_receive,
             )
             sensor_data = {"p": data_trans["p"] + to_numpy(sd["p"])}  # CuPy on GPU
+            del sd  # B-335: free the device field before the next pulse needs the memory
         else:
             sensor_data = full_simulator(
                 run.sources[k],

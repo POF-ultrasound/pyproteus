@@ -34,8 +34,9 @@ TOML is the file you edit: one table per settings group (`[Transducer]`, `[Geome
 
 ### Layout
 
-`settings new` writes every group with short comments (about 750 lines, mostly the transducer impulse
-responses). The groups, with the fields people edit most:
+`settings new` writes every group with short comments and only the values you choose (about 190 lines). Values
+that follow from them (the transmit pulse, the probe's impulse responses, ...) are left out, and the
+catalogue values of the chosen probe, tissue and gas are shown as comments. The groups, with the fields people edit most:
 
 | Group | Fields (MATLAB names) |
 |---|---|
@@ -63,6 +64,23 @@ PulsingScheme = "Pulse inversion"
 
 The solver decides where the simulation runs (`3DG` is the only GPU solver); `run --devices` needs it.
 
+### Computed values and `settings refresh`
+
+Some settings are computed from others: the transmit pulse (`Transmit.PressureSignal`) from the pressure,
+frequency and cycles; the probe's dimensions and responses from `Transducer.Type`; tissue values from
+their names; the bubble size table from `MeanRadius` and `PDI`; the speed-of-sound limits from
+`Medium.Inhomogeneity`. The simulation uses the computed ones.
+
+- Absent from the file: computed at run time. This is the normal case.
+- Present and consistent: used exactly as stored (files imported from MATLAB keep their results).
+- Present but contradicting the setting they follow from (e.g. the pressure edited in a file that also
+  stores the pulse): `run`, `estimate` and `settings validate` stop and name the fields.
+
+`pyproteus settings refresh settings.toml` rewrites such a file from the values you chose (in place, the old
+file is kept as `.bak`; or `--out`). In Python, call `pyproteus.config.refresh_settings(settings)` after
+changing a field. Your own data are kept: `Custom` types, `Load delays`, `Load apodization` and
+`Load file` are never recomputed.
+
 ### `compat`: MATLAB parity or native behaviour
 
 A top-level `compat = "matlab"` (written by `settings new`; the default when absent) keeps every
@@ -83,9 +101,10 @@ the MATLAB modes ("native" only). What each mode does: [Native build](native/ind
 |---|---|
 | `settings new [PATH] [--geometry NAME] [--force]` | write the MainGUI defaults with short comments |
 | `settings show PATH [--group G] [--format toml\|json] [--derived]` | print a file, one group, or with the derived fields |
-| `settings validate PATH` | load, derive, build the run configuration, print the grid |
+| `settings validate PATH` | load, derive, build the run configuration, print the grid; stops on contradicting values |
+| `settings refresh PATH [--out FILE] [--force]` | recompute the values that follow from the ones you edited |
 
-In Python: `pyproteus.config.load_settings_toml`, `save_settings_toml`, `settings_from_toml`, `settings_to_toml`.
+In Python: `pyproteus.config.load_settings_toml`, `save_settings_toml`, `save_editable_toml`, `refresh_settings`, `settings_from_toml`, `settings_to_toml`.
 
 ## `streamlines`
 
@@ -114,7 +133,9 @@ k-Wave 25.4 ms/step → 10.9 s; bubble stage 2.8 s; total 13.7 s on 1 worker (6.
 Use it before a long run to pick `--workers` (each worker holds one copy of the memory table) and to see
 the run time. `--no-time` skips the calibration run.
 
-`pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time]`.
+`pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time] [--device N]`.
+
+`--device N` calibrates on GPU `N` (default: the settings' `DeviceNumber`, usually 0). On a shared node, pick a GPU whose free memory (`nvidia-smi`) covers the 'total device memory' line: k-Wave stops with 'Not enough memory' otherwise, and pyproteus says which GPU ran out (B-335).
 
 **Memory** per worker, from the settings: the k-Wave grid with PML (108 B/point + 20 MB, single precision; on the GPU for solver `3DG`), temporary k-Wave files, medium arrays, sensor masks and weights, the first-run recording (on disk: bubble voxels × one-way steps + transducer voxels × round-trip steps; in RAM only the rows of one frame), the bubble stage (one bubble block) and the RF. With `--ground-truth` the bubble count and sensor voxels are exact, otherwise an upper bound from `Microbubble.Number`. The constants were measured on this code (`tools/m5/measure_kwave_memory.py`; `tests/unit/test_estimate.py` compares the estimate with the measured peak of the k-Wave binary and of a whole tiny run). The output also says how many workers fit in this machine's RAM.
 
@@ -193,4 +214,5 @@ pyproteus run converted/settings.toml --ground-truth converted/ground_truth.h5 -
 | `needs CuPy and a CUDA GPU` | `pip install cupy-cuda12x`; check with `python -c "import cupy; cupy.cuda.runtime.getDeviceCount()"` |
 | `the seed differ(s) from the run ...` | the folder holds another run; new `--out` or `--no-resume` |
 | `geometry folder not found` | `--geometries-path` / `PYPROTEUS_GEOMETRIES_PATH` |
+| `StaleSettingsError` / values that do not match | a computed value in the file contradicts one you edited: `pyproteus settings refresh FILE` |
 | anything else | `PYPROTEUS_DEBUG=1 pyproteus ...` prints the traceback; `my_run/run.log` shows how far it got |

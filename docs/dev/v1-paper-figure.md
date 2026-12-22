@@ -70,7 +70,7 @@ parameters. Brain: L22-14v, 500 bubbles, pulse inversion, PPW 6, 1 frame, 3 mm s
 elements give 113 M points), amplitude modulation, PPW 6, 10 mm depth; the monodisperse run uses the
 polydisperse ground truth with every radius set to 2.14 µm (same positions). `images.py` overlays the frame's
 bubble positions (`points[:, 0]` axial, `[:, 1]` lateral) on the DAS image; that they land on the vessels is
-checked on the first real run. Open: transducer, scheme, frames
+checked on the first real run. The mouse-brain arteriole is about 0.3 mm across, so the full L22-14v image shows the 500 crosses as one dot: plot it with `images.py <bundle> --zoom 0.3` (bubbles ± 0.3 mm). Open: transducer, scheme, frames
 and depths from the papers.
 
 Results go here when the developer reports them.

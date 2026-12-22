@@ -32,7 +32,7 @@ from typing import Any
 
 import numpy as np
 
-from pyproteus.config import Settings, update_derived_settings
+from pyproteus.config import Settings, complete_settings, update_derived_settings
 
 __all__ = [
     "BUBBLE_STAGE_BYTES_PER_SAMPLE",
@@ -176,8 +176,14 @@ def needs_derived(settings: Settings) -> bool:
 
 
 def resolve_settings(settings: Settings) -> Settings:
-    """Settings with the derived fields filled in (unchanged when they are present)."""
-    return update_derived_settings(settings) if needs_derived(settings) else settings
+    """Settings with the computed fields filled in (the same object when all are present).
+
+    Raises :class:`~pyproteus.config.StaleSettingsError` when a present one no longer matches
+    the settings it is computed from (B-337).
+    """
+    if needs_derived(settings):
+        return update_derived_settings(settings)
+    return complete_settings(settings)
 
 
 # ------------------------------------------------------------------------ memory
@@ -404,20 +410,37 @@ def estimate_memory(
         f"× {m_mb:,} samples at {fs_mb / 1e6:.0f} MHz, plus the ODE input of all bubbles and a fixed working set (measured)",
     )
     if hybrid:
+        echo = prop_bytes_el * n_vox_trans * nt3
+        echo_on_gpu = gpu_prop and n_vox_trans * nt3 <= 2**30
+        if echo_on_gpu:
+            add(
+                "bubble echo at the transducer voxels",
+                echo,
+                "gpu",
+                f"{n_vox_trans:,} voxels × {nt3:,} steps, one pulse at a time; kept on the host "
+                "instead when it exceeds half the device's free memory (B-335)",
+            )
         add(
-            "bubble echo at the transducer voxels",
-            2 * prop_bytes_el * n_vox_trans * nt3,
-            "gpu" if gpu_prop and n_vox_trans * nt3 <= 2**30 else "cpu",
-            f"{n_vox_trans:,} voxels × {nt3:,} steps: the propagated field and its sum with the "
-            "transducer's own first-run data",
+            "bubble echo on the host",
+            2 * echo,
+            "cpu",
+            f"{n_vox_trans:,} voxels × {nt3:,} steps: the propagated field "
+            f"{'gathered from the GPU ' if echo_on_gpu else ''}and its sum with the transducer's "
+            "own first-run data",
         )
         cplx = 2 * prop_bytes_el
-        chunk = 3 * cplx * min(_MAX_ARRAY_ELEMENTS // 4, nb_pulse * nb_pulse * 64)
+        interaction = 3 * cplx * min(_MAX_ARRAY_ELEMENTS // 4, nb_pulse * nb_pulse * 64)
+        # receive stage: Green's function block, its inverse FFT and cuFFT work area (each within
+        # MaxArrayElements/4 complex elements and the field size, about nt3 frequencies per row),
+        # plus one bubble's field on the distance grid (at most nt3 rows in the window)
+        rows = min(n_vox_trans, nt3)
+        receive = 4 * cplx * min(_MAX_ARRAY_ELEMENTS // 4, rows * nt3) + prop_bytes_el * rows * nt3
         add(
             "propagation temporaries",
-            chunk,
+            max(interaction, receive),
             "gpu" if gpu_prop else "cpu",
-            f"bounded by MaxArrayElements = {_MAX_ARRAY_ELEMENTS:,}, complex{8 * cplx} ({cast})",
+            f"bounded by MaxArrayElements = {_MAX_ARRAY_ELEMENTS:,}, complex{8 * cplx} ({cast}), "
+            "plus one bubble's field on the distance grid",
         )
         if gpu_prop:
             add("bubble pressure on device", 3 * prop_bytes_el * nb_pulse * nt2, "gpu")
@@ -494,6 +517,7 @@ def calibrate_time(
     progress: Callable[[str], None] | None = None,
     binary_path: str | os.PathLike[str] | None = None,
     num_threads: int | None = None,
+    device_number: int | None = None,
 ) -> TimeEstimate:
     """Time of the run from a short calibration on this machine (see the module docstring).
 
@@ -511,7 +535,9 @@ def calibrate_time(
     t0 = time.perf_counter()
     notes: list[str] = []
 
-    per_step = _kwave_step_time(settings, q, steps, say, binary_path, num_threads, repeats)
+    per_step = _kwave_step_time(
+        settings, q, steps, say, binary_path, num_threads, repeats, device_number
+    )
     kwave_runs = q[
         "pulses_per_frame"
     ]  # the first runs: once per run, one per pulse of the sequence
@@ -521,7 +547,7 @@ def calibrate_time(
     per_pulse = 0.0
     bubble_total = 0.0
     if q["hybrid"]:
-        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say, ground_truth)
+        per_pulse = _bubble_stage_time(settings, q, bubble_counts, say, ground_truth, device_number)
         bubble_total = per_pulse * q["frames"] * q["pulses_per_frame"]
         if q["bubbles_per_pulse"] > 4 * max(bubble_counts):
             how = (
@@ -556,13 +582,14 @@ def _kwave_step_time(
     binary_path: Any,
     num_threads: int | None,
     repeats: int = 1,
+    device_number: int | None = None,
 ) -> float:
     from pyproteus.acoustic.grid import define_grid
     from pyproteus.acoustic.simulation import run_simulation
     from pyproteus.backends.kwave import KGrid
     from pyproteus.config.compat import compat_mode
 
-    setup = _setup(settings)
+    setup = _setup(settings, device_number)
     s = setup.settings
     with compat_mode(s.compat):
         grid = define_grid(s.SimulationParameters, s.Geometry)
@@ -666,6 +693,7 @@ def _bubble_stage_time(
     counts: tuple[int, ...],
     say: Callable[[str], None],
     ground_truth: Any = None,
+    device_number: int | None = None,
 ) -> float:
     """Seconds of the hybrid bubble stage for one pulse at the real bubble count.
 
@@ -688,7 +716,7 @@ def _bubble_stage_time(
     from pyproteus.backends.kwave import KGrid
     from pyproteus.config.compat import compat_mode
 
-    setup = _setup(settings)
+    setup = _setup(settings, device_number)
     s = setup.settings
     with compat_mode(s.compat):
         grid = define_grid(s.SimulationParameters, s.Geometry)

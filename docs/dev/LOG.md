@@ -3,6 +3,10 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
+- B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
+- Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.
+
 ## 2026-12-18 — Documentation site skeleton and first content (claude/docs-site)
 - MkDocs + Material + mkdocstrings (D-44): `mkdocs.yml`, `docs` extra (`mkdocs<2`), hooks `tools/docs/hooks.py`, CI workflow `.github/workflows/docs.yml` (`mkdocs build --strict`, link + anchor validation, runs on docs-only PRs too), `site/` ignored.
 - Pages: Getting started (install, first simulation, run modes + notebooks), User guide (pipeline overview; geometry/streamlines, medium, transducer, transmit, k-Wave and RF, bubble stage, DAS; settings; outputs/HDF5; hardware/GPU/workers), Native build and MATLAB-compat build (every `config.compat.OPTIONS` entry plus the explicit MATLAB modes `step_control`, `self_sense`, `proteus_compat`, `integrator`, each with cost, size of the difference, class and Q/D/B ids), API reference (16 public packages, from `__all__`), Developer guide (architecture, numerics helpers, testing tiers, contributing, documentation). Existing docs published unchanged; `docs/dev/` excluded.
@@ -217,3 +221,8 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 ## 2026-12-12 — v1 one-frame `*_full` runs (B-322)
 - renal_full (10 frames, Mac): RF total 8.6e-7, bubble part 3.9e-7 × max, DAS 5.4e-8: pass. Ground truth 6.0e-9 m on 2 of 500 bubbles (stream 2), over the 1e-9 m class: same cause as B-321; the class decision is open with the developer.
 - The Mac runs of `brain_full` and `pipe_full` take hours (MATLAB references), so they now run with `--frames 1`. pipe_full crashed in the DAS comparison (B-322, fixed); its RF outputs were already on disk.
+
+## 2026-12-21 — GPU memory on a shared node (B-335)
+- Cluster figure and P4-1 runs failed for lack of GPU memory while other jobs used the GPUs. Fixed a leak of the previous pulse's propagated field in the hybrid frame loop, made the homogeneous propagation keep its output on the host when the device is short and retry once after a CuPy out-of-memory error, corrected the hybrid rows of `estimate` and added `estimate --device`; k-Wave's out-of-memory failure now names the GPU.
+- Checked on the Mac with the fake CuPy module only (no CUDA). `test_kwave_bytes_vs_measured_binary` and `test_calibrate_time_tiny` fail on this Mac on `main` as well (binary memory measurement and timing noise under load); unrelated.
+- Fig. 11 brain's image showed the ground-truth crosses as one red dot: the arteriole is about 0.3 mm across in a 13 mm L22-14v image, so the run itself is fine. `images.py --zoom MM` crops each panel to the bubbles ± MM, with smaller markers.
