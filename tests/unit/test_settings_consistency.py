@@ -294,3 +294,31 @@ def test_missing_vertices_do_not_hide_stale_delays() -> None:
     s.Transmit.Angle = 10.0
     with pytest.raises(StaleSettingsError, match="Delays"):
         complete_settings(s)
+
+
+@pytest.mark.parametrize("values", [{"AttenuationA": 0.0, "BonA": 0.0}, "Fat"])
+def test_a_few_tissue_values_of_your_own_in_a_short_file(tmp_path: Path, values) -> None:
+    if values == "Fat":  # typed by hand, equal to another tissue by chance
+        fat = default_settings()
+        fat.Medium.Tissue = "Fat"
+        fat = refresh_settings(fat).Medium
+        values = {"SpeedOfSound": fat.SpeedOfSound, "Density": fat.Density}
+    f = tmp_path / "s.toml"
+    save_editable_toml(default_settings(), f)
+    for k, v in values.items():
+        _edit(f, "Medium", k, repr(float(v)))
+    s = load_settings_toml(f)
+    for out in (complete_settings(s), refresh_settings(s)):
+        assert {k: getattr(out.Medium, k) for k in values} == values
+        assert out.Medium.Tissue == "General tissue"
+
+
+@pytest.mark.parametrize("compat", ["matlab", "native"])
+def test_a_tissue_name_of_your_own_with_all_its_values(compat: str) -> None:
+    s = update_derived_settings(default_settings())
+    s.compat = compat
+    s.Medium.Tissue, s.Medium.Vessel.Tissue = "My phantom", "Plasma"
+    assert complete_settings(s) is s
+    s.Medium.Density = None
+    with pytest.raises(ValueError, match="not found"):
+        complete_settings(s)

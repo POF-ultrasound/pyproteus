@@ -124,22 +124,31 @@ class _Pass:
         lookup: Callable[[str], Any],
         others: tuple[str, ...],
     ) -> None:
-        own = lookup(name)
+        present = sum(getattr(obj, f) is not None for f in fields)
+        try:
+            own = lookup(name)
+        except ValueError:
+            if present == len(fields):
+                return  # a name of the user's own, with all its values
+            raise
 
         def equals(ref: Any, f: str) -> bool:
             a, b = getattr(obj, f), getattr(ref, f)
             return a is not None and b is not None and _same(a, b)
 
         # fields that tell the two entries apart: how many are the other's, how many our own
+        # (a zero is what people type to switch an effect off, not a trace of another entry)
         def evidence(ref: Any) -> tuple[int, int]:
-            is_ref, is_own = ([equals(r, f) for f in fields] for r in (ref, own))
+            told = [f for f in fields if not _same(getattr(obj, f) or 0.0, 0.0)]
+            is_ref, is_own = ([equals(r, f) for f in told] for r in (ref, own))
             pairs = list(zip(is_ref, is_own, strict=True))
             return sum(r and not o for r, o in pairs), sum(o and not r for r, o in pairs)
 
         refs = {o: lookup(o) for o in others if o != name}
         other = max(refs, key=lambda o: evidence(refs[o])[0], default=None)
         n_other, n_own = evidence(refs[other]) if other is not None else (0, 0)
-        stale = n_other >= 2 and n_other > n_own
+        # with most fields absent, the few present were typed by the user, not left over
+        stale = n_other >= 2 and n_other > n_own and 2 * present > len(fields)
         if stale and not self.refresh:
             self.problems.append(
                 f"{path} is {name!r}, but the values below it are those of {other!r} "
