@@ -12,7 +12,7 @@ import scipy.io
 
 from pyproteus.acoustic import setup as su
 from pyproteus.acoustic.grid import PML, Grid
-from pyproteus.config import default_settings, save_settings_json
+from pyproteus.config import default_settings, refresh_settings, save_settings_json
 from pyproteus.io import frames as fr
 from pyproteus.reconstruction import das_reconstruction, iter_rf_frames, load_rf_data
 
@@ -599,7 +599,9 @@ def test_resume_through_setup_run(tmp_path, settings) -> None:
     # Physics settings still refuse a resume.
     s4 = s.model_copy(deep=True)
     s4.Medium.SpeedOfSound = 1500.0
-    run4 = su.setup_run(s4, tmp_path / "gt", tmp_path / "res", continue_=True, **common)
+    run4 = su.setup_run(
+        refresh_settings(s4), tmp_path / "gt", tmp_path / "res", continue_=True, **common
+    )
     with pytest.raises(ValueError, match="settings"):
         fr.RFWriter(
             run4.paths.rf_file, settings=run4.settings, sequence=run4.sequence, num_frames=3,

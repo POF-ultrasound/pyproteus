@@ -36,6 +36,7 @@ import numpy as np
 
 from pyproteus.acoustic import _struct
 from pyproteus.acoustic.source import PULSE_SEQUENCES, pulse_sequence
+from pyproteus.config.consistency import complete_settings
 from pyproteus.config.json_io import load_settings_json
 from pyproteus.config.models import Settings
 from pyproteus.config.readers import load_frame, load_settings_mat
@@ -564,6 +565,7 @@ def setup_run(
     missing = [g for g in Settings.GROUPS if getattr(settings, g) is None]
     if missing:
         raise ValueError(f"settings are missing {missing}")
+    settings = complete_settings(settings)  # an edit whose signal was not recomputed raises (B-337)
 
     acq, sp = input_handling(
         settings.Acquisition,

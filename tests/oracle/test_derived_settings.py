@@ -46,3 +46,30 @@ def test_update_derived_settings(matlab_engine, oracle, tmp_path, case) -> None:
     # derived settings are idempotent
     again = update_derived_settings(out)
     assert again.SimulationParameters.SamplingRate == out.SimulationParameters.SamplingRate
+
+
+RUN_CASES = [
+    Case(name="a"),
+    Case(name="curved", transducer="C1-6D", n_el=5),
+    Case(name="linear", transducer="9L-D", n_el=8),
+    Case(name="uniform", inhomogeneity=0.0, bonA=0.0, alpha_power=2.0),
+    Case(name="speckle", inhomogeneity=0.05, scheme="Pulse inversion"),
+]
+
+
+@pytest.mark.parametrize("case", RUN_CASES, ids=lambda c: c.name)
+def test_settings_from_matlab_are_used_unchanged(matlab_engine, oracle, tmp_path, case) -> None:
+    """The consistency check (B-337) neither refuses nor changes settings MATLAB computed."""
+    matlab_settings(matlab_engine, oracle.path, case)
+    f = tmp_path / "S.mat"
+    matlab_engine.eval(f"save('{f}', '-struct', 'S');", nargout=0)
+    s = config.load_settings_mat(f)
+    out = config.complete_settings(s)
+    for path in (
+        "Transmit.PressureSignal", "Transmit.Delays", "Transducer.TransmitImpulseResponse",
+        "Microbubble.Distribution.Radii", "Medium.SpeedOfSoundMaximum",
+    ):  # fmt: skip
+        a, b = s, out
+        for name in path.split("."):
+            a, b = getattr(a, name), getattr(b, name)
+        np.testing.assert_array_equal(a, b, err_msg=path)

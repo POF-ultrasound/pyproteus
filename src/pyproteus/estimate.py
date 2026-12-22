@@ -32,7 +32,7 @@ from typing import Any
 
 import numpy as np
 
-from pyproteus.config import Settings, update_derived_settings
+from pyproteus.config import Settings, complete_settings, update_derived_settings
 
 __all__ = [
     "BUBBLE_STAGE_BYTES_PER_SAMPLE",
@@ -178,8 +178,14 @@ def needs_derived(settings: Settings) -> bool:
 
 
 def resolve_settings(settings: Settings) -> Settings:
-    """Settings with the derived fields filled in (unchanged when they are present)."""
-    return update_derived_settings(settings) if needs_derived(settings) else settings
+    """Settings with the computed fields filled in (the same object when all are present).
+
+    Raises :class:`~pyproteus.config.StaleSettingsError` when a present one no longer matches
+    the settings it is computed from (B-337).
+    """
+    if needs_derived(settings):
+        return update_derived_settings(settings)
+    return complete_settings(settings)
 
 
 # ------------------------------------------------------------------------ memory

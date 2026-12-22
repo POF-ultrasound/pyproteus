@@ -10,6 +10,11 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - Resampling chunks and the band-limiting filter run on threads in both modes; `"matlab"` mass sources bit-equal to main. The resampling keeps up to 4 chunks in memory (`estimate` counts them).
 - First call compiles in about 1.5 s, then the disk cache is used.
 - Dependencies audited: `pooch` to `dev`, `gui` extra (nothing imported it) removed, `environment.yml` reduced to Python and pip. The largest part of an install is k-wave-python's own list (OpenCV, Matplotlib), which pyproteus cannot drop.
+- Review: shape check on the drive (the kernel has no bounds checks), thread pool usable in a forked child, `BubbleSolver = "numba"` checked at setup. Step counts equal NumPy's in 478 of 500 sharp-burst and silent cases; perturbing either solver's drive by 1e-15 to 1e-14 changes as many (18 to 27), so the rest is round-off. Tests pin stable cases only.
+
+## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
+- B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
+- Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.
 
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
