@@ -309,7 +309,13 @@ RUN_CONTROL_FIELDS: dict[str, tuple[str, ...]] = {
 
 #: Further fields that do not change the grid or the k-Wave medium (medium cache key).
 _NOT_MEDIUM_FIELDS: dict[str, tuple[str, ...]] = {
-    "SimulationParameters": ("Solver", "NumberOfInteractions", "HybridSimulation"),
+    "SimulationParameters": (
+        "Solver",
+        "NumberOfInteractions",
+        "HybridSimulation",
+        "DirectReceive",
+        "EchoTolerance",
+    ),
 }
 
 

@@ -48,10 +48,11 @@ from pyproteus.medium import define_medium
 from pyproteus.numerics import MatlabRNG, NumpyRNG, make_rng
 
 from . import _struct
+from .direct_receive import ECHO_TOLERANCE
 from .grid import Grid, define_grid
 from .homogeneous import to_numpy
 from .recording import DEFAULT_BLOCK_BYTES, RecordingWriter, SensorRecording
-from .rf import compute_RF_data
+from .rf import apply_receive_response, compute_RF_data, recorded_element_pressure
 from .sensor import (
     Sensor,
     _find,
@@ -67,7 +68,13 @@ from .setup import (
     setup_run,
 )
 from .simulation import run_simulation
-from .simulators import SelfSenseMode, full_simulator, hybrid_simulator
+from .simulators import (
+    SelfSenseMode,
+    full_simulator,
+    hybrid_element_pressure,
+    hybrid_simulator,
+    resolve_direct_receive,
+)
 from .source import define_source_transducer, preprocess_transmit
 from .transducer_integration import (
     compute_travel_times,
@@ -242,6 +249,10 @@ class RFRun:
     binary_env: Any = None
     num_threads: int | None = None
     compat: Compat = "matlab"  # mode the run was prepared in; simulate_frame runs in it
+    #: direct receive (D-45): k-Wave part of the element pressure per pulse, the same in every
+    #: frame; ``None`` with the voxel receive and in the full simulation
+    tissue: list[np.ndarray] | None = None
+    echo_tolerance: float = ECHO_TOLERANCE
 
     @property
     def n_frames(self) -> int:
@@ -313,6 +324,7 @@ def _prepare_rf_run(
     )
     grid, medium, run_param = prep.grid, prep.medium, prep.run_param
     hybrid = bool(_struct.get(s.SimulationParameters, "HybridSimulation"))
+    direct, echo_tolerance = resolve_direct_receive(s.SimulationParameters, gridded_receive)
     sequence = setup.sequence
     geometry = s.Geometry
 
@@ -339,6 +351,7 @@ def _prepare_rf_run(
 
     sources: list[Any] = []
     first: list[SensorRecording] = []
+    tissue: list[np.ndarray] = []
     for i, pulse in enumerate(sequence):
         say(f"Simulating transmit wave ({pulse}).")
         src = define_source_transducer(
@@ -356,6 +369,13 @@ def _prepare_rf_run(
         )  # fmt: skip
         p = run_simulation(run_param, kgrid, medium, src, sensor, p_sink=writer, **kw)["p"]
         first.append(p if isinstance(p, SensorRecording) else writer.from_array(p))
+        if direct:
+            tissue.append(
+                recorded_element_pressure(
+                    prep.transducer, first[-1], prep.sensor_weights, grid, run_param
+                )
+            )
+            first[-1].drop_transducer()  # tens of GB for a large curved array
     transmit = _with_seq_pulse(prep.transmit, sequence[-1])  # MATLAB keeps the last SeqPulse
     return RFRun(
         setup=setup,
@@ -376,6 +396,8 @@ def _prepare_rf_run(
         binary_env=binary_env,
         num_threads=num_threads,
         compat=get_compat(),
+        tissue=tissue if direct else None,
+        echo_tolerance=echo_tolerance,
     )
 
 
@@ -407,9 +429,32 @@ def _simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict
         nt1 = _nt(
             float(np.asarray(run.run_param["tr"], dtype=float).reshape(-1)[0]), float(run.kgrid.dt)
         )
-        data_mb, data_trans = run.first[k].extract(prep.mask_idx_trans, mask_idx_frame, nt1)
+        if run.tissue is None:
+            data_mb, data_trans = run.first[k].extract(prep.mask_idx_trans, mask_idx_frame, nt1)
+        else:
+            data_mb = run.first[k].extract_bubbles(mask_idx_frame, nt1)
         p_mb = data_mb["p"]
         sensed_p = np.asarray(w_frame @ p_mb.astype(np.float64)).astype(p_mb.dtype)
+        if run.tissue is not None:
+            tissue = run.tissue[k]
+            echoes = hybrid_element_pressure(
+                prep.transducer,
+                sensed_p,
+                mb,
+                grid,
+                prep.medium,
+                run.run_param,
+                s.Medium,
+                s.Microbubble,
+                run.transmit,
+                nt=tissue.shape[1],
+                tol=run.echo_tolerance,
+                step_control=run.step_control,
+            )
+            p_el = (tissue + echoes).astype(tissue.dtype)
+            rf.append(apply_receive_response(prep.transducer, p_el, grid))
+            mbs.append(mb)
+            continue
         if run.hybrid:
             sd = hybrid_simulator(
                 prep.mask_idx_trans,
@@ -497,6 +542,10 @@ def main_RF(
 
     ``gridded_receive``: see :func:`~pyproteus.acoustic.simulators.hybrid_simulator`
     (default: gridded on the CPU, exact on the GPU, D-31).
+
+    ``SimulationParameters.DirectReceive`` (D-45): bubble echoes straight to the element
+    surfaces (:func:`~pyproteus.acoustic.simulators.hybrid_element_pressure`; default under
+    ``"native"``) or through the transducer voxels (default under ``"matlab"``).
 
     ``compat`` (D-41): ``"matlab"`` or ``"native"`` behaviour of the parity-only
     choices (:mod:`pyproteus.config.compat`); default ``Settings.compat``, then the

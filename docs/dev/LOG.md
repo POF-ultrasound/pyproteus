@@ -3,6 +3,13 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-22 — Direct element receive (phasec/direct-receive, D-45)
+- `acoustic/direct_receive.py`: Gauss points on linear/curved element surfaces (integration points for Custom, RCA, apodized), type-1 NUFFT of the delays, in-band only, echoes added at their arrival. `echo_windows` keeps all but `tol²` of each bubble's own radiated energy: works for short, chirp, coded and custom pulses and interactions without knowing the pulse; solver jitter or tissue scattering can only lengthen a window. NumPy/CuPy, no new dependency.
+- C1-6D, each bubble against a brute-force surface integral of its own echo: ≤ 3e-4 rms at the default tolerance for short, 20 µs chirp and 3-pulse coded drives (voxel receive 4 %). On real k-Wave drives (P4-1, PPW 4, one interaction) direct vs full window ≤ 2e-4, voxel vs direct 3 %.
+- Cost (C1-6D, 48 bubbles, 12 cores): receive 5–7 ms per bubble instead of about 1 s; the bubble ODE (tens of ms) is now the bottleneck.
+- k-Wave part of the element pressure once per pulse (`rf.recorded_element_pressure`), read in element blocks, then the transducer voxels are deleted from the recording. `compute_RF` split into element pressure + receive response; the `"matlab"` path is bit-equal.
+- GPU path tested with the CuPy stand-in only; no CUDA run yet.
+
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.
 - New reader: svPost's one-file multi-step VTU (`<name>_<step>` arrays), memory-mapped, one array decoded on access (`flow._vtkxml.LazyVTU`, `source._open_multistep_vtu`; B-333).

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import warnings
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -35,12 +36,28 @@ from pyproteus.config.compat import resolve
 from pyproteus.numerics import ind2sub
 
 from . import _struct
+from .direct_receive import ECHO_TOLERANCE, direct_element_pressure
 from .full import SelfSenseCache, compute_self_sense_pressure, update_source
-from .homogeneous import run_simulation_homogeneous, to_numpy
+from .homogeneous import (
+    array_module,
+    average_medium,
+    is_device_oom,
+    release_device_memory,
+    run_simulation_homogeneous,
+    to_numpy,
+)
 from .mass_source import compute_bubble_mass_source, resolve_block_size
+from .rf import receive_impulse_response
 from .simulation import run_simulation
 
-__all__ = ["SELF_SENSE_MODES", "full_simulator", "hybrid_simulator", "self_sense_support"]
+__all__ = [
+    "SELF_SENSE_MODES",
+    "full_simulator",
+    "hybrid_element_pressure",
+    "hybrid_simulator",
+    "resolve_direct_receive",
+    "self_sense_support",
+]
 
 #: ``self_sense`` values of :func:`full_simulator` (D-27).
 SELF_SENSE_MODES = ("impulse_response", "strict", "green")
@@ -100,6 +117,33 @@ def _gridded_receive(gridded_receive: bool | None, data_cast: Any) -> bool:
     return not (on_gpu or resolve("exact_cpu_receive"))
 
 
+def resolve_direct_receive(
+    simulation_parameters: Any, gridded_receive: bool | None = None
+) -> tuple[bool, float]:
+    """``(direct, tolerance)`` of the hybrid receive (D-45).
+
+    ``SimulationParameters.DirectReceive`` when set; else voxels when ``gridded_receive`` (an
+    option of the voxel receive) is given, else the compat mode's choice (native: direct).
+    Always ``False`` in the full simulation, where k-Wave carries the echoes; asking for it
+    there is an error.
+    """
+    given = _struct.get(simulation_parameters, "DirectReceive")
+    hybrid = bool(_struct.get(simulation_parameters, "HybridSimulation"))
+    tol = _struct.get(simulation_parameters, "EchoTolerance")
+    tol = ECHO_TOLERANCE if tol is None else _struct.scalar(tol)
+    if not 0 <= tol < 1:
+        raise ValueError(f"SimulationParameters.EchoTolerance must be in [0, 1), got {tol!r}")
+    if given is not None and bool(given):
+        if not hybrid:
+            raise ValueError("DirectReceive needs the hybrid simulation (HybridSimulation = true)")
+        if gridded_receive is not None:
+            raise ValueError("gridded_receive is an option of the voxel receive (DirectReceive)")
+        return True, tol
+    if given is not None or not hybrid or gridded_receive is not None:
+        return False, tol
+    return bool(resolve("direct_receive")), tol
+
+
 def hybrid_simulator(
     sensor_mask_idx_trans: Any,
     sensed_p_1iter: np.ndarray,
@@ -140,6 +184,93 @@ def hybrid_simulator(
     CPU and exact when ``DATA_CAST`` is ``'gpuArray-*'``, where the exact kernel
     is faster (D-31); exact on the CPU too under ``compat="native"`` (B-313).
     """
+    ms, points, receive_grid, rp, f0 = _hybrid_mass_source(
+        sensed_p_1iter, mb, grid, medium, run_param, Medium, Microbubble, Transmit, step_control
+    )
+    idx = np.asarray(sensor_mask_idx_trans, dtype=np.int64).reshape(-1)
+    i, j, k = ind2sub((grid.Nx, grid.Ny, grid.Nz), idx)
+    sensor_points = np.column_stack(
+        [np.asarray(grid.x)[i], np.asarray(grid.y)[j], np.asarray(grid.z)[k]]
+    )
+    rp["gridded"] = _gridded_receive(gridded_receive, rp.get("DATA_CAST", ""))
+    return run_simulation_homogeneous(
+        rp,
+        receive_grid,
+        medium,
+        {"mass_source": ms, "points": points},
+        {"points": sensor_points},
+        reference_frequency=f0,
+    )
+
+
+def hybrid_element_pressure(
+    transducer: Any,
+    sensed_p_1iter: np.ndarray,
+    mb: Any,
+    grid: Any,
+    medium: Any,
+    run_param: Any,
+    Medium: Any,
+    Microbubble: Any,
+    Transmit: Any,
+    *,
+    nt: int,
+    tol: float = ECHO_TOLERANCE,
+    step_control: str = "independent",
+) -> np.ndarray:
+    """Bubble part of the element pressure (``N_el × nt``), without transducer voxels (D-45).
+
+    The bubbles and their interactions of :func:`hybrid_simulator`, then
+    :func:`~pyproteus.acoustic.direct_receive.direct_element_pressure`: the same homogeneous
+    propagation, straight to the element surfaces of ``transducer`` (integration points and
+    delays set). On the GPU when ``DATA_CAST`` is ``'gpuArray-*'`` (on the host after a device
+    out-of-memory error, with a ``ResourceWarning``).
+    """
+    ms, points, _, rp, f0 = _hybrid_mass_source(
+        sensed_p_1iter, mb, grid, medium, run_param, Medium, Microbubble, Transmit, step_control
+    )
+    avg = average_medium(medium)
+    avg["reference_frequency"] = f0
+    dt = float(grid.dt)
+
+    def receive(xp: Any) -> np.ndarray:
+        return direct_element_pressure(
+            ms,
+            points,
+            transducer,
+            dt=dt,
+            nt=nt,
+            medium=avg,
+            c_lens=_struct.scalar(_struct.get(Medium, "SpeedOfSound")),
+            tol=tol,
+            impulse_response=receive_impulse_response(transducer, dt),
+            xp=xp,
+        )
+
+    xp = array_module(rp.get("DATA_CAST"))
+    if xp is np:
+        return receive(np)
+    try:
+        xp.cuda.Device(int(rp.get("DEVICE_NUM") or 0)).use()
+        return receive(xp)
+    except Exception as exc:
+        if not is_device_oom(exc):
+            raise
+    release_device_memory(xp)
+    warnings.warn(
+        "Out of memory on GPU device in the direct receive. Switching to CPU.",
+        ResourceWarning,
+        stacklevel=2,
+    )
+    return receive(np)
+
+
+def _hybrid_mass_source(
+    sensed_p_1iter: np.ndarray, mb: Any, grid: Any, medium: Any, run_param: Any, Medium: Any,
+    Microbubble: Any, Transmit: Any, step_control: str,
+) -> tuple[np.ndarray, np.ndarray, SimpleNamespace, dict[str, Any], float]:  # fmt: skip
+    """Mass sources after the interactions, bubble positions, receive time grid, ``run_param``
+    copy and transmit frequency: the part of the hybrid simulation before the receive."""
     tr = np.asarray(_rp(run_param, "tr"), dtype=float).reshape(-1)
     dt = float(grid.dt)
     c0 = _struct.scalar(_struct.get(Medium, "SpeedOfSound"))
@@ -180,20 +311,7 @@ def hybrid_simulator(
     nt3 = _nt(tr[2], dt)
     receive_grid = SimpleNamespace(dt=dt, k_max=k_max, Nt=nt3)
     ms = _mass_source(sensed_p, mb, receive_grid, Medium, Microbubble, Transmit, step_control, rp)
-    idx = np.asarray(sensor_mask_idx_trans, dtype=np.int64).reshape(-1)
-    i, j, k = ind2sub((grid.Nx, grid.Ny, grid.Nz), idx)
-    sensor_points = np.column_stack(
-        [np.asarray(grid.x)[i], np.asarray(grid.y)[j], np.asarray(grid.z)[k]]
-    )
-    rp["gridded"] = _gridded_receive(gridded_receive, rp.get("DATA_CAST", ""))
-    return run_simulation_homogeneous(
-        rp,
-        receive_grid,
-        medium,
-        {"mass_source": ms, "points": points},
-        {"points": sensor_points},
-        reference_frequency=f0,
-    )
+    return ms, points, receive_grid, rp, f0
 
 
 def self_sense_support(Medium: Any, Transmit: Any, grid: Any) -> int:
