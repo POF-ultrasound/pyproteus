@@ -20,7 +20,9 @@ def transmit_delays(transducer: Any, lateral_focus: float, angle: float, c: floa
     """Transmit delays [s] of every element, as a 1-D array (min delay 0).
 
     ``lateral_focus`` [m] is the focus (> 0) or virtual source (< 0) distance
-    from the origin in the direction ``angle`` [deg] from the x axis; ±Inf (or
+    from the origin in the direction ``angle`` [deg] from the depth axis (x),
+    positive towards positive lateral (y): a positive angle steers the beam to
+    positive lateral for every wave and array type; ±Inf (or
     NaN) is a plane wave for linear arrays and a diverging wave from the centre
     of curvature for curved arrays. RCA arrays get the same delays for columns
     and rows (length ``NumberOfElements``).

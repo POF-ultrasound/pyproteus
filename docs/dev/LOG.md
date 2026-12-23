@@ -3,6 +3,9 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-23 — Steering-angle convention documented (docs/steering-angle)
+- `Transmit.Angle` is positive from depth (x) towards positive lateral (y), in PROTEUS and pyproteus: stated in the settings file, docstrings and `docs/CLI.md`, tested for linear and curved arrays in transmit and DAS. No behaviour change.
+
 ## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
 - B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.
 
