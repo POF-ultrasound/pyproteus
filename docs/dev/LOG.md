@@ -3,6 +3,12 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-23 — Paper figures with the published settings, coarser grids (v1/figure-results)
+- All 14 runs on one shared GPU in 14.3 h (Fig. 10 λ/7, brain λ/5.5, renal λ/5, Part II Fig. 4 λ/6): 34-59 min per hybrid Fig. 10 run, 57-85 min full, brain 114 min, renal 104 min, Part II Fig. 4 37-48 min.
+- Fig. 10: 5.6 / 2.4 / 27 % at 0 / 2 / 5 % (paper 1 / 3 / 30 %). Half the time step: 18 to 12 ns late, as predicted (B-336).
+- Images: the brightest echo lies within 0.1 mm of a bubble (Fig. 11) and 0.5 mm (Part II Fig. 4). Part II Fig. 4: monodisperse bubbles 7 dB brighter than polydisperse (peak), for 10 and 1000 bubbles.
+- Not in the docs page yet: the runs on the published grids, with the same Fig. 10 inputs through MATLAB PROTEUS, are next.
+
 ## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
 - B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.
 
