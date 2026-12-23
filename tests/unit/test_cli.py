@@ -68,6 +68,8 @@ def tiny(tmp_path_factory):
         ["settings", "validate"],
         ["status"],
         ["merge"],
+        ["sweep"],
+        ["sweep-status"],
     ],
 )
 def test_help_everywhere(cmd) -> None:
