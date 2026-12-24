@@ -8,7 +8,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - Fig. 10: 6.6 / 3.3 / 27 % at 0 / 2 / 5 % (paper 1 / 3 / 30 %), as with today's blood values. Half the time step: 19.0 to 13.5 ns late, 6.6 to 5.2 % (B-336).
 - Images as on the coarser grids. Figures and `docs/proteus-comparison.md` replaced.
 - k-Wave GPU memory of the Fig. 10 grid (75 M points): 7762 MiB measured, 7961 by `estimate`'s constants.
-- Next: the same Fig. 10 inputs through MATLAB PROTEUS on that GPU (run, results not in yet).
+- The same Fig. 10 inputs (0 %) through MATLAB PROTEUS on that GPU: 6.5 % and 19.0 ns, pyproteus 6.6 % and 19.0 ns; RF per pulse within 9.6e-7 of the maximum. The difference from the published 1 % is PROTEUS's own (B-336).
 
 ## 2026-12-23 — Paper figures with the published settings, coarser grids (v1/figure-results)
 - All 14 runs on one shared GPU in 14.3 h (Fig. 10 λ/7, brain λ/5.5, renal λ/5, Part II Fig. 4 λ/6): 34-59 min per hybrid Fig. 10 run, 57-85 min full, brain 114 min, renal 104 min, Part II Fig. 4 37-48 min.

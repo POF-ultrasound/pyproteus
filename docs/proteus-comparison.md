@@ -12,7 +12,7 @@ numerical one. GPU: Quadro RTX 6000 (24 GB) in a shared node, the model used for
 | Check | Compared with | Result |
 |---|---|---|
 | [RF on three real geometries](#rf-on-three-real-geometries-gpu) | MATLAB PROTEUS, same settings and bubbles | pass: ≤ 9.4e-7 of the maximum (limit 1e-3) |
-| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | 2 and 5 % agree; homogeneous case 6.6 % instead of 1 %, mostly a delay that MATLAB PROTEUS also has (B-336) |
+| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | MATLAB PROTEUS (0 %), published figure | pass against MATLAB: ≤ 9.6e-7 of the maximum per pulse, same hybrid-full difference (6.5 %, pyproteus 6.6 %). Published: 2 and 5 % agree, the homogeneous 1 % is reproduced by neither code (B-336) |
 | [Part I Fig. 9](#part-i-fig-9-run-times) | published figure | estimated: hybrid 0.8× the published time at 100 bubbles, 1.3× at 1000, up to 3.5× at 10,000; full 0.4–0.9× |
 | [Part I Fig. 11, Part II Fig. 4](#images-part-i-fig-11-part-ii-fig-4) | published figures (by eye), bubble positions | echoes lie on the bubbles; monodisperse bubbles 7 dB brighter |
 
@@ -35,11 +35,16 @@ Cases: [v1-real-data.md](dev/v1-real-data.md). Redo: `tools/v1/bundle.py`, `pypr
 P4-1, renal tree, 10 bubbles, AMPI. RMS(hybrid − full) / max|full| per channel, 36–52 µs, median over the
 channels:
 
-| Tissue inhomogeneity | pyproteus (range over channels) | Published |
-|---|---|---|
-| 0 % | 6.6 % (5.8–7.8) | 1 % |
-| 2 % | 3.3 % (2.0–5.3) | 3 % |
-| 5 % | 27 % (19–37) | 30 % |
+| Tissue inhomogeneity | pyproteus (range over channels) | MATLAB PROTEUS, same inputs | Published |
+|---|---|---|---|
+| 0 % | 6.6 % (5.8–7.8) | 6.5 % (5.8–7.7) | 1 % |
+| 2 % | 3.3 % (2.0–5.3) | not run | 3 % |
+| 5 % | 27 % (19–37) | not run | 30 % |
+
+**Against MATLAB PROTEUS.** The 0 % case was run through the original code (commit 8d37938, k-Wave 1.4.1, R2020b) on
+the same grid and GPU. The RF of each pulse agrees to 9.6e-7 of its maximum, in both pipelines. After the AMPI sum,
+which cancels nearly all of the signal, the two codes differ by 0.2 % per channel (same measure as the table), and the
+hybrid is 19.0 ns late in both. The only change to PROTEUS kept its receive arrays in RAM, to fit the GPU.
 
 **The homogeneous case.** The hybrid echo arrives about 19 ns late. Half a time step (7 ns) and k-Wave's time-step
 error in the attenuation (about 7 ns at this depth) make k-Wave early; blood on the way back, which the hybrid pipeline
@@ -49,8 +54,8 @@ the 19 ns from the hybrid signal leaves 3.1 %, still above the published 1 %. Th
 single source.
 
 Halving the time step takes the delay from 19.0 to 13.5 ns and the difference from 6.6 to 5.2 %, which confirms the time-step part of the cause.
-It does not explain the published 1 %: extrapolated to a zero time step, about 4 % would remain. On a very coarse grid (λ/2), MATLAB PROTEUS run on the same inputs
-gives the same difference (14.7 %, pyproteus 14.6 %) and the same delay (19.5 ns). What remains is a difference in the paper's code or settings that we can't see
+It does not explain the published 1 %: extrapolated to a zero time step, about 4 % would remain. MATLAB PROTEUS on the same inputs gives the same difference and the same
+delay (table above; also on a λ/2 grid: 14.7 against 14.6 %, 19.5 ns in both), so this is how PROTEUS behaves, not an error of the port. What remains is a difference in the paper's code or settings that we can't see
 (B-336 in [BUGS.md](dev/BUGS.md)).
 
 Settings are the paper's (blood 1584 m/s, 1060 kg/m³; λ/8). With the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³) the numbers
