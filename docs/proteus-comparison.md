@@ -12,9 +12,9 @@ numerical one. GPU: Quadro RTX 6000 (24 GB) in a shared node, the model used for
 | Check | Compared with | Result |
 |---|---|---|
 | [RF on three real geometries](#rf-on-three-real-geometries-gpu) | MATLAB PROTEUS, same settings and bubbles | pass: ≤ 9.4e-7 of the maximum (limit 1e-3) |
-| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | 2 and 5 % agree; homogeneous case 6.4 % instead of 1 %, mostly a delay that MATLAB PROTEUS also has (B-336). Rerun with the paper's blood values pending |
+| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | published figure | 2 and 5 % agree; homogeneous case 6.6 % instead of 1 %, mostly a delay that MATLAB PROTEUS also has (B-336) |
 | [Part I Fig. 9](#part-i-fig-9-run-times) | published figure | estimated: hybrid 0.8× the published time at 100 bubbles, 1.3× at 1000, up to 3.5× at 10,000; full 0.4–0.9× |
-| [Part I Fig. 11 (brain), Part II Fig. 4](#images-part-i-fig-11-brain-part-ii-fig-4) | bubble positions | echoes lie on the bubbles; run with draft settings, reruns with the published ones pending |
+| [Part I Fig. 11, Part II Fig. 4](#images-part-i-fig-11-part-ii-fig-4) | published figures (by eye), bubble positions | echoes lie on the bubbles; monodisperse bubbles 7 dB brighter |
 
 ## RF on three real geometries (GPU)
 
@@ -37,19 +37,24 @@ channels:
 
 | Tissue inhomogeneity | pyproteus (range over channels) | Published |
 |---|---|---|
-| 0 % | 6.4 % (5.6–7.5) | 1 % |
-| 2 % | 3.3 % (2.0–5.1) | 3 % |
+| 0 % | 6.6 % (5.8–7.8) | 1 % |
+| 2 % | 3.3 % (2.0–5.3) | 3 % |
 | 5 % | 27 % (19–37) | 30 % |
 
 **The homogeneous case.** The hybrid echo arrives about 19 ns late. Half a time step (7 ns) and k-Wave's time-step
 error in the attenuation (about 7 ns at this depth) make k-Wave early; blood on the way back, which the hybrid pipeline
-ignores, adds 0–6 ns. For the loudest bubbles this predicts 14–18 ns and we measure 14–16. MATLAB PROTEUS with k-Wave's own
+ignores, adds 0–6 ns. For the loudest bubbles this predicts 14–18 ns and we measure 14–16 (runs with today's blood values). MATLAB PROTEUS with k-Wave's own
 solver gives the same delay for a single source (up to 12 mm, homogeneous). Removing
-17.5 ns from the hybrid signal leaves 3.0 %, still above the published 1 %. The published curves show only about 4 ns, which neither code gives. The k-Wave version is not the reason: 1.3 (the paper's) and 1.4.1 give identical results for the
-single source. What remains is a difference in the paper's code or settings that we can't see (B-336 in [BUGS.md](dev/BUGS.md)).
+the 19 ns from the hybrid signal leaves 3.1 %, still above the published 1 %. The published curves show only about 4 ns, which neither code gives. The k-Wave version is not the reason: 1.3 (the paper's) and 1.4.1 give identical results for the
+single source.
 
-These runs used the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³), not those of the paper (1584 m/s,
-1060 kg/m³). The published grid is deeper (1024 against 640 points), and the values depend on the random draws of tissue and
+Halving the time step takes the delay from 19.0 to 13.5 ns and the difference from 6.6 to 5.2 %, which confirms the time-step part of the cause.
+It does not explain the published 1 %: extrapolated to a zero time step, about 4 % would remain. On a very coarse grid (λ/2), MATLAB PROTEUS run on the same inputs
+gives the same difference (14.7 %, pyproteus 14.6 %) and the same delay (19.5 ns). What remains is a difference in the paper's code or settings that we can't see
+(B-336 in [BUGS.md](dev/BUGS.md)).
+
+Settings are the paper's (blood 1584 m/s, 1060 kg/m³; λ/8). With the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³) the numbers
+are the same within 0.2 percentage points. The published grid is deeper (1024 against 640 points), and the values depend on the random draws of tissue and
 bubbles. Data: [fig10.json](dev/figures/fig10.json). Redo: `tools/v1/figures/bundle.py fig10`, `pyproteus run`,
 `tools/v1/figures/fig10.py <bundle>`.
 
@@ -68,20 +73,27 @@ number of time steps is not given, so it is inferred from the depth.
 [fig9_bench.json](dev/figures/fig9_bench.json). Redo: `tools/bench/fig9_bench.py` on the GPU, then
 `python tools/v1/figures/runtimes.py --bench docs/dev/figures/fig9_bench.json`.
 
-## Images: Part I Fig. 11 (brain), Part II Fig. 4
+## Images: Part I Fig. 11, Part II Fig. 4
 
-**Draft settings, to be replaced.** These runs show that the chain works up to the image. They used other pressures, depths,
-probes and tissue than the papers; `cases.py` now has the published settings
-([v1-paper-figure.md](dev/v1-paper-figure.md)).
+Run with the published settings as far as the papers state them; what is assumed is listed in
+[v1-paper-figure.md](dev/v1-paper-figure.md). The comparison with the published images is by eye. The bubble positions
+are our own random draw.
 
 ![Fig. 11 brain](dev/figures/fig11_brain.png)
 
-Mouse-brain arteriole, L22-14v, 500 bubbles, pulse inversion, cropped to the bubbles.
+**Part I Fig. 11c**, mouse-brain arteriole: L22-14v, 18 MHz, 500 kPa, 500 bubbles, λ/6. The paper doesn't state its pulsing scheme,
+so both candidates are shown, 40 dB below the brightest echo of the vessel.
+
+![Fig. 11 renal](dev/figures/fig11_renal.png)
+
+**Part I Fig. 11b**, renal tree: 9L-D, 5.3 MHz, 200 kPa, 2000 bubbles. λ/6 instead of the published λ/8, which does not fit a 24 GB GPU.
+
+In both, the brightest echo is within 0.12 mm of a bubble. The images end where our simulated domain ends (5.5 and 23 mm); the published axes go on to 6 and 30 mm.
 
 ![Part II Fig. 4](dev/figures/part2_fig4.png)
 
-Ten bubbles in the renal tree, amplitude modulation: SonoVue sizes (left) and all 2.14 µm (right), each image on its own
-40 dB scale. In both, the brightest spot is on a bubble.
+**Part II Fig. 4**, renal tree at 52 mm: P4-1, 2.5 MHz, 200 kPa, 2 % inhomogeneity, amplitude modulation, λ/8; all images on one 60 dB scale.
+The brightest echo is within 0.5 mm of a bubble (the wavelength is 0.6 mm). Monodisperse bubbles (2.14 µm) give a peak 7 dB above the polydisperse ones, with 10 and with 1000 bubbles.
 
 Redo: `tools/v1/figures/bundle.py fig11_brain`, `fig11_renal` or `p2_fig4`, `pyproteus run`,
 `tools/v1/figures/images.py <bundle>`.

@@ -3,11 +3,20 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-24 — Paper figures on the published grids (v1/figure-results)
+- All 14 runs one after another on an empty 24 GB GPU, 15.6 h: Fig. 10 35-45 min hybrid, 61-65 min full (72 / 90 at half the time step), brain 61 min, renal 94 min, Part II Fig. 4 71-88 min. Fig. 10 λ/8, brain λ/6, renal λ/6 (paper λ/8, too large for 24 GB), Part II Fig. 4 λ/8.
+- Fig. 10: 6.6 / 3.3 / 27 % at 0 / 2 / 5 % (paper 1 / 3 / 30 %), as with today's blood values. Half the time step: 19.0 to 13.5 ns late, 6.6 to 5.2 % (B-336).
+- Images as on the coarser grids. Figures and `docs/proteus-comparison.md` replaced.
+- k-Wave GPU memory of the Fig. 10 grid (75 M points): 7762 MiB measured, 7961 by `estimate`'s constants.
+- Next: the same Fig. 10 inputs through MATLAB PROTEUS on that GPU (run, results not in yet).
+
 ## 2026-12-23 — Paper figures with the published settings, coarser grids (v1/figure-results)
 - All 14 runs on one shared GPU in 14.3 h (Fig. 10 λ/7, brain λ/5.5, renal λ/5, Part II Fig. 4 λ/6): 34-59 min per hybrid Fig. 10 run, 57-85 min full, brain 114 min, renal 104 min, Part II Fig. 4 37-48 min.
 - Fig. 10: 5.6 / 2.4 / 27 % at 0 / 2 / 5 % (paper 1 / 3 / 30 %). Half the time step: 18 to 12 ns late, as predicted (B-336).
 - Images: the brightest echo lies within 0.1 mm of a bubble (Fig. 11) and 0.5 mm (Part II Fig. 4). Part II Fig. 4: monodisperse bubbles 7 dB brighter than polydisperse (peak), for 10 and 1000 bubbles.
-- Not in the docs page yet: the runs on the published grids, with the same Fig. 10 inputs through MATLAB PROTEUS, are next.
+
+## 2026-12-23 — Steering-angle convention documented (docs/steering-angle)
+- `Transmit.Angle` is positive from depth (x) towards positive lateral (y), in PROTEUS and pyproteus: stated in the settings file, docstrings and `docs/CLI.md`, tested for linear and curved arrays in transmit and DAS. No behaviour change.
 
 ## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
 - B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.

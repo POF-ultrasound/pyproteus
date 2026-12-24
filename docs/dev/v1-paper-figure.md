@@ -56,14 +56,15 @@ The settings of each figure, with what the papers leave open, are in the next ta
 | Fig. | State | Runs | Grid (with PML) | `estimate` per run: GPU / host / disk |
 |---|---|---|---|---|
 | I-7 | **done** (local, 0.1 s): R from 2.14 to 3.37 / 0.94 µm, echo spectrum peak 2.1 MHz; MATLAB `main.m` chain on the same pulse: 0.08 (R) / 0.27 (Rdot) of the bubble class | – | – | – |
-| I-10 | done with default blood (2026-12-21): 6.4 / 3.3 / 27 % at 0 / 2 / 5 %; rerun pending | 6 + 2 at half the time step | 640 × 432 × 270 (75 M) | 8 / 11–20 / 2–15 GB |
-| I-11 brain | first run with draft settings; rerun pending | 1 | 432 × 960 × 180 (75 M) | 11 / 22 / 17 GB |
-| I-11 renal | pending | 1 | 540 × 972 × 180 (94 M) | 14 / 34 / 49 GB |
-| II-4 | first runs with draft settings; rerun pending | 4 | 1000 × 432 × 270 (117 M) | 15 / 25 / 29 GB |
+| I-10 | **done** (2026-12-24): 6.6 / 3.3 / 27 % at 0 / 2 / 5 % | 6 + 2 at half the time step | 640 × 432 × 270 (75 M) | 8 / 11–20 / 2–15 GB |
+| I-11 brain | **done** (2026-12-24, λ/6) | 1 | 432 × 960 × 180 (75 M) | 11 / 22 / 17 GB |
+| I-11 renal | **done** (2026-12-24, λ/6) | 1 | 540 × 972 × 180 (94 M) | 14 / 34 / 49 GB |
+| II-4 | **done** (2026-12-24, λ/8) | 4 | 1000 × 432 × 270 (117 M) | 15 / 25 / 29 GB |
 
 `estimate`'s device memory was 1.3–1.7× low on the GPU node (`docs/dev/scaling-benchmark.md`), so II-4 needs a nearly
 empty 24 GB GPU. For a GPU with 9-10 GB free, `bundle.py --ppw` gives coarser grids of at most 58 M points: brain 5.5,
-renal 5, II-4 6, I-10 7 points per wavelength. Say so next to a figure made this way. Run times on a shared GPU: about 1.5 h per Fig. 10 run; the others are not measured.
+renal 5, II-4 6, I-10 7 points per wavelength. Say so next to a figure made this way (tried 2026-12-23: Fig. 10 gives 5.6 / 2.4 / 27 %, the images look the same).
+Run times on an empty GPU: Fig. 10 35-65 min per run (up to 90 at half the time step), brain 61, renal 94, II-4 71-88 min. The largest k-Wave run of Fig. 10 took 7.8 GB.
 
 **Fig. 7** (`python tools/v1/figures/fig07.py [--matlab]`): `microbubble-simulator/main.m` ported
 (`pyproteus.microbubble.single_bubble_response`, `get_pulse`, `calc_scatter`, `spectrum`; oracle test
@@ -90,7 +91,7 @@ default), so the hybrid − full difference also holds the receive rounding and 
 full pipeline includes; an exact-receive hybrid run (the GPU default, D-31) is the cheap extra that separates
 the first (launch notes).
 
-**Results (2026-12-22):** the first runs are done (Fig. 10 with default blood, the images with draft settings); figures, numbers and caveats in [proteus-comparison.md](../proteus-comparison.md).
+**Results (2026-12-24):** all runs are done with the published settings; figures, numbers and caveats in [proteus-comparison.md](../proteus-comparison.md).
 
 ## Part I (numerical methods)
 

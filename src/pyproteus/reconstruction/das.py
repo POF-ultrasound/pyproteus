@@ -122,7 +122,8 @@ def das_transmit_distance(X: ArrayLike, Y: ArrayLike, transducer: Any, transmit:
     ``transducer``: ``x_el``, ``y_el`` [m], ``center`` (axial centre of
     curvature, ``-Inf`` for a linear array). ``transmit``: ``focus`` [m]
     (> 0 focused, < 0 diverging, ``Inf`` plane wave, or diverging from the
-    centre of curvature for a curved array) and ``steer`` [rad]. Either may be
+    centre of curvature for a curved array) and ``steer`` [rad], positive towards
+    positive lateral (as ``Transmit.Angle``). Either may be
     a dataclass from this module or a mapping with MATLAB field names.
     """
     x_el = _row(_field(transducer, "x_el"))
