@@ -1,4 +1,4 @@
-"""Delay-and-sum reconstruction (MATLAB ``delay-and-sum/``).
+"""RF image reconstruction with delay-and-sum, Stolt f-k, and Lu migration.
 
 MATLAB name → Python:
 
@@ -37,11 +37,14 @@ from .das import (
     das_transmit_distance,
     transmit_apodization_weight,
 )
+from .fk import fk_migration
 from .general import (
     DasDelayMismatchWarning,
     das_reconstruction_general,
     initialize_das_parameters,
+    reconstruct_general,
 )
+from .lu import lu_migration
 from .rf_data import PULSING_SCHEMES, frame_files, iter_rf_frames, load_rf_data
 
 __all__ = [
@@ -59,12 +62,15 @@ __all__ = [
     "das_reconstruction_general",
     "das_time_axis",
     "das_transmit_distance",
+    "fk_migration",
     "frame_files",
     "initialize_das_parameters",
     "iter_rf_frames",
     "load_rf_data",
     "log_compress",
+    "lu_migration",
     "pixel_axes",
+    "reconstruct_general",
     "time_gain_compensation",
     "time_to_peak",
     "transmit_apodization_weight",

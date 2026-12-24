@@ -1,4 +1,4 @@
-"""General delay-and-sum for linear and curved arrays.
+"""RF reconstruction with general delay-and-sum or plane-wave migration.
 
 Ports of ``initialize_das_parameters.m`` and ``DAS_reconstruction_general.m``
 (PROTEUS v1.1.0, MIT). Element positions come from
@@ -10,9 +10,10 @@ from __future__ import annotations
 import warnings
 from collections.abc import Sequence
 from os import PathLike
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
+from scipy.interpolate import RegularGridInterpolator
 
 from pyproteus.config.compat import Compat, compat_mode, resolve
 from pyproteus.config.models import Settings
@@ -37,9 +38,16 @@ from .das import (
     compute_das_matrix_general,
     das_transmit_distance,
 )
+from .fk import fk_migration
+from .lu import lu_migration
 from .rf_data import iter_rf_frames
 
-__all__ = ["DasDelayMismatchWarning", "das_reconstruction_general", "initialize_das_parameters"]
+__all__ = [
+    "DasDelayMismatchWarning",
+    "das_reconstruction_general",
+    "initialize_das_parameters",
+    "reconstruct_general",
+]
 
 
 class DasDelayMismatchWarning(UserWarning):
@@ -206,3 +214,63 @@ def _das_reconstruction_general(
     img = beamform_frames(frames, tgc, M)  # (Nx*Ny) x Nframes, axial first
     img = img.reshape(recon.y.size, recon.x.size, -1).transpose(1, 0, 2)
     return log_compress(img), recon.x, recon.y
+
+
+def reconstruct_general(
+    folder: str | PathLike[str] | Sequence[str | PathLike[str]],
+    filename_parameters: str | PathLike[str] | Settings | None = None,
+    *,
+    method: Literal["das", "fk", "lu"] = "das",
+    compat: Compat | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Reconstruct RF data with general DAS, Stolt f-k, or Lu migration.
+
+    Takes the same RF sources and settings as :func:`das_reconstruction_general`
+    and returns ``(image_dB, x, y)`` on its axial-by-lateral-by-frame grid.
+    Migration supports plane waves on uniform linear arrays. Pixels outside
+    the sampled migration grid have zero amplitude (``-inf`` dB in a nonempty
+    frame). ``compat`` selects the same RF timing convention as in DAS.
+    """
+    if method == "das":
+        return das_reconstruction_general(folder, filename_parameters, compat=compat)
+    if method not in ("fk", "lu"):
+        raise ValueError(f"Unknown reconstruction method {method!r}; use 'das', 'fk' or 'lu'.")
+
+    S = _settings(filename_parameters, folder)
+    focus = S.Transmit.LateralFocus
+    if S.Transducer.Configuration != "Linear" or focus is None or not np.isinf(focus):
+        raise ValueError("Migration requires a plane-wave transmit on a linear array.")
+    frames = (rf for _, rf in iter_rf_frames(folder, S.Acquisition.PulsingScheme))
+    first, frames = _peek(frames)
+    if first is None:
+        raise FileNotFoundError(f"no RF frames in {folder}")
+    n_elements, n_samples = first.shape
+    with compat_mode(compat if compat is not None else S.compat):
+        recon, _, _ = initialize_das_parameters(
+            S.Medium, S.SimulationParameters, S.Transducer, S.Transmit, S.Geometry,
+            n_elements, n_samples,
+        )  # fmt: skip
+    f0 = float(S.Transmit.CenterFrequency)
+    pitch = float(S.Transducer.Pitch)
+    angle = float(S.Transmit.Angle)
+    t0 = float(recon.t[0])
+    tgc = time_gain_compensation(recon.t, S.Medium, f0, recon.c)
+    pixel_size = recon.c / f0 / 4
+    lateral_upsampling = max(1, int(np.ceil(pitch / pixel_size)))
+    migrate = fk_migration if method == "fk" else lu_migration
+    images = []
+    for rf in frames:
+        if rf.shape != first.shape:
+            raise ValueError(f"RF frame of shape {rf.shape}, expected {first.shape}.")
+        image, x, y = migrate(
+            rf * tgc,
+            fs=recon.Fs,
+            pitch=pitch,
+            c=recon.c,
+            angle=angle,
+            t0=t0,
+            lateral_upsampling=lateral_upsampling,
+        )
+        interp = RegularGridInterpolator((x, y), image, bounds_error=False, fill_value=0)
+        images.append(interp((recon.x[:, None], recon.y[None, :])))
+    return log_compress(np.stack(images, axis=-1)), recon.x, recon.y
