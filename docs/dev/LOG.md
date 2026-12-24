@@ -3,6 +3,18 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-24 — Paper figures on the published grids (v1/figure-results)
+- All 14 runs one after another on an empty 24 GB GPU, 15.6 h: Fig. 10 35-45 min hybrid, 61-65 min full (72 / 90 at half the time step), brain 61 min, renal 94 min, Part II Fig. 4 71-88 min. Fig. 10 λ/8, brain λ/6, renal λ/6 (paper λ/8, too large for 24 GB), Part II Fig. 4 λ/8.
+- Fig. 10: 6.6 / 3.3 / 27 % at 0 / 2 / 5 % (paper 1 / 3 / 30 %), as with today's blood values. Half the time step: 19.0 to 13.5 ns late, 6.6 to 5.2 % (B-336).
+- Images as on the coarser grids. Figures and `docs/proteus-comparison.md` replaced.
+- k-Wave GPU memory of the Fig. 10 grid (75 M points): 7762 MiB measured, 7961 by `estimate`'s constants.
+- The same Fig. 10 inputs (0 %) through MATLAB PROTEUS on that GPU: 6.5 % and 19.0 ns, pyproteus 6.6 % and 19.0 ns; RF per pulse within 9.6e-7 of the maximum. The difference from the published 1 % is PROTEUS's own (B-336).
+
+## 2026-12-23 — Paper figures with the published settings, coarser grids (v1/figure-results)
+- All 14 runs on one shared GPU in 14.3 h (Fig. 10 λ/7, brain λ/5.5, renal λ/5, Part II Fig. 4 λ/6): 34-59 min per hybrid Fig. 10 run, 57-85 min full, brain 114 min, renal 104 min, Part II Fig. 4 37-48 min.
+- Fig. 10: 5.6 / 2.4 / 27 % at 0 / 2 / 5 % (paper 1 / 3 / 30 %). Half the time step: 18 to 12 ns late, as predicted (B-336).
+- Images: the brightest echo lies within 0.1 mm of a bubble (Fig. 11) and 0.5 mm (Part II Fig. 4). Part II Fig. 4: monodisperse bubbles 7 dB brighter than polydisperse (peak), for 10 and 1000 bubbles.
+
 ## 2026-12-23 — Steering-angle convention documented (docs/steering-angle)
 - `Transmit.Angle` is positive from depth (x) towards positive lateral (y), in PROTEUS and pyproteus: stated in the settings file, docstrings and `docs/CLI.md`, tested for linear and curved arrays in transmit and DAS. No behaviour change.
 
@@ -223,3 +235,14 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - Cluster figure and P4-1 runs failed for lack of GPU memory while other jobs used the GPUs. Fixed a leak of the previous pulse's propagated field in the hybrid frame loop, made the homogeneous propagation keep its output on the host when the device is short and retry once after a CuPy out-of-memory error, corrected the hybrid rows of `estimate` and added `estimate --device`; k-Wave's out-of-memory failure now names the GPU.
 - Checked on the Mac with the fake CuPy module only (no CUDA). `test_kwave_bytes_vs_measured_binary` and `test_calibrate_time_tiny` fail on this Mac on `main` as well (binary memory measurement and timing noise under load); unrelated.
 - Fig. 11 brain's image showed the ground-truth crosses as one red dot: the arteriole is about 0.3 mm across in a 13 mm L22-14v image, so the run itself is fine. `images.py --zoom MM` crops each panel to the bubbles ± MM, with smaller markers.
+
+## 2026-12-22 — Fig. 10 in the published layout, run-time bars
+- `fig10.py` also writes `<out>_paper.png` (single AMPI channel, 36–52 µs and a 2 µs zoom, as the published figure) and the per-channel RMS(difference)/max in that window: median 6.4 / 3.3 / 27 % at 0 / 2 / 5 % inhomogeneity (paper 1 / 3 / 30 %). Open: the homogeneous case, where the hybrid AMPI echo is about 19 ns late.
+- The homogeneous delay is explained bubble by bubble and MATLAB PROTEUS has it too; the paper's 1 % is not reproduced (B-336).
+- Settings of Part I Fig. 9-11 and Part II Fig. 4 read from the papers: our first runs used today's default blood (not Table II) and draft settings for the images. `cases.py` now has the published ones (new `fig11_renal`; Fig. 4 with 10 and 1000 bubbles, independent positions), `images.py` the published layout. Reruns pending.
+- Fig. 9: the published times are for two frames; the comparison had used one.
+- k-Wave 1.3.0 against 1.4.1 on the single source: identical, so the k-Wave version does not explain the published 1 % (B-336).
+- The Fig. 11 brain bundle held a 200 kPa pulse instead of 500 kPa: editing the pressure does not recompute the pulse (B-337; fixed in `cases.py`, bundle rebuilt).
+- Only 9-10 GB of GPU memory was free for the reruns: image figures on coarser grids (`bundle.py --ppw`: brain λ/5.5, renal λ/5, Part II Fig. 4 λ/6; 58 M points each), Fig. 10 at λ/8 if 11 GB are free, else λ/7.
+- `docs/proteus-comparison.md`: the full-size comparisons with the original PROTEUS in one page (GPU against MATLAB on the three real geometries ≤ 9.4e-7 of the maximum, Fig. 10, Fig. 9, Fig. 11 brain, Part II Fig. 4), kept as the evidence of the parity release.
+- Run times on the shared node measure the neighbours: `tools/bench/fig9_bench.py` times each building block in short repeated probes and keeps the minimum (run on the shared GPU node, 5 rounds: `docs/dev/figures/fig9_bench.json`). `tools/v1/figures/runtimes.py` adds them up: `fig9_paper.png` (Fig. 9 panels, published PROTEUS values as markers) and `runtimes.png` (measured vs estimated runs). Redraw with `--bench docs/dev/figures/fig9_bench.json`. The k-Wave probe never saw a quiet GPU (best 123 ms per step, against 62 ms by `estimate` on the same node), so k-Wave and propagation take the faster of the benchmark and the earlier runs. Best case against published, 2 frames, 1 pulse, monodisperse, 0 interactions, 100 / 1000 / 10,000 bubbles: hybrid 16 / 31 / 181 min against 20 / 23 / 52, full 37 / 39 / 66 against 50 / 52 / 71. The published step count is not known and is inferred. The P4-1 calibration of 2026-12-22 was inflated by load (1.7 ns per voxel and step, against at most 0.61 in the Fig. 11 brain run).

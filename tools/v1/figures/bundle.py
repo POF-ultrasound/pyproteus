@@ -3,7 +3,7 @@
     python tools/v1/figures/bundle.py <figure> <out_dir> --geometries-path <dir>
         [--solver 3DG|3DC] [--ppw P] [--frames N] [--force]
 
-``<figure>``: a key of ``FIGURES`` in ``cases.py`` (``fig10``, ``fig11_brain``, ``p2_fig4``).
+``<figure>``: a key of ``FIGURES`` in ``cases.py`` (``fig10``, ``fig11_brain``, ...).
 No MATLAB needed. The bundle (copy it to the GPU node as a whole)::
 
     <out>/runs.json                    figure, runs, seeds, the commands to run each
@@ -44,6 +44,13 @@ def run_command(fig: cases.Figure, run: cases.Run, gridded: bool = True) -> str:
     )
 
 
+def plain(v: object) -> object:
+    """JSON form of an edited settings value (array, settings model or scalar)."""
+    if hasattr(v, "model_dump"):
+        return v.model_dump(exclude_none=True)
+    return v.tolist() if hasattr(v, "tolist") else v
+
+
 def main(argv: list[str] | None = None) -> Path:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("figure", choices=sorted(cases.FIGURES))
@@ -56,7 +63,6 @@ def main(argv: list[str] | None = None) -> Path:
     a = ap.parse_args(argv)
 
     from pyproteus.config import save_settings_toml
-    from pyproteus.io.groundtruth import read_ground_truth, write_ground_truth
 
     fig = cases.FIGURES[a.figure]
     out: Path = a.out
@@ -81,26 +87,27 @@ def main(argv: list[str] | None = None) -> Path:
     for f in flow:  # the flow field (large) only for the streamlines below
         shutil.copy2(src / f, dst / f)
 
-    first = fig.runs[0]
-    gt_path = out / first.ground_truth
-    subprocess.run(
-        [
-            sys.executable, "-m", "pyproteus", "streamlines", str(tomls[first.name]),
-            "--geometries-path", str(out / "geometries"), "--seed", str(fig.flow_seed),
-            "--out", str(gt_path),
-        ],
-        check=True,
-    )  # fmt: skip
+    firsts = {}  # ground truth -> the first run that uses it
+    for run in fig.runs:
+        firsts.setdefault(run.ground_truth, run)
+    flow_seeds = {gt: fig.flow_seed + i for i, gt in enumerate(firsts)}
+    for gt, run in firsts.items():
+        subprocess.run(
+            [
+                sys.executable, "-m", "pyproteus", "streamlines", str(tomls[run.name]),
+                "--geometries-path", str(out / "geometries"), "--seed", str(flow_seeds[gt]),
+                "--out", str(out / gt),
+            ],
+            check=True,
+        )  # fmt: skip
     for f in flow:
         (dst / f).unlink()
-    for name, derive in fig.derived_ground_truths.items():
-        write_ground_truth(out / name, derive(read_ground_truth(gt_path)))
 
     info = {
         "figure": fig.name,
         "note": fig.note,
         "geometry": fig.geometry,
-        "flow_seed": fig.flow_seed,
+        "flow_seeds": flow_seeds,
         "seed": fig.seed,
         "solver": a.solver,
         "ppw_override": a.ppw,
@@ -109,7 +116,7 @@ def main(argv: list[str] | None = None) -> Path:
                 "name": r.name,
                 "settings": f"{r.name}.toml",
                 "ground_truth": r.ground_truth,
-                "edit": {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in r.edit.items()},
+                "edit": {k: plain(v) for k, v in r.edit.items()},
                 "command": run_command(fig, r),
             }
             for r in fig.runs

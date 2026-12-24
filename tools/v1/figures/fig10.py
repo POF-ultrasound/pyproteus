@@ -19,6 +19,10 @@ the start (larger than the bubble echoes), so ``combined_gated`` (the headline n
 1 / 3 / 30 % is, the paper text must say (open question, ``docs/dev/v1-paper-figure.md``); the
 values are in ``cases.FIG10_PAPER``. The figure shows, per inhomogeneity, the combined RF of one
 element (hybrid, full, difference), the gate and the metrics next to the paper's.
+
+``<out>_paper.png`` redraws it in the layout of the published Fig. 10: AMPI RF of one channel over
+``PAPER_WINDOW`` (left) and a 2 µs zoom (right), numerical = full, semi-analytical = hybrid.
+``paper_window`` holds rms(difference)/max|full| per channel over that window (median, min, max).
 """
 
 from __future__ import annotations
@@ -81,6 +85,29 @@ def metrics(hybrid: np.ndarray, full: np.ndarray, gate: int = 0) -> dict[str, An
     }
 
 
+#: time axis of the published Fig. 10a (s)
+PAPER_WINDOW = (36e-6, 52e-6)
+
+
+def paper_window_metric(hybrid: np.ndarray, full: np.ndarray, dt: float) -> dict[str, float]:
+    """Per-channel rms(hybrid - full)/max|full| of the AMPI RF of frame 1 in ``PAPER_WINDOW``."""
+    s = slice(int(PAPER_WINDOW[0] / dt), int(PAPER_WINDOW[1] / dt))
+    h, f = hybrid[0].sum(axis=0)[:, s], full[0].sum(axis=0)[:, s]
+    e = np.sqrt(np.mean((h - f) ** 2, axis=1)) / np.abs(f).max(axis=1)
+    return {"median": float(np.median(e)), "min": float(e.min()), "max": float(e.max())}
+
+
+def delay_ns(hybrid: np.ndarray, full: np.ndarray, dt: float) -> float:
+    """Delay of the hybrid AMPI RF in ``PAPER_WINDOW`` that fits the full one best, all channels."""
+    s = slice(int(PAPER_WINDOW[0] / dt), int(PAPER_WINDOW[1] / dt))
+    h, f = (x[0].sum(axis=0)[:, s] for x in (hybrid, full))
+    n = 2 * f.shape[1]
+    cross = (np.fft.rfft(h, n) * np.fft.rfft(f, n).conj()).sum(axis=0)
+    shift = np.arange(-100, 100.5, 0.5) * 1e-9
+    c = (cross * np.exp(2j * np.pi * np.fft.rfftfreq(n, dt) * shift[:, None])).real.sum(axis=1)
+    return float(shift[int(c.argmax())] * 1e9)
+
+
 def _done(run: Path) -> bool:
     return (run / "rf.h5").is_file()
 
@@ -92,8 +119,8 @@ def compare(bundle: Path) -> dict[str, Any]:
         "runs": {},
         "missing": [],
     }
-    for h in cases.FIG10_INHOMOGENEITY:
-        tag = cases.inh_tag(h)
+    half = [("0.0_half_dt", "inh00_half_dt")]  # B-336: not in the paper
+    for key, tag in [(str(h), cases.inh_tag(h)) for h in cases.FIG10_INHOMOGENEITY] + half:
         pair = [bundle / f"run_{m}_{tag}" for m in ("hybrid", "full")]
         if not all(_done(p) for p in pair):
             out["missing"] += [p.name for p in pair if not _done(p)]
@@ -103,7 +130,12 @@ def compare(bundle: Path) -> dict[str, Any]:
         if not np.isclose(dt, dt_f, rtol=1e-12):
             raise ValueError(f"{tag}: dt differs (hybrid {dt}, full {dt_f})")
         gate = gate_index(bundle / f"run_full_{tag}", dt)
-        out["runs"][str(h)] = {**metrics(rh, rf, gate), "dt": dt}
+        out["runs"][key] = {
+            **metrics(rh, rf, gate),
+            "paper_window": paper_window_metric(rh, rf, dt),
+            "delay_ns": delay_ns(rh, rf, dt),
+            "dt": dt,
+        }
     return out
 
 
@@ -145,6 +177,63 @@ def plot(bundle: Path, res: dict[str, Any], png: Path, element: int | None = Non
     fig.savefig(png, dpi=150)
 
 
+def plot_paper(bundle: Path, res: dict[str, Any], png: Path, element: int | None = None) -> None:
+    """The published Fig. 10 layout; same channel and zoom for every row."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from pyproteus.numerics import matlab_round
+
+    titles = {
+        0.0: "Homogeneous",
+        0.02: "Moderate\ninhomogeneity (2%)",
+        0.05: "Strong\ninhomogeneity (5%)",
+    }
+    hs = [h for h in cases.FIG10_INHOMOGENEITY if str(h) in res["runs"]]
+    lines = []
+    for h in hs:
+        tag = cases.inh_tag(h)
+        rf, dt = load_run(bundle / f"run_full_{tag}")
+        rh, _ = load_run(bundle / f"run_hybrid_{tag}")
+        t = np.arange(rf.shape[-1]) * dt
+        w = (t >= PAPER_WINDOW[0]) & (t <= PAPER_WINDOW[1])
+        lines.append((t[w] * 1e6, rf[0].sum(axis=0)[:, w], rh[0].sum(axis=0)[:, w]))
+    t0, f0, _ = lines[0]
+    el = int(np.abs(f0).max(axis=1).argmax()) if element is None else element
+    centre = int(matlab_round(t0[np.abs(f0[el]).argmax()]))
+    zoom = (centre - 1, centre + 1)
+    ymax = 1.15 * max(np.abs(x[el]).max() for _, f, y in lines for x in (f, y))
+
+    plt.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "font.size": 12})
+    fig, axes = plt.subplots(len(hs), 2, figsize=(7.6, 3 * len(hs)), sharex="col", squeeze=False)
+    for row, h, (t, f, y) in zip(axes, hs, lines, strict=True):
+        for ax in row:
+            ax.plot(t, f[el], color="#3b7dbf", lw=1.3, label="Numerical")
+            ax.plot(t, y[el], color="#e0525a", lw=1.3, label="Semi-analytical")
+            ax.set_ylim(-ymax, ymax)
+            ax.grid(color="0.85", lw=0.8)
+            ax.tick_params(direction="in", top=True, right=True)
+        row[0].axvspan(*zoom, color="0.88", zorder=0)
+        row[0].set_title(titles[h], fontweight="bold", fontsize=12)
+        row[0].set_ylabel("Voltage (a.u.)")
+        row[0].set_xlim(PAPER_WINDOW[0] * 1e6, PAPER_WINDOW[1] * 1e6)
+        row[0].set_xticks([40, 45, 50])
+        row[1].set_xlim(*zoom)
+        row[1].set_xticks([zoom[0], centre, zoom[1]])
+        row[1].tick_params(labelleft=False)
+    for ax, tag in zip(axes[0], "ab", strict=True):
+        ax.text(-0.02, 1.04, f"({tag})", transform=ax.transAxes, ha="right", family="serif")
+        axes[-1][0 if tag == "a" else 1].set_xlabel("Time (µs)")
+    axes[0][1].legend(
+        loc="lower center", bbox_to_anchor=(0.5, 1.02), fontsize=10, fancybox=False, edgecolor="k"
+    )
+    fig.tight_layout()
+    fig.savefig(png, dpi=200)
+    print(f"figure: {png} (element {el + 1})")
+
+
 def main(argv: list[str] | None = None) -> dict[str, Any]:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("bundle", type=Path)
@@ -159,14 +248,16 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         print(f"not finished (skipped): {', '.join(res['missing'])}")
     for h, m in res["runs"].items():
         print(
-            f"inhomogeneity {float(h):.2f}: gated {m['combined_gated']:.3e}, "
+            f"inhomogeneity {h}: paper window {m['paper_window']['median']:.3e}, "
+            f"hybrid late by {m['delay_ns']:.1f} ns, gated {m['combined_gated']:.3e}, "
             f"combined {m['combined']:.3e}, pulses {m['pulses']:.3e}"
             f", per pulse {', '.join(f'{e:.3e}' for e in m['per_pulse'])}; "
-            f"paper {res['paper'][h]:g}"
+            f"paper {res['paper'].get(h, '-')}"
         )
     if not a.no_plot:
         plot(a.bundle, res, stem.with_suffix(".png"), a.element)
         print(f"figure: {stem.with_suffix('.png')}")
+        plot_paper(a.bundle, res, stem.with_name(stem.name + "_paper.png"), a.element)
     return res
 
 

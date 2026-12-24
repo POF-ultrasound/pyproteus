@@ -209,7 +209,7 @@ Plan: D-41. Parity confirmed; nothing published yet.
 - [x] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (`config.compat`, `docs/PARITY.md` "compat inventory", `docs/QUIRKS.md`; #62)
 - [x] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix (audited 2026-12-07 against `config.compat.OPTIONS` and #64–#68; Q-240..Q-242 added)
 - [x] Example notebooks for every run mode and use case (not MATLAB example ports) (2026-12-07: `examples/01`–`06`, index `examples/README.md`, executed in CI on ubuntu)
-- [ ] One T-UFFC figure reproduced: Part I Fig. 7 done locally; blocked on the developer's GPU runs for Fig. 10, Fig. 11 brain and Part II Fig. 4 bundles (scripts in `tools/v1/figures/`, `docs/dev/v1-paper-figure.md`)
+- [ ] One T-UFFC figure reproduced: Part I Fig. 7, Fig. 10, Fig. 11b/c and Part II Fig. 4 run with the published settings (2026-12-24, `docs/proteus-comparison.md`); MATLAB PROTEUS on Fig. 10 at 0 % agrees with pyproteus (B-336); left: the developer's verdict on the images (scripts in `tools/v1/figures/`, `docs/dev/v1-paper-figure.md`)
 - [ ] GPU and cluster runs on a university machine (M5 hardware validation): blocked on the developer; only the Mac CPU row of `docs/dev/hardware-validation.md` is filled (Windows CPU/CUDA, Linux CPU/CUDA, cluster open); includes G3 and "Medium case on GPU" (`tools/m3/gpu_medium_case.py`)
 - [x] CHANGELOG drafted (`CHANGELOG.md`, 1.0.0 unreleased)
 - [ ] Tag `v1.0.0` on GitHub (no PyPI, no announcement yet): after the open items above
