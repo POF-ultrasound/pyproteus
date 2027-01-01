@@ -19,9 +19,9 @@ Needs Python 3.11 to 3.13. CPU runs work on Linux, Windows and macOS (Apple Sili
 Windows. The flow-mesh readers (`streamlines --flow`) need `meshio` (`pip install pyproteus[flow]`).
 
 k-Wave runs through k-wave-python's prebuilt C++ binary, fetched on first use. If it does not start:
-macOS needs `sh tools/tracer_bullet/setup_libs.sh` (or `brew install fftw hdf5 zlib libomp`) and
-`PYPROTEUS_KWAVE_BINARY=tools/tracer_bullet/bin/kspaceFirstOrder-OMP`; Ubuntu-incompatible Linux needs
-`sh tools/m3/setup_linux_libs.sh` and `PYPROTEUS_KWAVE_BINARY=tools/m3/bin` (B-188, needs glibc 2.35+; the
+macOS needs `sh tools/kwave_binaries/setup_macos.sh` (or `brew install fftw hdf5 zlib libomp`) and
+`PYPROTEUS_KWAVE_BINARY=tools/kwave_binaries/bin/macos/kspaceFirstOrder-OMP`; Ubuntu-incompatible Linux needs
+`sh tools/kwave_binaries/setup_linux.sh` and `PYPROTEUS_KWAVE_BINARY=tools/kwave_binaries/bin/linux` (needs glibc 2.35+; the
 CUDA binary a driver 580+). Check the whole install, including workers, resume and the GPU, with
 
 ```bash
@@ -112,9 +112,9 @@ changing a field. Your own data are kept: `Custom` types, `Load delays`, `Load a
 A top-level `compat = "matlab"` (written by `settings new`; the default when absent) keeps every
 behaviour pyproteus copies from MATLAB PROTEUS v1.1.0, so results match MATLAB within the parity
 classes (`docs/parity-report.md`). `compat = "native"` uses the native alternatives instead: the PML
-keeps the last grid point (Q-90), DAS samples linearly and times the pulse peak from 0 (Q-100, Q-102),
-the medium draws use a NumPy generator, the transducer source gets its staggered-grid shift (Q-150),
-the self-sense uses the local grid's period (Q-170), and inputs MATLAB accepts silently (unknown
+keeps the last grid point, DAS samples linearly and times the pulse peak from 0,
+the medium draws use a NumPy generator, the transducer source gets its staggered-grid shift,
+the self-sense uses the local grid's period, and inputs MATLAB accepts silently (unknown
 tissue, transducer or liquid names, pulses without amplitude, `PDI = 0`) raise. Results change by
 these fixes; the full list with costs is in `docs/PARITY.md` ("compat inventory"). `run --compat` and
 `estimate --compat` override the file; options given explicitly in Python win over both. 1.1 drops
@@ -133,7 +133,7 @@ In Python: `pyproteus.config.load_settings_toml`, `save_settings_toml`, `save_ed
 
 ## `streamlines`
 
-`pyproteus streamlines SETTINGS --out ground_truth.h5 [--seed N]` tracks `Microbubble.Number` bubbles through the flow for the frames and pulses of `Acquisition` and writes the ground truth (HDF5, D-38).
+`pyproteus streamlines SETTINGS --out ground_truth.h5 [--seed N]` tracks `Microbubble.Number` bubbles through the flow for the frames and pulses of `Acquisition` and writes the ground truth (HDF5).
 
 - **PROTEUS geometry** (default): the folder `<geometries-path>/<Geometry.Folder>` (`vtu.mat`, `inlet.mat`, `GeometryProperties.mat`; fetch with `tools/fetch_geometries.py --vtu`). `--geometries-path` or `PYPROTEUS_GEOMETRIES_PATH`. `--integrator ode23|ode23_batch|cell_crossing|rk4_cfl` (default `cell_crossing`).
 - **Example** (PROTEUS renal tree, 300 bubbles, reproducible): `pyproteus streamlines settings.toml --geometries-path ~/geometries --seed 7 --out ground_truth.h5`. The command prints a progress line per frame and the file it wrote. The ground truth holds the bubble positions and radii per frame and pulse, the flow parameters and the random seed; `pyproteus run` reads it.
@@ -160,17 +160,17 @@ the run time. `--no-time` skips the calibration run.
 
 `pyproteus estimate SETTINGS [--ground-truth FILE] [--workers N] [--no-time] [--device N]`.
 
-`--device N` calibrates on GPU `N` (default: the settings' `DeviceNumber`, usually 0). On a shared node, pick a GPU whose free memory (`nvidia-smi`) covers the 'total device memory' line: k-Wave stops with 'Not enough memory' otherwise, and pyproteus says which GPU ran out (B-335).
+`--device N` calibrates on GPU `N` (default: the settings' `DeviceNumber`, usually 0). On a shared node, pick a GPU whose free memory (`nvidia-smi`) covers the 'total device memory' line: k-Wave stops with 'Not enough memory' otherwise, and pyproteus says which GPU ran out.
 
-**Memory** per worker, from the settings: the k-Wave grid with PML (108 B/point + 20 MB, single precision; on the GPU for solver `3DG`), temporary k-Wave files, medium arrays, sensor masks and weights, the first-run recording (on disk: bubble voxels × one-way steps + transducer voxels × round-trip steps; in RAM only the rows of one frame), the bubble stage (one bubble block) and the RF. With `--ground-truth` the bubble count and sensor voxels are exact, otherwise an upper bound from `Microbubble.Number`. The constants were measured on this code (`tools/m5/measure_kwave_memory.py`; `tests/unit/test_estimate.py` compares the estimate with the measured peak of the k-Wave binary and of a whole tiny run). The output also says how many workers fit in this machine's RAM.
+**Memory** per worker, from the settings: the k-Wave grid with PML (108 B/point + 20 MB, single precision; on the GPU for solver `3DG`), temporary k-Wave files, medium arrays, sensor masks and weights, the first-run recording (on disk: bubble voxels × one-way steps + transducer voxels × round-trip steps; in RAM only the rows of one frame), the bubble stage (one bubble block) and the RF. With `--ground-truth` the bubble count and sensor voxels are exact, otherwise an upper bound from `Microbubble.Number`. The constants were measured on this code (`tools/perf/measure_kwave_memory.py`; `tests/unit/test_estimate.py` compares the estimate with the measured peak of the k-Wave binary and of a whole tiny run). The output also says how many workers fit in this machine's RAM.
 
-**Time** from a calibration run on this machine (a few seconds): k-Wave on the real grid for 4 and 12 steps (the slope is the time per step), and the bubble stage at a few synthetic bubble counts, extrapolated to the real step count, pulses, frames and bubbles. For the full simulation only the first k-Wave runs are timed. PROTEUS's fitted time model is not ported (D-40). The calibration runs the k-Wave binary: on macOS point `PYPROTEUS_KWAVE_BINARY` at the D-10 wrapper (`tools/tracer_bullet/bin/kspaceFirstOrder-OMP`) if the bundled binary cannot find its libraries. See B-281/B-282 for what the figures do not cover.
+**Time** from a calibration run on this machine (a few seconds): k-Wave on the real grid for 4 and 12 steps (the slope is the time per step), and the bubble stage at a few synthetic bubble counts, extrapolated to the real step count, pulses, frames and bubbles. For the full simulation only the first k-Wave runs are timed. PROTEUS's fitted time model is not ported. The calibration runs the k-Wave binary: on macOS point `PYPROTEUS_KWAVE_BINARY` at the wrapper (`tools/kwave_binaries/bin/macos/kspaceFirstOrder-OMP`) if the bundled binary cannot find its libraries. Not timed: bubble self-sensing, RF synthesis, HDF5 output and building the medium; k-Wave is timed with one sensor voxel, and the memory overhead per worker is an empirical constant. Expect the real run to take somewhat longer.
 
 ## `run`, `status`, `merge`
 
 `pyproteus run SETTINGS [--ground-truth FILE] [--out RUN_DIR] [--mode rf|pressure-field] [--workers N] [--devices 0,1] [--no-resume] [--seed N] [--keep-parts] [--compat matlab|native]`
 
-Runs `pyproteus.jobs.run` and writes one run folder (D-40): `settings.toml` (resolved copy), `ground_truth.h5`, `run.json`, `run.log`, `timing.json`, the RF in `rf.h5` (per-process `rf_<a>-<b>.h5` are merged at the end; `--keep-parts` keeps them) and `cache/`. `--ground-truth` (HDF5 or a MATLAB folder) defaults to `RUN_DIR/ground_truth.h5`; `--out` to `./<settings name>_run`. With `--workers N` the frames are split over N processes sharing the cores; `--devices 0,1` gives one worker per GPU. Frames already in the folder are skipped on a restart; settings, seed or ground truth that differ from the stored run are refused (use a new `--out`, or `--no-resume` to start over). `--mode pressure-field` writes `pressure_maps.h5`. `--geometries-path` tells the simulation where the vessel STL is. The last line printed is the output file.
+Runs `pyproteus.jobs.run` and writes one run folder: `settings.toml` (resolved copy), `ground_truth.h5`, `run.json`, `run.log`, `timing.json`, the RF in `rf.h5` (per-process `rf_<a>-<b>.h5` are merged at the end; `--keep-parts` keeps them) and `cache/`. `--ground-truth` (HDF5 or a MATLAB folder) defaults to `RUN_DIR/ground_truth.h5`; `--out` to `./<settings name>_run`. With `--workers N` the frames are split over N processes sharing the cores; `--devices 0,1` gives one worker per GPU. Frames already in the folder are skipped on a restart; settings, seed or ground truth that differ from the stored run are refused (use a new `--out`, or `--no-resume` to start over). `--mode pressure-field` writes `pressure_maps.h5`. `--geometries-path` tells the simulation where the vessel STL is. The last line printed is the output file.
 
 `pyproteus status RUN_DIR` lists the finished frames; `pyproteus merge RUN_DIR` merges the part files into `rf.h5`.
 
@@ -216,7 +216,7 @@ a killed process is moved to `*.corrupt` and its frames are recomputed.
 - `--devices 0,1` runs one worker per listed GPU (`CUDA_VISIBLE_DEVICES`, the worker sees one device); the
   settings must have `Solver = "3DG"` (k-Wave CUDA binary, CuPy propagation). Without `--devices` a `3DG` run uses
   the settings' `DeviceNumber`. `--devices` with another solver is an error.
-- Receive distances: the GPU rounds nothing (exact), the CPU rounds to the time grid like PROTEUS (D-31);
+- Receive distances: the GPU rounds nothing (exact), the CPU rounds to the time grid like PROTEUS;
   `--exact-receive` makes the CPU exact too (use it to compare CPU and GPU), `--gridded-receive` the GPU gridded.
 
 ## `import-matlab`
@@ -234,7 +234,7 @@ pyproteus run converted/settings.toml --ground-truth converted/ground_truth.h5 -
 
 | Message | Cause and fix |
 |---|---|
-| `k-Wave binary not found` / `... does not start` / `Library not loaded` | see Install; point `PYPROTEUS_KWAVE_BINARY` at the wrapper (file on macOS, folder `tools/m3/bin` on Linux) |
+| `k-Wave binary not found` / `... does not start` / `Library not loaded` | see Install; point `PYPROTEUS_KWAVE_BINARY` at the wrapper (file on macOS, folder `tools/kwave_binaries/bin/linux` on Linux) |
 | `--devices needs the GPU solver` | set `SimulationParameters.Solver = "3DG"` |
 | `needs CuPy and a CUDA GPU` | `pip install cupy-cuda12x`; check with `python -c "import cupy; cupy.cuda.runtime.getDeviceCount()"` |
 | `the seed differ(s) from the run ...` | the folder holds another run; new `--out` or `--no-resume` |

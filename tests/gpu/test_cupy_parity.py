@@ -1,4 +1,4 @@
-"""CuPy path vs NumPy path on a real GPU (M2 "Done when": CuPy matches NumPy).
+"""CuPy path vs NumPy path on a real GPU.
 
 Skipped without CuPy or a CUDA device (the development Mac and CI); run on the
 university cluster (D-16). ``tests/unit/test_homogeneous_backend.py`` checks the
@@ -13,7 +13,7 @@ sparse sensor weights.
 
 Classes (D-13, D-18): double precision ≤ 1e-9 × max|x| (float class; cuFFT and
 pocketfft differ at ~1e-15), single precision ≤ 1e-6 × max|x| (D-18 single class).
-The single classes compute in float32/complex64 on both devices (M5 piece C), so
+The single classes compute in float32/complex64 on both devices, so
 CPU vs GPU single compares two float32 kernels (cuFFT vs pocketfft, CUDA vs libm
 cos/sin); ``test_cupy_single_matches_double`` also checks the GPU float32 kernel
 against the CPU float64 one at the single class.

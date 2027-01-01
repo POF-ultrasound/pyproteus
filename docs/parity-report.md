@@ -4,20 +4,20 @@
 
 - Oracle: PROTEUS `8d37938` (MATLAB R2025a); run 2026-12-07T13:07:48, Python 3.12.16, macOS-26.7.3-arm64-arm-64bit; partial re-runs 2026-12-07T13:16:35.
 - 1134 oracle test cases: 1124 passed, 0 failed, 10 skipped; 34060 recorded comparisons.
-- Comparison classes: `docs/dev/CONTEXT.md` (ROADMAP §4, D-13, D-22, D-24, D-18).
-- *ratio* = measured / tolerance of the most demanding comparison of a test (≤ 1 passes); exact comparisons count unequal elements. Parametrised cases are merged (worst case shown). All run with `compat="matlab"` (D-41).
+- Comparison classes: `docs/ROADMAP.md` §4.
+- *ratio* = measured / tolerance of the most demanding comparison of a test (≤ 1 passes); exact comparisons count unequal elements. Parametrised cases are merged (worst case shown). All run with `compat="matlab"`.
 
 ## Summary per module
 
 | Module | Comparison class | Test cases | Comparisons | Worst ratio | Pass |
 |---|---|---|---|---|---|
-| `acoustic (hybrid, homogeneous)` (test_end_to_end_rf) | end-to-end RF 1e-3 × max (D-24) | 3 | 6 | 0.24 | ✅ |
+| `acoustic (hybrid, homogeneous)` (test_end_to_end_rf) | end-to-end RF 1e-3 × max | 3 | 6 | 0.24 | ✅ |
 | `acoustic.full, acoustic.simulation` (test_full_pieces) | k-Wave 1e-5 rel | 21 | 30 | 0.91 | ✅ |
 | `acoustic.grid` (test_acoustic_grid) | float 1e-9 rel; sizes exact | 11 | 172 | 1.9e-07 | ✅ |
 | `acoustic.homogeneous` (test_homogeneous) | float 1e-9; single 1e-6 | 48 | 91 | 0.081 | ✅ |
-| `acoustic.main (main_RF), jobs` (test_main_rf) | end-to-end RF 1e-3 × max (D-24) | 13 | 41 | 0.51 | ✅ |
+| `acoustic.main (main_RF), jobs` (test_main_rf) | end-to-end RF 1e-3 × max | 13 | 41 | 0.51 | ✅ |
 | `acoustic.main (main_pressure_field)` (test_main_pressure_field) | k-Wave 1e-5 rel | 2 | 8 | 0.067 | ✅ |
-| `acoustic.mass_source` (test_mass_source) | bubble 1e-3·max + 3e-5 (D-22) | 28 | 131 | 0.75 | ✅ |
+| `acoustic.mass_source` (test_mass_source) | bubble 1e-3·max + 3e-5 | 28 | 131 | 0.75 | ✅ |
 | `acoustic.rf` (test_rf) | float 1e-9; single 1e-6 | 10 | 1 | 0 | ✅ |
 | `acoustic.sensor` (test_sensor) | float 1e-9; masks exact | 29 | 130 | 8.3e-07 | ✅ |
 | `acoustic.setup, io.frames` (test_frames_setup) | exact / float | 38 | 382 | 2e-07 | ✅ |
@@ -27,21 +27,21 @@
 | `acoustic.transducer_integration` (test_acoustic_transducer) | float 1e-9 rel | 81 | 192 | 1.7e-07 | ✅ |
 | `backends.kwave` (test_kwave_backend) | k-Wave 1e-5 rel | 38 | 32 | 0.44 | ✅ |
 | `backends.kwave (filter_time_series)` (test_kwave_signal) | float 1e-9 rel | 40 | 80 | 3.1e-06 | ✅ |
-| `backends.kwave (tracer)` (test_kwave_tracer) | k-Wave 1e-5 rel | 30 | 15 | 0.44 | ✅ |
+| `backends.kwave (tiny cases)` (test_kwave_runners) | k-Wave 1e-5 rel | 30 | 15 | 0.44 | ✅ |
 | `config, medium/transducer/microbubble properties` (test_config) | exact; signals 1e-7 | 134 | 5792 | 0.1 | ✅ |
 | `config.derived` (test_derived_settings) | float 1e-9 rel | 2 | 8 | 0 | ✅ |
 | `data` (test_data) | exact | 13 | 200 | 0 | ✅ |
 | `flow (PROTEUS geometry data)` (test_flow_data) | exact | 8 | 7 | 0 | ✅ |
 | `flow (vessel, sampling)` (test_flow) | float / exact (same stream) | 21 | 493 | 0 | ✅ |
-| `flow → acoustic.main (pipeline)` (test_pipeline) | end-to-end RF 1e-3 × max (D-24) | 3 | 4 | 0.44 | ✅ |
-| `flow → acoustic.main (real data)` (test_real_data) | end-to-end RF 1e-3 × max (D-24) | 12 | 0 | 0 | ✅ |
+| `flow → acoustic.main (pipeline)` (test_pipeline) | end-to-end RF 1e-3 × max | 3 | 4 | 0.44 | ✅ |
+| `flow → acoustic.main (real data)` (test_real_data) | end-to-end RF 1e-3 × max | 12 | 0 | 0 | ✅ |
 | `flow.streamlines, flow.preprocess` (test_streamlines) | float / statistical | 21 | 39 | 0.0011 | ✅ |
 | `geometry` (test_geometry_voxelise) | statistical ≥ 99.9 % equal | 15 | 17 | 0 | ✅ |
 | `io.reference` (test_reference_export) | exact | 6 | 24 | 0 | ✅ |
 | `medium.define` (test_medium_define) | float 1e-9 rel | 25 | 141 | 3e-07 | ✅ |
 | `medium.random` (test_medium_random) | float 1e-9 rel | 18 | 250 | 3.6e-05 | ✅ |
 | `medium.voxelize` (test_medium_voxelize) | exact / statistical | 5 | 58 | 0 | ✅ |
-| `microbubble` (test_microbubble_model) | bubble 1e-3·max + 3e-5 (D-22) | 53 | 345 | 0.82 | ✅ |
+| `microbubble` (test_microbubble_model) | bubble 1e-3·max + 3e-5 | 53 | 345 | 0.82 | ✅ |
 | `microbubble.properties` (test_microbubble_distribution) | float 1e-9 rel | 11 | 574 | 1.6e-06 | ✅ |
 | `numerics (conv, hilbert, ifft)` (test_numerics_signal) | float 1e-9 rel | 21 | 157 | 7.9e-07 | ✅ |
 | `numerics (round, sort, index)` (test_numerics_round_sort_index) | exact | 13 | 730 | 0 | ✅ |
@@ -50,12 +50,12 @@
 | `numerics.ode45` (test_ode45) | ODE 10·RelTol + AbsTol | 16 | 33 | 0 | ✅ |
 | `numerics.random` (test_numerics_random) | exact (same stream) | 18 | 166 | 0 | ✅ |
 | `numerics.trig` (test_numerics_trig) | float 1e-9 rel | 3 | 108 | 2.1e-07 | ✅ |
-| `reconstruction (DAS)` (test_das) | float 1e-9; single images 1e-6 abs (D-18) | 90 | 449 | 0.098 | ✅ |
+| `reconstruction (DAS)` (test_das) | float 1e-9; single images 1e-6 abs | 90 | 449 | 0.098 | ✅ |
 | `single_bubble` (test_single_bubble) | — | 13 | 12 | 2.5e-07 | ✅ |
 | `tests.oracle.helpers` (test_numerics_harness) | exact (harness) | 16 | 9 | 0 | ✅ |
 | `transducer.domain, transducer.delays` (test_transducer_domain_delays) | float 1e-9 rel | 40 | 15004 | 0.015 | ✅ |
 | `transducer.geometry` (test_transducer_geometry) | float 1e-9 rel | 19 | 2922 | 7.9e-05 | ✅ |
-| `transmit, transducer.impulse_response` (test_transmit_signals) | float; IR 1e-7 (D-17) | 15 | 2528 | 0.53 | ✅ |
+| `transmit, transducer.impulse_response` (test_transmit_signals) | float; IR 1e-7 | 15 | 2528 | 0.53 | ✅ |
 
 ## Per test
 
@@ -108,34 +108,34 @@
 | `test_config::test_reset_simulation_parameters` | `config, medium/transducer/microbubble properties` | exact; signals 1e-7 | 1 | exact | equal | 0 | ✅ |
 | `test_config::test_reset_transducer` | `config, medium/transducer/microbubble properties` | exact; signals 1e-7 | 1 | 1e-07 × max | 1e-08 | 0.1 | ✅ |
 | `test_config::test_reset_transmit` | `config, medium/transducer/microbubble properties` | exact; signals 1e-7 | 6 | 1e-07 × max | 3.5e-09 | 0.035 | ✅ |
-| `test_das::test_colon` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 9 | rtol 1e-09, atol 9.6e-19 | 6.5e-19 abs (2.7e-16 × max) | 2.3e-06 | ✅ |
-| `test_das::test_compute_das_matrix_boundary_ties` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
-| `test_das::test_compute_das_matrix_general` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 11 | rtol 1e-09, atol 1e-15 | 2.2e-16 abs (2.2e-16 × max) | 0.0001 | ✅ |
-| `test_das::test_compute_das_matrix_general_defaults` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-15 | 2.2e-16 abs (2.2e-16 × max) | 0.0001 | ✅ |
-| `test_das::test_compute_das_matrix_general_random` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-15 | 4.2e-16 abs (4.2e-16 × max) | 2.9e-05 | ✅ |
-| `test_das::test_compute_das_matrix_general_ties` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
-| `test_das::test_compute_das_matrix_large` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
-| `test_das::test_compute_das_matrix_realistic` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 12 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
-| `test_das::test_compute_das_matrix_rejects_positive_focus` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | — | no recorded comparison | — | ✅ |
-| `test_das::test_compute_das_matrix_ties` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 2 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
-| `test_das::test_das_reconstruction` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 6 | 1e-06 | 5.5e-08 (test_das:584) | 0.055 | ✅ |
-| `test_das::test_das_reconstruction_asymmetric_domain` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-12 | 2.2e-16 abs (2.2e-16 × max) | 5.5e-05 | ✅ |
-| `test_das::test_das_reconstruction_general` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 4 | 1e-06 | 9.8e-08 (test_das:893) | 0.098 | ✅ |
-| `test_das::test_das_reconstruction_general_default_symmetric` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 2 | rtol 1e-09, atol 1e-12 | 6.7e-16 abs (6.7e-16 × max) | 9.4e-05 | ✅ |
-| `test_das::test_das_reconstruction_q101_regime` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | — | no recorded comparison | — | ✅ |
-| `test_das::test_das_reconstruction_real_settings_xmin` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | rtol 1e-09, atol 1e-12 | 2.2e-16 abs (2.2e-16 × max) | 5.7e-05 | ✅ |
-| `test_das::test_das_transmit_distance` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 18 | rtol 1e-09, atol 1e-18 | 6.9e-18 abs (1.2e-16 × max) | 6.2e-06 | ✅ |
-| `test_das::test_initialize_das_parameters` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 6 | rtol 1e-09, atol 3e-18 | 8.7e-19 abs (2.9e-16 × max) | 1.9e-06 | ✅ |
-| `test_das::test_initialize_das_parameters_errors_and_warning` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | — | no recorded comparison | — | ✅ |
-| `test_das::test_load_rf_data` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 4 | exact | equal | 0 | ✅ |
-| `test_das::test_load_rf_data_single_frame` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 1 | exact | equal | 0 | ✅ |
-| `test_das::test_time_gain_compensation` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 3 | rtol 1e-09, atol 1.1e-15 | 2.2e-16 abs (2.1e-16 × max) | 4e-07 | ✅ |
-| `test_das::test_time_gain_compensation_q101_fixed` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs (D-18) | 2 | rtol 1e-07, atol 1e-300 | 0 abs (0 × max) | 0 | ✅ |
+| `test_das::test_colon` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 9 | rtol 1e-09, atol 9.6e-19 | 6.5e-19 abs (2.7e-16 × max) | 2.3e-06 | ✅ |
+| `test_das::test_compute_das_matrix_boundary_ties` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
+| `test_das::test_compute_das_matrix_general` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 11 | rtol 1e-09, atol 1e-15 | 2.2e-16 abs (2.2e-16 × max) | 0.0001 | ✅ |
+| `test_das::test_compute_das_matrix_general_defaults` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-15 | 2.2e-16 abs (2.2e-16 × max) | 0.0001 | ✅ |
+| `test_das::test_compute_das_matrix_general_random` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-15 | 4.2e-16 abs (4.2e-16 × max) | 2.9e-05 | ✅ |
+| `test_das::test_compute_das_matrix_general_ties` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
+| `test_das::test_compute_das_matrix_large` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
+| `test_das::test_compute_das_matrix_realistic` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 12 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
+| `test_das::test_compute_das_matrix_rejects_positive_focus` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | — | no recorded comparison | — | ✅ |
+| `test_das::test_compute_das_matrix_ties` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 2 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
+| `test_das::test_das_reconstruction` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 6 | 1e-06 | 5.5e-08 (test_das:584) | 0.055 | ✅ |
+| `test_das::test_das_reconstruction_asymmetric_domain` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-12 | 2.2e-16 abs (2.2e-16 × max) | 5.5e-05 | ✅ |
+| `test_das::test_das_reconstruction_general` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 4 | 1e-06 | 9.8e-08 (test_das:893) | 0.098 | ✅ |
+| `test_das::test_das_reconstruction_general_default_symmetric` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 2 | rtol 1e-09, atol 1e-12 | 6.7e-16 abs (6.7e-16 × max) | 9.4e-05 | ✅ |
+| `test_das::test_das_reconstruction_q101_regime` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | — | no recorded comparison | — | ✅ |
+| `test_das::test_das_reconstruction_real_settings_xmin` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | rtol 1e-09, atol 1e-12 | 2.2e-16 abs (2.2e-16 × max) | 5.7e-05 | ✅ |
+| `test_das::test_das_transmit_distance` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 18 | rtol 1e-09, atol 1e-18 | 6.9e-18 abs (1.2e-16 × max) | 6.2e-06 | ✅ |
+| `test_das::test_initialize_das_parameters` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 6 | rtol 1e-09, atol 3e-18 | 8.7e-19 abs (2.9e-16 × max) | 1.9e-06 | ✅ |
+| `test_das::test_initialize_das_parameters_errors_and_warning` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | — | no recorded comparison | — | ✅ |
+| `test_das::test_load_rf_data` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 4 | exact | equal | 0 | ✅ |
+| `test_das::test_load_rf_data_single_frame` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 1 | exact | equal | 0 | ✅ |
+| `test_das::test_time_gain_compensation` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 3 | rtol 1e-09, atol 1.1e-15 | 2.2e-16 abs (2.1e-16 × max) | 4e-07 | ✅ |
+| `test_das::test_time_gain_compensation_q101_fixed` | `reconstruction (DAS)` | float 1e-9; single images 1e-6 abs | 2 | rtol 1e-07, atol 1e-300 | 0 abs (0 × max) | 0 | ✅ |
 | `test_data::test_all_shipped_constants_converted` | `data` | exact | 1 | — | no recorded comparison | — | ✅ |
 | `test_data::test_data_matches_matlab_load` | `data` | exact | 11 | exact | equal | 0 | ✅ |
 | `test_data::test_manifest_commit` | `data` | exact | 1 | — | no recorded comparison | — | ✅ |
 | `test_derived_settings::test_update_derived_settings` | `config.derived` | float 1e-9 rel | 2 | rtol 1e-07 | 0 abs (0 × max) | 0 | ✅ |
-| `test_end_to_end_rf::test_end_to_end_rf` | `acoustic (hybrid, homogeneous)` | end-to-end RF 1e-3 × max (D-24) | 3 | 0.001 | 0.00024 (mass source and RF, × max (D-24)) | 0.24 | ✅ |
+| `test_end_to_end_rf::test_end_to_end_rf` | `acoustic (hybrid, homogeneous)` | end-to-end RF 1e-3 × max | 3 | 0.001 | 0.00024 (mass source and RF, × max) | 0.24 | ✅ |
 | `test_flow::test_draw_random_radii_same_stream` | `flow (vessel, sampling)` | float / exact (same stream) | 2 | 1e-12 × max | 0 | 0 | ✅ |
 | `test_flow::test_draw_start_position_same_stream` | `flow (vessel, sampling)` | float / exact (same stream) | 8 | 1e-12 × max | 0 | 0 | ✅ |
 | `test_flow::test_exit_vessel_fcn` | `flow (vessel, sampling)` | float / exact (same stream) | 2 | exact | equal | 0 | ✅ |
@@ -192,25 +192,25 @@
 | `test_kwave_signal::test_filter_time_series_proteus_call_matches_matlab` | `backends.kwave (filter_time_series)` | float 1e-9 rel | 4 | 1e-09 | 3.1e-15 (test_kwave_signal:115) | 3.1e-06 | ✅ |
 | `test_kwave_signal::test_get_win_tukey_matches_matlab` | `backends.kwave (filter_time_series)` | float 1e-9 rel | 28 | rtol 1e-09, atol 1e-15 | 5.6e-17 abs (5.6e-17 × max) | 7e-07 | ✅ |
 | `test_kwave_signal::test_kgrid_k_max_matches_matlab` | `backends.kwave (filter_time_series)` | float 1e-9 rel | 4 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_cpp_input_file_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_cpp_sensor_data_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.3e-06 (test_kwave_tracer:111) | 0.41 | ✅ |
-| `test_kwave_tracer::test_legacy_api_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0.0038 (test_kwave_tracer:182) | 3.8e+02 | skipped |
-| `test_kwave_tracer::test_masks_are_asymmetric` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_matlab_3dc_ignores_alpha_mode` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0 (test_kwave_tracer:132) | 0 | ✅ (2 skipped) |
-| `test_kwave_tracer::test_matlab_find_matches_engine` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_python_backend_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.9e-06 (test_kwave_tracer:117) | 0.44 | ✅ |
-| `test_kwave_tracer::test_unscaled_cpp_source_is_wrong` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_wrong_sensor_row_order_is_detected` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_wrong_source_row_order_is_detected` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_cpp_input_file_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_cpp_sensor_data_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.3e-06 (test_kwave_runners:111) | 0.41 | ✅ |
+| `test_kwave_runners::test_legacy_api_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0.0038 (test_kwave_runners:182) | 3.8e+02 | skipped |
+| `test_kwave_runners::test_masks_are_asymmetric` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_matlab_3dc_ignores_alpha_mode` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0 (test_kwave_runners:132) | 0 | ✅ (2 skipped) |
+| `test_kwave_runners::test_matlab_find_matches_engine` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_python_backend_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.9e-06 (test_kwave_runners:117) | 0.44 | ✅ |
+| `test_kwave_runners::test_unscaled_cpp_source_is_wrong` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_wrong_sensor_row_order_is_detected` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_wrong_source_row_order_is_detected` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
 | `test_main_pressure_field::test_main_pressure_field` | `acoustic.main (main_pressure_field)` | k-Wave 1e-5 rel | 2 | 1e-05 | 6.7e-07 (pressure map xy p_min, × max) | 0.067 | ✅ |
-| `test_main_rf::test_jobs_equal_main_rf` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max (D-24) | 2 | 1.4 | 0.054 (jobs vs main_RF) | 0.039 | ✅ |
-| `test_main_rf::test_main_rf_curved_and_pulse_inversion` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max (D-24) | 3 | 0.001 | 0.00028 (bubble echoes in the RF, × max (D-24)) | 0.28 | ✅ |
-| `test_main_rf::test_main_rf_full` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max (D-24) | 4 | 0.001 | 0.00051 (bubble echoes in the RF, × max (D-24)) | 0.51 | ✅ |
-| `test_main_rf::test_main_rf_hybrid` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max (D-24) | 4 | 0.001 | 0.00038 (bubble echoes in the RF, × max (D-24)) | 0.38 | ✅ |
-| `test_mass_source::test_batch_indices` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 (D-22) | 16 | exact | equal | 0 | ✅ |
-| `test_mass_source::test_batch_size_sensitivity` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 (D-22) | 1 | 1 | 0.75 (test_mass_source:228) | 0.75 | ✅ |
-| `test_mass_source::test_compute_bubble_mass_source` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 (D-22) | 10 | 1 | 0.7 (test_mass_source:188) | 0.7 | ✅ |
-| `test_mass_source::test_mass_source_single_precision` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 (D-22) | 1 | 1 | 0.21 (test_mass_source:204) | 0.21 | ✅ |
+| `test_main_rf::test_jobs_equal_main_rf` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max | 2 | 1.4 | 0.054 (jobs vs main_RF) | 0.039 | ✅ |
+| `test_main_rf::test_main_rf_curved_and_pulse_inversion` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max | 3 | 0.001 | 0.00028 (bubble echoes in the RF, × max) | 0.28 | ✅ |
+| `test_main_rf::test_main_rf_full` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max | 4 | 0.001 | 0.00051 (bubble echoes in the RF, × max) | 0.51 | ✅ |
+| `test_main_rf::test_main_rf_hybrid` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max | 4 | 0.001 | 0.00038 (bubble echoes in the RF, × max) | 0.38 | ✅ |
+| `test_mass_source::test_batch_indices` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 | 16 | exact | equal | 0 | ✅ |
+| `test_mass_source::test_batch_size_sensitivity` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 | 1 | 1 | 0.75 (test_mass_source:228) | 0.75 | ✅ |
+| `test_mass_source::test_compute_bubble_mass_source` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 | 10 | 1 | 0.7 (test_mass_source:188) | 0.7 | ✅ |
+| `test_mass_source::test_mass_source_single_precision` | `acoustic.mass_source` | bubble 1e-3·max + 3e-5 | 1 | 1 | 0.21 (test_mass_source:204) | 0.21 | ✅ |
 | `test_medium_define::test_define_medium_background` | `medium.define` | float 1e-9 rel | 18 | rtol 1e-09 | 4.5e-13 abs (2.9e-16 × max) | 3e-07 | ✅ |
 | `test_medium_define::test_define_medium_curved_coupling` | `medium.define` | float 1e-9 rel | 2 | rtol 1e-09 | 4.5e-13 abs (2.8e-16 × max) | 3e-07 | ✅ |
 | `test_medium_define::test_define_medium_shipped_geometries` | `medium.define` | float 1e-9 rel | 2 | rtol 1e-09 | 4.5e-13 abs (2.8e-16 × max) | 3e-07 | ✅ |
@@ -229,17 +229,17 @@
 | `test_microbubble_distribution::test_default_settings` | `microbubble.properties` | float 1e-9 rel | 1 | 3.5e-249 | 1.6e-255 (test_microbubble_distribution:32) | 4.6e-07 | ✅ |
 | `test_microbubble_distribution::test_fixed_cases` | `microbubble.properties` | float 1e-9 rel | 9 | 5.7e-26 | 6.2e-32 (test_microbubble_distribution:32) | 1.1e-06 | ✅ |
 | `test_microbubble_distribution::test_random` | `microbubble.properties` | float 1e-9 rel | 1 | 4.2e-15 | 6.8e-21 (test_microbubble_distribution:32) | 1.6e-06 | ✅ |
-| `test_microbubble_model::test_calc_bubble_response` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 18 | 1 | 0.82 (test_microbubble_model:447) | 0.82 | ✅ |
-| `test_microbubble_model::test_calc_thermal_damp` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 1 | rtol 1e-09 | 3.9e-15 abs (2e-10 × max) | 0.2 | ✅ |
-| `test_microbubble_model::test_compress_bubble` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 6 | rtol 0.001 | 7.3e-11 abs (3.7e-05 × max) | 0.037 | ✅ |
-| `test_microbubble_model::test_compress_bubble_out_of_range` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 1 | — | no recorded comparison | — | ✅ |
-| `test_microbubble_model::test_get_eq_param` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 9 | rtol 0.01, atol 1e-300 | 0.0022 abs (0.0038 × max) | 0.38 | ✅ |
-| `test_microbubble_model::test_get_material_properties` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 1 | — | no recorded comparison | — | ✅ |
-| `test_microbubble_model::test_matlab_batch_dependence` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 1 | 1 | 0.49 (test_microbubble_model:474) | 0.49 | ✅ |
-| `test_microbubble_model::test_segers_fit_roots` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 1 | rtol 0.001 | 0.00056 abs (0.00061 × max) | 0.61 | ✅ |
-| `test_microbubble_model::test_shell_properties_and_surface_tension` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 12 | rtol 0.001 | 0.00056 abs (0.00061 × max) | 0.61 | ✅ (4 skipped) |
-| `test_microbubble_model::test_simple_rp` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 2 | rtol 1e-09, atol 4.3e-11 | 1.8e-12 abs (4.3e-14 × max) | 4.3e-05 | ✅ |
-| `test_microbubble_model::test_surface_tension_table_ends` | `microbubble` | bubble 1e-3·max + 3e-5 (D-22) | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
+| `test_microbubble_model::test_calc_bubble_response` | `microbubble` | bubble 1e-3·max + 3e-5 | 18 | 1 | 0.82 (test_microbubble_model:447) | 0.82 | ✅ |
+| `test_microbubble_model::test_calc_thermal_damp` | `microbubble` | bubble 1e-3·max + 3e-5 | 1 | rtol 1e-09 | 3.9e-15 abs (2e-10 × max) | 0.2 | ✅ |
+| `test_microbubble_model::test_compress_bubble` | `microbubble` | bubble 1e-3·max + 3e-5 | 6 | rtol 0.001 | 7.3e-11 abs (3.7e-05 × max) | 0.037 | ✅ |
+| `test_microbubble_model::test_compress_bubble_out_of_range` | `microbubble` | bubble 1e-3·max + 3e-5 | 1 | — | no recorded comparison | — | ✅ |
+| `test_microbubble_model::test_get_eq_param` | `microbubble` | bubble 1e-3·max + 3e-5 | 9 | rtol 0.01, atol 1e-300 | 0.0022 abs (0.0038 × max) | 0.38 | ✅ |
+| `test_microbubble_model::test_get_material_properties` | `microbubble` | bubble 1e-3·max + 3e-5 | 1 | — | no recorded comparison | — | ✅ |
+| `test_microbubble_model::test_matlab_batch_dependence` | `microbubble` | bubble 1e-3·max + 3e-5 | 1 | 1 | 0.49 (test_microbubble_model:474) | 0.49 | ✅ |
+| `test_microbubble_model::test_segers_fit_roots` | `microbubble` | bubble 1e-3·max + 3e-5 | 1 | rtol 0.001 | 0.00056 abs (0.00061 × max) | 0.61 | ✅ |
+| `test_microbubble_model::test_shell_properties_and_surface_tension` | `microbubble` | bubble 1e-3·max + 3e-5 | 12 | rtol 0.001 | 0.00056 abs (0.00061 × max) | 0.61 | ✅ (4 skipped) |
+| `test_microbubble_model::test_simple_rp` | `microbubble` | bubble 1e-3·max + 3e-5 | 2 | rtol 1e-09, atol 4.3e-11 | 1.8e-12 abs (4.3e-14 × max) | 4.3e-05 | ✅ |
+| `test_microbubble_model::test_surface_tension_table_ends` | `microbubble` | bubble 1e-3·max + 3e-5 | 1 | rtol 1e-09, atol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
 | `test_numerics_harness::test_complex_and_specials` | `tests.oracle.helpers` | exact (harness) | 1 | exact | equal | 0 | ✅ |
 | `test_numerics_harness::test_dtypes_roundtrip` | `tests.oracle.helpers` | exact (harness) | 6 | exact | equal | 0 | ✅ |
 | `test_numerics_harness::test_empty` | `tests.oracle.helpers` | exact (harness) | 1 | — | no recorded comparison | — | ✅ |
@@ -297,13 +297,13 @@
 | `test_ode45::test_batch_dependence_similar` | `numerics.ode45` | ODE 10·RelTol + AbsTol | 1 | — | no recorded comparison | — | ✅ |
 | `test_ode45::test_rayleigh_plesset_batch` | `numerics.ode45` | ODE 10·RelTol + AbsTol | 3 | rtol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
 | `test_ode45::test_solution_matches_matlab` | `numerics.ode45` | ODE 10·RelTol + AbsTol | 12 | rtol 1e-15 | 0 abs (0 × max) | 0 | ✅ |
-| `test_pipeline::test_cell_crossing_default` | `flow → acoustic.main (pipeline)` | end-to-end RF 1e-3 × max (D-24) | 1 | — | no recorded comparison | — | ✅ |
-| `test_pipeline::test_ground_truth` | `flow → acoustic.main (pipeline)` | end-to-end RF 1e-3 × max (D-24) | 1 | rtol 1e-09, atol 1e-12 | 0 abs (0 × max) | 0 | ✅ |
-| `test_pipeline::test_rf` | `flow → acoustic.main (pipeline)` | end-to-end RF 1e-3 × max (D-24) | 1 | 0.001 | 0.00044 (bubble echoes in the RF, × max (D-24)) | 0.44 | ✅ |
-| `test_real_data::test_das` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max (D-24) | 3 | — | no recorded comparison | — | ✅ |
-| `test_real_data::test_ground_truth` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max (D-24) | 3 | — | no recorded comparison | — | ✅ |
-| `test_real_data::test_rf` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max (D-24) | 3 | — | no recorded comparison | — | ✅ |
-| `test_real_data::test_rf_bubble_part` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max (D-24) | 3 | — | no recorded comparison | — | ✅ |
+| `test_pipeline::test_cell_crossing_default` | `flow → acoustic.main (pipeline)` | end-to-end RF 1e-3 × max | 1 | — | no recorded comparison | — | ✅ |
+| `test_pipeline::test_ground_truth` | `flow → acoustic.main (pipeline)` | end-to-end RF 1e-3 × max | 1 | rtol 1e-09, atol 1e-12 | 0 abs (0 × max) | 0 | ✅ |
+| `test_pipeline::test_rf` | `flow → acoustic.main (pipeline)` | end-to-end RF 1e-3 × max | 1 | 0.001 | 0.00044 (bubble echoes in the RF, × max) | 0.44 | ✅ |
+| `test_real_data::test_das` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max | 3 | — | no recorded comparison | — | ✅ |
+| `test_real_data::test_ground_truth` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max | 3 | — | no recorded comparison | — | ✅ |
+| `test_real_data::test_rf` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max | 3 | — | no recorded comparison | — | ✅ |
+| `test_real_data::test_rf_bubble_part` | `flow → acoustic.main (real data)` | end-to-end RF 1e-3 × max | 3 | — | no recorded comparison | — | ✅ |
 | `test_reference_export::test_every_value_round_trips_to_matlab` | `io.reference` | exact | 1 | — | no recorded comparison | — | ✅ |
 | `test_reference_export::test_full_run_tiny` | `io.reference` | exact | 1 | — | no recorded comparison | — | ✅ |
 | `test_reference_export::test_probe_orientation_and_classes` | `io.reference` | exact | 1 | exact | equal | 0 | ✅ |
@@ -358,9 +358,9 @@
 | `test_transducer_geometry::test_fixed_cases` | `transducer.geometry` | float 1e-9 rel | 4 | 9.2e-14 | 6.9e-18 (test_transducer_geometry:43) | 7.6e-05 | ✅ |
 | `test_transducer_geometry::test_non_integer_element_count` | `transducer.geometry` | float 1e-9 rel | 1 | — | no recorded comparison | — | ✅ |
 | `test_transducer_geometry::test_random` | `transducer.geometry` | float 1e-9 rel | 1 | 7e-13 | 5.6e-17 (test_transducer_geometry:43) | 7.9e-05 | ✅ |
-| `test_transmit_signals::test_impulse_response_vs_matlab` | `transmit, transducer.impulse_response` | float; IR 1e-7 (D-17) | 1 | 1e-07 | 1.5e-08 (test_transmit_signals:342) | 0.15 | ✅ |
-| `test_transmit_signals::test_impulse_response_vs_matlab_zpk_sos` | `transmit, transducer.impulse_response` | float; IR 1e-7 (D-17) | 1 | 2.4e-05 | 1.3e-05 (test_transmit_signals:363) | 0.53 | ✅ |
-| `test_transmit_signals::test_impulse_response_vs_reference` | `transmit, transducer.impulse_response` | float; IR 1e-7 (D-17) | 10 | 2.5e-06 | 6.8e-07 (test_transmit_signals:320) | 0.27 | ✅ |
-| `test_transmit_signals::test_pressure_signal` | `transmit, transducer.impulse_response` | float; IR 1e-7 (D-17) | 1 | 1.2e-08 | 7.1e-10 (test_transmit_signals:56) | 0.059 | ✅ |
-| `test_transmit_signals::test_voltage_signal` | `transmit, transducer.impulse_response` | float; IR 1e-7 (D-17) | 1 | 1.7e-09 | 1.1e-15 (test_transmit_signals:56) | 6.6e-07 | ✅ |
-| `test_transmit_signals::test_voltage_signal_random` | `transmit, transducer.impulse_response` | float; IR 1e-7 (D-17) | 1 | 1e-09 | 6.7e-16 (test_transmit_signals:56) | 6.6e-07 | ✅ |
+| `test_transmit_signals::test_impulse_response_vs_matlab` | `transmit, transducer.impulse_response` | float; IR 1e-7 | 1 | 1e-07 | 1.5e-08 (test_transmit_signals:342) | 0.15 | ✅ |
+| `test_transmit_signals::test_impulse_response_vs_matlab_zpk_sos` | `transmit, transducer.impulse_response` | float; IR 1e-7 | 1 | 2.4e-05 | 1.3e-05 (test_transmit_signals:363) | 0.53 | ✅ |
+| `test_transmit_signals::test_impulse_response_vs_reference` | `transmit, transducer.impulse_response` | float; IR 1e-7 | 10 | 2.5e-06 | 6.8e-07 (test_transmit_signals:320) | 0.27 | ✅ |
+| `test_transmit_signals::test_pressure_signal` | `transmit, transducer.impulse_response` | float; IR 1e-7 | 1 | 1.2e-08 | 7.1e-10 (test_transmit_signals:56) | 0.059 | ✅ |
+| `test_transmit_signals::test_voltage_signal` | `transmit, transducer.impulse_response` | float; IR 1e-7 | 1 | 1.7e-09 | 1.1e-15 (test_transmit_signals:56) | 6.6e-07 | ✅ |
+| `test_transmit_signals::test_voltage_signal_random` | `transmit, transducer.impulse_response` | float; IR 1e-7 | 1 | 1e-09 | 6.7e-16 (test_transmit_signals:56) | 6.6e-07 | ✅ |

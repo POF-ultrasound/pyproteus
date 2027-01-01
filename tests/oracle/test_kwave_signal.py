@@ -27,7 +27,6 @@ KWAVE_MATLAB = Path(
         "KWAVE_MATLAB_PATH",
         str(
             Path(__file__).resolve().parents[2].parent
-            / "PROTEUS-cleaning"
             / "PROTEUS"
             / "external"
             / "k-wave"

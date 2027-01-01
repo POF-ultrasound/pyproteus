@@ -13,7 +13,7 @@ function S = pyp_full_run_settings(caseName, PATHS)
 %   'small'   tiny_box, 16 elements, 6 points per wavelength, 12 bubbles,
 %             3 frames, pulse inversion (2 pulses). Minutes on a laptop.
 %   'medium'  default MainGUI settings on the shipped 'renal_tree'
-%             geometry, 2 frames. GPU workstation (M3 "medium case on GPU").
+%             geometry, 2 frames. GPU workstation.
 
 switch caseName
     case 'tiny'

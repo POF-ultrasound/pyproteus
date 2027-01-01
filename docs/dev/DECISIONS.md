@@ -1,6 +1,6 @@
 # Decisions
 
-Format: `## D-n — title (date)`, then decision, why, who. Questions that need the developer go to the main `pyproteus` session first.
+Format: `## D-n — title (date)`, then decision, why, who. Questions that need the developer go to the maintainer first.
 
 ## D-1 — Hosting and visibility (2026-11-20)
 POF-ultrasound/pyproteus, public from day one. PROTEUS-SIM/PROTEUS README links to it.
@@ -18,22 +18,22 @@ CPU on Linux/Windows/macOS, CUDA on Linux/Windows, Apple Silicon on CPU. No Slur
 Faithful port first, quirks included; clean-room `ode45`/`ode23` (no MathWorks or k-Wave MATLAB source translated); k-Wave tracer bullet first; package name `pyproteus`; GUI (NiceGUI) in 1.1; MIT license.
 
 ## D-6 — Self-merge (2026-11-20)
-Milestone sessions merge their own PRs into `main` once CI is green and a reviewer agent has signed off. The developer reviews merged PRs afterwards and may revert.
+PRs are merged into `main` once CI is green and a reviewer has signed off. The developer reviews merged PRs afterwards and may revert.
 
 ## D-7 — Oracle reference (2026-11-20)
-Until PROTEUS v1.1.0 is tagged, the oracle is PROTEUS commit `8d37938` (revamp branch), checked out read-only at `PROTEUS-cleaning/PROTEUS-oracle` (detached git worktree). Every reference file records this commit. Re-pin to the `v1.1.0` tag when it exists.
+Until PROTEUS v1.1.0 is tagged, the oracle is PROTEUS commit `8d37938` (revamp branch), checked out read-only at `PROTEUS` (detached git worktree). Every reference file records this commit. Re-pin to the `v1.1.0` tag when it exists.
 
 ## D-8 — pchip coefficient form is clean-room (2026-11-20) — superseded by D-14
-Keep the de Boor divided-difference form for the pchip power-form coefficients in `pyproteus.numerics` (`_hermite` in `src/pyproteus/numerics/interpolation.py`, see the "Newton form of the cubic with double nodes" comment). The form is derived from the Newton divided-difference representation of the cubic Hermite interpolant in de Boor, *A Practical Guide to Splines*. Among algebraically equal forms it was chosen by black-box comparison with MATLAB output (`unmkpp(pchip(...))` coefficients and evaluated values), because it is bit-identical to MATLAB where the textbook `(3δ - 2d_k - d_{k+1})/h` form is not. No MathWorks source was read. Raised by the PR #2 reviewer (resemblance to `pwch.m`, from memory, unverified); option (a) chosen by the developer over falling back to the ≤ 1e-12 textbook form. Who: developer, via the main session.
+Keep the de Boor divided-difference form for the pchip power-form coefficients in `pyproteus.numerics` (`_hermite` in `src/pyproteus/numerics/interpolation.py`, see the "Newton form of the cubic with double nodes" comment). The form is derived from the Newton divided-difference representation of the cubic Hermite interpolant in de Boor, *A Practical Guide to Splines*. Among algebraically equal forms it was chosen by black-box comparison with MATLAB output (`unmkpp(pchip(...))` coefficients and evaluated values), because it is bit-identical to MATLAB where the textbook `(3δ - 2d_k - d_{k+1})/h` form is not. No MathWorks source was read. Raised by the PR #2 reviewer (resemblance to `pwch.m`, from memory, unverified); option (a) chosen by the developer over falling back to the ≤ 1e-12 textbook form. Who: developer, via the maintainer.
 
 ## D-9 — `alpha_mode` in self-sense runs on the k-wave-python `python` backend (2026-11-20)
-Drop `alpha_mode` on every k-wave-python backend, so the `python` backend (M3 self-sense) also runs full power-law absorption with dispersion, exactly like MATLAB `kspaceFirstOrder3DC`/`3DG` (B-14, `docs/QUIRKS.md` Q-1). Faithful port; honour `no_dispersion` on all solvers in 1.x. The M3 adapter replaces the current "refuse on `python`" behaviour of `tools/tracer_bullet/adapter.py::medium_for_kwp`. Who: developer (round 1, via the main session).
+Drop `alpha_mode` on every k-wave-python backend, so the `python` backend (M3 self-sense) also runs full power-law absorption with dispersion, exactly like MATLAB `kspaceFirstOrder3DC`/`3DG` (B-14, `docs/QUIRKS.md` Q-1). Faithful port; honour `no_dispersion` on all solvers in 1.x. The M3 adapter replaces the current "refuse on `python`" behaviour of `tools/kwave_oracle/adapter.py::medium_for_kwp`. Who: developer (round 1, via the maintainer).
 
 ## D-10 — Platform and binary for frozen k-Wave references (2026-11-20)
-Generate the frozen k-Wave reference data on the developer's Mac (arm64): MATLAB `kspaceFirstOrder3DC` runs k-wave-python's prebuilt `kspaceFirstOrder-OMP` v1.4.1 through `tools/tracer_bullet/bin/kspaceFirstOrder-OMP`, since MATLAB k-Wave 1.4.1 ships no macOS arm64 binary. Parity therefore checks input preparation (scaling, row order, medium, PML), not the binary itself. (Implementation note from the main session, not part of the decision: each reference file records the binary path and version.) Optional, later: one spot check on Linux with the official k-Wave binary. Who: developer (round 1, via the main session).
+Generate the frozen k-Wave reference data on the developer's Mac (arm64): MATLAB `kspaceFirstOrder3DC` runs k-wave-python's prebuilt `kspaceFirstOrder-OMP` v1.4.1 through `tools/kwave_binaries/bin/macos/kspaceFirstOrder-OMP`, since MATLAB k-Wave 1.4.1 ships no macOS arm64 binary. Parity therefore checks input preparation (scaling, row order, medium, PML), not the binary itself. (Implementation note from the maintainer, not part of the decision: each reference file records the binary path and version.) Optional, later: one spot check on Linux with the official k-Wave binary. Who: developer (round 1, via the maintainer).
 
 ## D-11 — Upstream k-wave-python reports (2026-11-20)
-Draft issues for B-10, B-12 and B-13 in `docs/dev/upstream/k-wave-python-issues.md`. Nothing is posted upstream until the developer approves each text. Who: developer (round 1, via the main session).
+Draft issues for B-10, B-12 and B-13 in `docs/dev/upstream/k-wave-python-issues.md`. Nothing is posted upstream until the developer approves each text. Who: developer (round 1, via the maintainer).
 
 ## D-12 — Parity means medium tolerance, not a bit-for-bit copy of MATLAB (2026-11-22)
 pyproteus reproduces MATLAB PROTEUS v1.1.0 behaviour and results within medium tolerances; it is not a bit-for-bit copy of MATLAB. Do not probe MATLAB (black-box) to reproduce its internals at ulp level: libm rounding, summation order, floating-point formula grouping, solver step sequences or step-size heuristics. Reverse-engineering proprietary software with that software is a legal problem, and MATLAB and Python differ fundamentally. Build a self-sufficient Python version from documented MATLAB semantics (round half away from zero, stable sort, interp1 NaN outside the range, column-major order, documented rng seeding), published papers and standard NumPy/SciPy routines, with workarounds where needed. Reading MATLAB data files exactly is fine. Who: developer.
@@ -41,18 +41,18 @@ pyproteus reproduces MATLAB PROTEUS v1.1.0 behaviour and results within medium t
 ## D-13 — Comparison classes (2026-11-22)
 Replaces the ROADMAP §4 table targets:
 - deterministic floats (geometry, delays, weights, signals, interpolation, truncated-normal medium): ≤ 1e-9 rel, with a small atol near zero;
-- integers after rounding (masks, voxel and DAS sample indices): statistical, ≥ 99.9 % equal with the differences reported, and the downstream effect checked at the float/RF class (the 99.9 % threshold is the main session's default; adjust per case with a note in PARITY.md);
+- integers after rounding (masks, voxel and DAS sample indices): statistical, ≥ 99.9 % equal with the differences reported, and the downstream effect checked at the float/RF class (the 99.9 % threshold is the maintainer's default; adjust per case with a note in PARITY.md);
 - bubble ODEs and mass source: about 10·RelTol rel + AbsTol abs of the solver settings in use (adaptive steps may differ), plus accuracy checks against analytical or high-accuracy references;
 - random draws: same documented MT19937 stream, compared at the float class;
 - streamlines: paths agree until the first voxel flip, and the distributions match;
 - unchanged: k-Wave fields/RF ≤ 1e-5 rel; end-to-end RF ≤ 1e-4, image metrics equal.
-Exact comparison stays where it falls out naturally (loaded data, integer settings). Who: developer (float, integer, ODE classes); main session (thresholds marked as defaults).
+Exact comparison stays where it falls out naturally (loaded data, integer settings). Who: developer (float, integer, ODE classes); maintainer (thresholds marked as defaults).
 
 ## D-14 — Replace code tuned by probing MATLAB (2026-11-22)
 Supersedes D-8. The pchip coefficient grouping chosen to match MATLAB bit for bit, and the interp1 rules for flat segments and Inf/NaN neighbours found by probing, are replaced by standard textbook or SciPy forms, keeping only documented MATLAB semantics (NaN outside the range, shape-preserving end slopes, ...). Those oracle tests move to the D-13 float class. ulp-level observations (B-31, B-32) stay as notes, with no code to replicate them. Who: developer.
 
 ## D-15 — pyproteus is a better PROTEUS, not an exact copy (2026-11-23)
-Maximise behavioural similarity to MATLAB PROTEUS v1.1.0 (the only reference so far), within the D-13 tolerances, but do not idealize PROTEUS or copy its implementation where a different Python design is better. Sessions and reviewers should challenge PROTEUS choices — toolbox and package dependencies, workflow, data handling and file formats, memory use, performance, API and usability — and use the better design when results stay within tolerance. Record each such divergence in `docs/PARITY.md` (what differs, why, how parity is still checked). Changes that alter results (including quirk fixes) are proposed to the main session for a developer decision and otherwise land in 1.x. Who: developer.
+Maximise behavioural similarity to MATLAB PROTEUS v1.1.0 (the only reference so far), within the D-13 tolerances, but do not idealize PROTEUS or copy its implementation where a different Python design is better. Contributors and reviewers should challenge PROTEUS choices — toolbox and package dependencies, workflow, data handling and file formats, memory use, performance, API and usability — and use the better design when results stay within tolerance. Record each such divergence in `docs/PARITY.md` (what differs, why, how parity is still checked). Changes that alter results (including quirk fixes) are proposed to the maintainer for a developer decision and otherwise land in 1.x. Who: developer.
 
 ## D-16 — University cluster GPU (2026-11-23)
 Quadro RTX 6000 (compute capability 7.5, driver 620.70.06, 24 GB). Meets the k-Wave CUDA binary's CC ≥ 7.5 requirement, so the release GPU test uses the C++/CUDA binary; the CuPy fallback is not needed for this cluster. 24 GB bounds the medium case (`pyproteus estimate`, M5). Who: developer (measurement).
@@ -65,7 +65,7 @@ PROTEUS's `estimate_impulse_response` (`butter(3,Wn,'bandpass')` in (b,a) form, 
 - Q-102 (reference apodization keeps pixels at X ≤ 0): reproduced; fix in 1.x.
 - Q-100 (image one sample deep from the 1-based `I/Fs` time-to-peak): first check that it is a genuine off-by-one inside MATLAB PROTEUS and not an indexing artefact of the port; if genuine, reproduce and fix in 1.x.
 - Single-precision RF (PROTEUS default) images: compared at ≤ 1e-6 abs on the linear image, since single precision cannot meet 1e-9.
-Who: developer (Q-100..Q-102); main session (single-precision class).
+Who: developer (Q-100..Q-102); maintainer (single-precision class).
 
 ## D-19 — Grid PML split and shipped geometries (2026-11-23)
 - Q-90: `define_grid(..., pml_rounding="ceil"|"floor")`. PROTEUS's `ceil` drops the odd point from the core grid (and empties a one-point axis); `floor` keeps it. Revised 2026-11-24: both shipped geometries have odd padding on all three axes, so `floor` would change every default k-Wave grid (renal tree core 446×298×178 → 448×300×180). Default is therefore `"ceil"` (MATLAB-identical) until 1.0; `"floor"` is available now and becomes the default in 1.x.
@@ -81,7 +81,7 @@ From the PR #17 review, done now:
 - P6: `compute_das_matrix_general` applies `Tx.apod`, fixing Q-104.
 - P7: `log_compress` warns on all-zero frames instead of returning silent NaN.
 - P8: the DAS matrix is cached per settings and RF size.
-P5 and P6 are the default; a `proteus_compat=True` keyword restores PROTEUS behaviour for parity tests. Results are unchanged for symmetric domains and unapodized transmits. Who: developer (P5, P6); main session under D-15 (P7, P8, no result change).
+P5 and P6 are the default; a `proteus_compat=True` keyword restores PROTEUS behaviour for parity tests. Results are unchanged for symmetric domains and unapodized transmits. Who: developer (P5, P6); maintainer under D-15 (P7, P8, no result change).
 
 ## D-21 amendment (2026-11-24)
 After the PR #26 review: (1) the reference beamformer's depth axis starts at `max(Xmin, 0)`, because real settings have `Xmin ≈ -2λ` (margin above the array) and starting at `Xmin` would add rows above the array face; results are then identical to MATLAB for real settings. (2) `Tx.apod` is used as a binary mask (`apod != 0`), not an amplitude weight, since the source is already scaled by the apodization (amplitude weighting would give apod²). Who: developer.
@@ -125,7 +125,7 @@ The GUI starts after M4. It is a new design, not a port of the MATLAB apps. Aims
 Extends D-18, after the M3 far-field study (B-185: off-by-one at PPW 4/6/8). In 1.x: `timeToPeak = (I−1)/Fs`; the components of `V_ref` (transmit pressure signal, receive impulse response) resampled to one sampling rate before the convolution; the k-Wave staggered-grid correction derived or calibrated for each grid instead of the fixed `dx/(2c) + dt` (`+ 3/2 dt` full). 1.0 keeps reproducing Q-100 exactly as PROTEUS. Who: developer.
 
 ## D-31 — Exact receive propagation on the GPU (2026-11-27)
-From B-187 (M2 cluster run: exact ×64 vs gridded ×8.7). When `DATA_CAST` is `gpuArray-*`, the hybrid receive stage uses exact distances by default (`gridded=False`); the CPU stays gridded (PROTEUS). Changes results by the distance rounding only. Measured with `tools/m3/gpu_medium_case.py` on the cluster by the developer before release. Who: developer.
+From B-187 (M2 cluster run: exact ×64 vs gridded ×8.7). When `DATA_CAST` is `gpuArray-*`, the hybrid receive stage uses exact distances by default (`gridded=False`); the CPU stays gridded (PROTEUS). Changes results by the distance rounding only. Measured with `tools/validation/gpu_medium_case.py` on the cluster by the developer before release. Who: developer.
 
 ## D-32 — Flow module: better Python design over strict parity; tracer integrators (2026-11-30)
 For the flow/streamline part the developer is not strict on PROTEUS parity: pyproteus may implement it better in Python. `ode23` on the nearest-voxel field stays the parity reference and default until the flow module is rebuilt. Opt-in integrators in `numerics.tracers`: `cell_crossing` (exact face-to-face integration of the steady nearest-voxel field, Filippov sliding on converging faces) and `rk4_cfl` (RK4, per-bubble step `cfl·cell/|v|`, for time-varying/interpolated/unstructured fields). Both, like `ode23_batch`, integrate many bubbles with independent steps and terminal events. Who: developer (PR #43 review).
@@ -170,3 +170,6 @@ Amended after review (same day, B-332): the step-change test stays the primary r
 
 ## D-46 — 1.0 gets its own branch, `release/1.0` (2026-12-22)
 Developer's choice. The branch is cut from `main` once the paper figures and the empty-frame fix (B-331) are merged. The hardware validation rows and the `v1.0.0` tag are made on it; `main` is 1.1 from then on, so the native-speed, dataset and documentation work does not wait for the hardware runs. Fixes needed by 1.0 go to `main` first and are cherry-picked to `release/1.0`. CI runs on `release/**` as on `main`.
+
+## D-49 — no personal set-up in the repository; folders named by purpose (2027-01-01)
+Developer's choice for 1.0. Assistant instructions, machine set-ups and personal paths stay on the developer's computer. Tool folders carry the name of what they do; internal codes (D-, B-, Q-, M-) do not appear in what a user reads (messages, help, notebooks, README, `docs/CLI.md`) and remain in `docs/dev`, code comments and tests as the development record.

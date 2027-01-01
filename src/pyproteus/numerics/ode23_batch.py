@@ -1,6 +1,6 @@
 """``ode23`` vectorised over many independent systems, each with its own step control.
 
-For M4 streamlines and later flow fields (one bubble = one system of ``m = 3``
+For streamlines and later flow fields (one bubble = one system of ``m = 3``
 position equations): the right-hand side ``fun(t, Y)`` is evaluated once per
 stage for all still-active systems (``t`` shape ``(k,)``, ``Y`` shape
 ``(k, m)``), which matches a flow-field interface ``velocity(points, t)``.

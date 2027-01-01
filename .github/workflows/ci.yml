@@ -94,12 +94,12 @@ jobs:
       - name: k-Wave runtime libraries
         # The Linux k-Wave binary links Ubuntu 22.04's HDF5 1.10 sonames (libhdf5_serial.so.103,
         # libhdf5_serial_hl.so.100), absent on newer runners (B-188): use the repo's isolated
-        # conda prefix and wrappers (tools/m3/setup_linux_libs.sh, tools/m3/bin).
+        # conda prefix and wrappers (tools/kwave_binaries/setup_linux.sh, tools/kwave_binaries/bin/linux).
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libfftw3-dev libgomp1
           test -x "$CONDA/bin/conda" || { echo "no conda at '$CONDA'"; exit 1; }
-          CONDA_EXE="$CONDA/bin/conda" sh tools/m3/setup_linux_libs.sh
-          echo "PYPROTEUS_KWAVE_BINARY=$GITHUB_WORKSPACE/tools/m3/bin" >> "$GITHUB_ENV"
+          CONDA_EXE="$CONDA/bin/conda" sh tools/kwave_binaries/setup_linux.sh
+          echo "PYPROTEUS_KWAVE_BINARY=$GITHUB_WORKSPACE/tools/kwave_binaries/bin/linux" >> "$GITHUB_ENV"
       - name: Install
         run: python -m pip install -e ".[dev,notebooks]"
       - name: k-Wave binary folder
@@ -120,7 +120,7 @@ jobs:
           done
           exit 1
       - name: Check the k-Wave binary starts
-        run: tools/m3/bin/kspaceFirstOrder-OMP --version
+        run: tools/kwave_binaries/bin/linux/kspaceFirstOrder-OMP --version
       - name: Execute the notebooks
         env:
           PYPROTEUS_EXAMPLES_QUICK: "1"  # smaller grid and fewer bubbles (examples/example_case.py)

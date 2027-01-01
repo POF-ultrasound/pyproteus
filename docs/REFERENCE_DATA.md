@@ -117,13 +117,13 @@ before `main_RF` (the medium background is random), solver `3DC`.
 | `small` | `tiny_box`, 16 elements, 6 ppw, 12 bubbles, 3 frames, pulse inversion | minutes |
 | `medium` | default settings on `renal_tree`, 2 frames | GPU workstation; not exported yet (needs the renal tree STL from Zenodo 10573662) |
 
-The tiny case exported on the developer's Mac matches PROTEUS' own regression
+The tiny case exported on an arm64 Mac matches PROTEUS' own regression
 baseline (`tests/baseline/rf_hybrid_standard.mat`, recorded with the MATLAB
 solver instead of the binary) to 1.4e-6 relative.
 
 Binary (D-10): on macOS arm64 MATLAB `kspaceFirstOrder3DC` runs k-wave-python's
-`kspaceFirstOrder-OMP` v1.4.1 through `tools/tracer_bullet/bin/`; its runtime
-libraries come from `tools/tracer_bullet/setup_libs.sh` (or Homebrew).
+`kspaceFirstOrder-OMP` v1.4.1 through `tools/kwave_binaries/bin/macos/`; its runtime
+libraries come from `tools/kwave_binaries/setup_macos.sh` (or Homebrew).
 
 ## Using reference data in tests
 

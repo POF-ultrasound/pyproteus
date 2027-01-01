@@ -1,4 +1,4 @@
-"""``main_RF`` end to end vs MATLAB PROTEUS (M3 "Done when": hybrid and full paths, CPU).
+"""``main_RF`` end to end vs MATLAB PROTEUS (hybrid and full paths, CPU).
 
 MATLAB runs ``main_RF.m`` unchanged (oracle 8d37938, k-Wave MATLAB 1.4.1,
 ``kspaceFirstOrder3DC`` on the D-10 binary) on settings and a ground truth it
@@ -11,7 +11,7 @@ transducer's own transmit (~1e3 × the bubble echoes), so the bubble part is
 checked separately against the same class: ``RF − RF_transmit`` of each
 implementation (MATLAB: ``shims/transmit_only_rf.m``), relative to its own
 maximum. The bubble part inherits the D-22 bubble class (independent ODE
-solvers, B-130: 2.1–2.4e-4 in M2), so the comparison uses
+solvers, B-130: 2.1–2.4e-4 on fixed bubbles), so the comparison uses
 ``step_control="shared"``; pyproteus's default ``"independent"`` is asserted in
 the same class.
 
@@ -50,7 +50,7 @@ from tests.oracle.main_rf_case import (
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 try:  # conda's shared libraries before matlab.engine (B-1, B-11)
-    from tracer_bullet import kwave_tracer as kt
+    from kwave_oracle import runners as kt
 
     kt.preload_before_engine()
     HAVE_KWAVE = True
@@ -90,7 +90,7 @@ def keng(matlab_engine: Any, oracle: Any) -> Any:
     if not (kt.KWAVE_MATLAB / "kspaceFirstOrder3DC.m").is_file():
         pytest.skip(f"MATLAB k-Wave not found at {kt.KWAVE_MATLAB} (set KWAVE_MATLAB_PATH)")
     if not kt.binary_available():
-        pytest.skip("k-Wave binary does not start: run tools/tracer_bullet/setup_libs.sh")
+        pytest.skip("k-Wave binary does not start: run tools/kwave_binaries/setup_macos.sh")
     kt.prepare_engine(matlab_engine)
     yield matlab_engine
     matlab_engine.rmpath(str(kt.KWAVE_MATLAB), nargout=0)
@@ -202,7 +202,7 @@ def test_main_rf_curved_and_pulse_inversion(runs: Any, key: str) -> None:
 
 @pytest.mark.parametrize("key", ["tiny-hybrid", "small-full"])
 def test_jobs_equal_main_rf(keng: Any, oracle: Any, tmp_path: Path, key: str) -> None:
-    """M5: ``jobs.run`` with 2 spawned workers == single-process ``main_RF`` on the D-10 binary.
+    """``jobs.run`` with 2 spawned workers == single-process ``main_RF`` on the D-10 binary.
 
     Within the k-Wave class (1e-5 × max), not bit for bit: the binary itself is not
     repeatable run to run (B-271: two identical ``main_RF`` full-path runs differ by

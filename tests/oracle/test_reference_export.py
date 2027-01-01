@@ -257,7 +257,7 @@ def _kwave_ready() -> ExportConfig:
     if not (cfg.kwave_binary_dir / KWAVE_BINARY_NAME).is_file():
         pytest.skip("no k-Wave binary (PYPROTEUS_KWAVE_BINARY_DIR)")
     if cfg.kwave_libs is None and not os.environ.get("KWAVE_LIBS"):
-        default = cfg.kwave_binary_dir.parent / ".kwave-libs" / "lib"
+        default = cfg.kwave_binary_dir.parents[1] / ".kwave-libs-macos" / "lib"
         if not default.is_dir() and not os.path.isdir("/opt/homebrew/opt/fftw/lib"):
             pytest.skip("k-Wave binary runtime libraries missing (PYPROTEUS_KWAVE_LIBS)")
     return cfg

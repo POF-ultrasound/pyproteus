@@ -81,7 +81,7 @@ def register(spec: ExportSpec) -> ExportSpec:
     return spec
 
 
-# ----------------------------------------------------------------------------- M0 examples
+# ----------------------------------------------------------------------------- examples
 # reset_* defaults: nothing ported yet, so they exercise the export path end to end
 # (scalar struct of doubles, chars, logicals, Inf, row vectors from get_*_signal).
 

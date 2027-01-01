@@ -1,4 +1,4 @@
-"""Unit tests for the M1 medium functions (no MATLAB)."""
+"""Unit tests for the medium functions (no MATLAB)."""
 
 from __future__ import annotations
 

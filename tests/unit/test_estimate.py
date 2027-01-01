@@ -28,7 +28,7 @@ from tests.unit.test_simulators import _write_ground_truth
 
 ROOT = Path(__file__).resolve().parents[2]
 TINY = Path(__file__).parent / "data" / "main_rf_tiny.json"
-WRAPPER = ROOT / "tools" / "tracer_bullet" / "bin" / "kspaceFirstOrder-OMP"
+WRAPPER = ROOT / "tools" / "kwave_binaries" / "bin" / "macos" / "kspaceFirstOrder-OMP"
 
 
 def _kwave_binary() -> str | None:
@@ -39,7 +39,8 @@ def _kwave_binary() -> str | None:
     for candidate in (None, WRAPPER):
         try:
             path = binary_path("cpu", candidate)
-            r = subprocess.run([str(path), "--version"], capture_output=True, timeout=30)
+            env = {"KWAVE_PYTHON": sys.executable, **os.environ}
+            r = subprocess.run([str(path), "--version"], env=env, capture_output=True, timeout=30)
         except Exception:
             continue
         if r.returncode == 0:
@@ -55,7 +56,7 @@ needs_binary = pytest.mark.skipif(
 
 def _measure_module():
     spec = importlib.util.spec_from_file_location(
-        "measure_kwave_memory", ROOT / "tools" / "m5" / "measure_kwave_memory.py"
+        "measure_kwave_memory", ROOT / "tools" / "perf" / "measure_kwave_memory.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

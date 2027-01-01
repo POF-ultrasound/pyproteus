@@ -246,7 +246,7 @@ class _Medium:
         if self.f_ref is None or not self.f_ref > 0:
             raise ValueError(
                 f"alpha_power = {self.b:g} <= 1 with dispersion needs a finite Kramers-Kronig "
-                "reference frequency (PROTEUS's 0 is singular, D-23): pass the transmit centre "
+                "reference frequency (PROTEUS's 0 is singular): pass the transmit centre "
                 "frequency as reference_frequency, or use alpha_mode='no_dispersion'"
             )
         return 2 * math.pi * self.f_ref

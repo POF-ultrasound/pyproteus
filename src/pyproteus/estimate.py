@@ -10,7 +10,7 @@ k-Wave files, the first-run recording that workers read per frame). The shared s
 the recording writer's buffers (``acoustic.recording.DEFAULT_BLOCK_BYTES``, twice) while it
 converts the k-Wave output; that is not added, as it is freed before the frames run. The k-Wave binary's own working set is ``KWAVE_BYTES_PER_POINT`` per grid point
 including PML (single precision) plus a fixed 20 MB, measured on the binary
-(``tools/m5/measure_kwave_memory.py``, agrees within 5 % from 0.6 to 5.8 M points).
+(``tools/perf/measure_kwave_memory.py``, agrees within 5 % from 0.6 to 5.8 M points).
 
 **Time** (:func:`calibrate_time`) runs the real grid for a few time steps on this machine:
 k-Wave is timed at two step counts (the slope removes setup and I/O), and the bubble stage
@@ -55,7 +55,7 @@ __all__ = [
 
 #: Bytes per grid point (core + PML) of the k-Wave C++ binary, single precision, nonlinear and
 #: absorbing medium: real 3-D work arrays, FFT temporaries and medium arrays. Measured with
-#: ``tools/m5/measure_kwave_memory.py`` (peak RSS 84 / 186 / 362 / 616 MB at 0.59 / 1.56 / 3.24 /
+#: ``tools/perf/measure_kwave_memory.py`` (peak RSS 84 / 186 / 362 / 616 MB at 0.59 / 1.56 / 3.24 /
 #: 5.83 M points: 108 B/point + a 20 MB baseline fits within 5 %).
 KWAVE_BYTES_PER_POINT = 108
 KWAVE_BASE_BYTES = 20 * 2**20
@@ -418,7 +418,7 @@ def estimate_memory(
                 echo,
                 "gpu",
                 f"{n_vox_trans:,} voxels × {nt3:,} steps, one pulse at a time; kept on the host "
-                "instead when it exceeds half the device's free memory (B-335)",
+                "instead when it exceeds half the device's free memory",
             )
         add(
             "bubble echo on the host",

@@ -1,4 +1,4 @@
-"""Parity report (D-41): measured error vs tolerance of every MATLAB oracle comparison.
+"""Parity report: measured error vs tolerance of every MATLAB oracle comparison.
 
 Usage (from the repository root, MATLAB + oracle available):
 
@@ -27,17 +27,17 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
-#: test file -> (pyproteus module(s), comparison class (CONTEXT.md / ROADMAP §4))
+#: test file -> (pyproteus module(s), comparison class (ROADMAP §4))
 MODULES: dict[str, tuple[str, str]] = {
     "test_acoustic_grid": ("acoustic.grid", "float 1e-9 rel; sizes exact"),
     "test_acoustic_integration_points": ("acoustic.transducer_integration", "float 1e-9 rel"),
     "test_acoustic_signals": ("acoustic.signals", "float 1e-9 rel"),
     "test_acoustic_transducer": ("acoustic.transducer_integration", "float 1e-9 rel"),
     "test_config": ("config, medium/transducer/microbubble properties", "exact; signals 1e-7"),
-    "test_das": ("reconstruction (DAS)", "float 1e-9; single images 1e-6 abs (D-18)"),
+    "test_das": ("reconstruction (DAS)", "float 1e-9; single images 1e-6 abs"),
     "test_data": ("data", "exact"),
     "test_derived_settings": ("config.derived", "float 1e-9 rel"),
-    "test_end_to_end_rf": ("acoustic (hybrid, homogeneous)", "end-to-end RF 1e-3 × max (D-24)"),
+    "test_end_to_end_rf": ("acoustic (hybrid, homogeneous)", "end-to-end RF 1e-3 × max"),
     "test_flow": ("flow (vessel, sampling)", "float / exact (same stream)"),
     "test_flow_data": ("flow (PROTEUS geometry data)", "exact"),
     "test_frames_setup": ("acoustic.setup, io.frames", "exact / float"),
@@ -46,15 +46,15 @@ MODULES: dict[str, tuple[str, str]] = {
     "test_homogeneous": ("acoustic.homogeneous", "float 1e-9; single 1e-6"),
     "test_kwave_backend": ("backends.kwave", "k-Wave 1e-5 rel"),
     "test_kwave_signal": ("backends.kwave (filter_time_series)", "float 1e-9 rel"),
-    "test_kwave_tracer": ("backends.kwave (tracer)", "k-Wave 1e-5 rel"),
+    "test_kwave_runners": ("backends.kwave (tiny cases)", "k-Wave 1e-5 rel"),
     "test_main_pressure_field": ("acoustic.main (main_pressure_field)", "k-Wave 1e-5 rel"),
-    "test_main_rf": ("acoustic.main (main_RF), jobs", "end-to-end RF 1e-3 × max (D-24)"),
-    "test_mass_source": ("acoustic.mass_source", "bubble 1e-3·max + 3e-5 (D-22)"),
+    "test_main_rf": ("acoustic.main (main_RF), jobs", "end-to-end RF 1e-3 × max"),
+    "test_mass_source": ("acoustic.mass_source", "bubble 1e-3·max + 3e-5"),
     "test_medium_define": ("medium.define", "float 1e-9 rel"),
     "test_medium_random": ("medium.random", "float 1e-9 rel"),
     "test_medium_voxelize": ("medium.voxelize", "exact / statistical"),
     "test_microbubble_distribution": ("microbubble.properties", "float 1e-9 rel"),
-    "test_microbubble_model": ("microbubble", "bubble 1e-3·max + 3e-5 (D-22)"),
+    "test_microbubble_model": ("microbubble", "bubble 1e-3·max + 3e-5"),
     "test_numerics_harness": ("tests.oracle.helpers", "exact (harness)"),
     "test_numerics_interp": ("numerics.interpolation", "float 1e-9 rel"),
     "test_numerics_random": ("numerics.random", "exact (same stream)"),
@@ -63,8 +63,8 @@ MODULES: dict[str, tuple[str, str]] = {
     "test_numerics_trig": ("numerics.trig", "float 1e-9 rel"),
     "test_ode23": ("numerics.ode23", "ODE 10·RelTol + AbsTol"),
     "test_ode45": ("numerics.ode45", "ODE 10·RelTol + AbsTol"),
-    "test_pipeline": ("flow → acoustic.main (pipeline)", "end-to-end RF 1e-3 × max (D-24)"),
-    "test_real_data": ("flow → acoustic.main (real data)", "end-to-end RF 1e-3 × max (D-24)"),
+    "test_pipeline": ("flow → acoustic.main (pipeline)", "end-to-end RF 1e-3 × max"),
+    "test_real_data": ("flow → acoustic.main (real data)", "end-to-end RF 1e-3 × max"),
     "test_reference_export": ("io.reference", "exact"),
     "test_rf": ("acoustic.rf", "float 1e-9; single 1e-6"),
     "test_sensor": ("acoustic.sensor", "float 1e-9; masks exact"),
@@ -72,7 +72,7 @@ MODULES: dict[str, tuple[str, str]] = {
     "test_streamlines": ("flow.streamlines, flow.preprocess", "float / statistical"),
     "test_transducer_domain_delays": ("transducer.domain, transducer.delays", "float 1e-9 rel"),
     "test_transducer_geometry": ("transducer.geometry", "float 1e-9 rel"),
-    "test_transmit_signals": ("transmit, transducer.impulse_response", "float; IR 1e-7 (D-17)"),
+    "test_transmit_signals": ("transmit, transducer.impulse_response", "float; IR 1e-7"),
 }
 
 
@@ -183,10 +183,10 @@ def build_report(doc: dict[str, Any]) -> str:
         + (f"; partial re-runs {', '.join(meta['reruns'])}." if meta.get("reruns") else "."),
         f"- {total} oracle test cases: {total - n_failed - n_skipped} passed, {n_failed} failed, "
         f"{n_skipped} skipped; {n_cmp} recorded comparisons.",
-        "- Comparison classes: `docs/dev/CONTEXT.md` (ROADMAP §4, D-13, D-22, D-24, D-18).",
+        "- Comparison classes: `docs/ROADMAP.md` §4.",
         "- *ratio* = measured / tolerance of the most demanding comparison of a test "
         "(≤ 1 passes); exact comparisons count unequal elements. Parametrised cases are merged "
-        '(worst case shown). All run with `compat="matlab"` (D-41).',
+        '(worst case shown). All run with `compat="matlab"`.',
         "",
         "## Summary per module",
         "",

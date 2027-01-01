@@ -1,4 +1,4 @@
-"""Validate a pyproteus install on this machine (M5 piece D).
+"""Validate a pyproteus install on this machine.
 
     python tools/validate_install.py [--out DIR] [--workers N] [--gpu auto|on|off] [--update-reference]
 
@@ -10,14 +10,14 @@ status, then runs one small case through the real command line (``python -m pypr
 2. ``streamlines`` through a synthetic Poiseuille pipe (no download) -> compared with the stored
    reference ground truth;
 3. ``run`` with one worker -> ``rf.h5`` compared with the stored reference RF (end-to-end class
-   1e-3 x max, D-13/D-24; the same-binary figure is reported too);
-4. ``run`` with N workers -> must equal the one-worker RF (1e-5 x max, k-Wave class: the binary is not repeatable, B-271);
+   1e-3 x max; the same-binary figure is reported too);
+4. ``run`` with N workers -> must equal the one-worker RF (1e-5 x max, k-Wave class: the binary is not repeatable);
 5. an interrupted ``run`` (killed after the first finished frames), ``status``, then the resume ->
    must equal the one-worker RF and skip the finished frames;
 6. ``run --keep-parts``, ``rf.h5`` removed, ``merge`` -> must equal the one-worker RF;
 7. with CuPy and a CUDA device (``Solver = "3DG"``): ``run --devices 0`` (and all devices) ->
    compared with a CPU run using exact receive distances (``--exact-receive``, as the GPU)
-   at the single-precision GPU class (1e-5 x max here; 1e-6 for the kernel alone, D-13).
+   at the single-precision GPU class (1e-5 x max here; 1e-6 for the kernel alone).
 
 Writes ``validation_report.json`` and ``validation_report.md`` into ``--out`` (default
 ``pyproteus_validation_<host>``) and exits 1 if a step failed. Nothing is downloaded.
@@ -106,6 +106,7 @@ def _version(name: str) -> str | None:
 
 def environment() -> dict[str, Any]:
     """Platform, packages, GPU and k-Wave binary status (never raises)."""
+    os.environ.setdefault("KWAVE_PYTHON", sys.executable)  # for the k-Wave wrapper scripts
     env: dict[str, Any] = {
         "host": socket.gethostname(),
         "platform": platform.platform(),
@@ -151,10 +152,10 @@ def environment() -> dict[str, Any]:
     if env.get("kwave_binary_exists"):
         ok, msg = probe_binary(env["kwave_binary"])
         # fallbacks when the bundled binary cannot load its libraries: macOS D-10 wrapper
-        # (tools/tracer_bullet/setup_libs.sh), Linux B-188 wrappers (tools/m3/setup_linux_libs.sh)
+        # (tools/kwave_binaries/setup_macos.sh), Linux B-188 wrappers (tools/kwave_binaries/setup_linux.sh)
         wrappers = {
-            "darwin": ROOT / "tools" / "tracer_bullet" / "bin",
-            "linux": ROOT / "tools" / "m3" / "bin",
+            "darwin": ROOT / "tools" / "kwave_binaries" / "bin" / "macos",
+            "linux": ROOT / "tools" / "kwave_binaries" / "bin" / "linux",
         }
         wdir = wrappers.get(sys.platform)
         if not ok and wdir is not None and (wdir / "kspaceFirstOrder-OMP").is_file():
@@ -175,7 +176,7 @@ def environment() -> dict[str, Any]:
                 cuda = _bp("gpu")
                 env["kwave_cuda_binary"] = str(cuda)
                 ok_c, msg_c = probe_binary(cuda)
-                wc = ROOT / "tools" / "m3" / "bin" / "kspaceFirstOrder-CUDA"
+                wc = ROOT / "tools" / "kwave_binaries" / "bin" / "linux" / "kspaceFirstOrder-CUDA"
                 if not ok_c and sys.platform == "linux" and wc.is_file():
                     ok_w, msg_w = probe_binary(wc)
                     if ok_w:
@@ -428,9 +429,9 @@ def run_validation(args: argparse.Namespace) -> Report:
             return FAIL, f"k-Wave binary missing: {env.get('kwave_binary')}", None
         if not env.get("kwave_binary_runs"):
             hint = (
-                "macOS: `sh tools/tracer_bullet/setup_libs.sh` (or `brew install fftw hdf5 zlib libomp`)"
+                "macOS: `sh tools/kwave_binaries/setup_macos.sh` (or `brew install fftw hdf5 zlib libomp`)"
                 if sys.platform == "darwin"
-                else "Linux: `sh tools/m3/setup_linux_libs.sh` (B-188)"
+                else "Linux: `sh tools/kwave_binaries/setup_linux.sh`"
                 if sys.platform == "linux"
                 else "see docs/dev/hardware-validation.md"
             )
@@ -656,7 +657,7 @@ def run_validation(args: argparse.Namespace) -> Report:
             FAIL,
             0.0,
             f"CUDA k-Wave binary does not start: {env.get('kwave_cuda_binary_probe')} "
-            "(Linux: `sh tools/m3/setup_linux_libs.sh`; needs driver >= 580)",
+            "(Linux: `sh tools/kwave_binaries/setup_linux.sh`; needs driver >= 580)",
         )
     else:
         cpu_exact: dict[int, Any] = {}

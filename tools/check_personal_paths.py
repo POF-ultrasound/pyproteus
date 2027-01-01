@@ -1,8 +1,9 @@
-"""Fail if a tracked file contains a personal absolute path (home directories).
+"""Fail if a tracked file holds a personal path or a private assistant file is tracked.
 
 The repository is public: machine-specific paths belong in environment
-variables (see CONTRIBUTING.md, "Environment variables"). Scans the files
-tracked in the repository the current directory belongs to.
+variables and private files in ``.git/info/exclude`` (see CONTRIBUTING.md,
+"Environment variables"). Scans the files tracked in the repository the current
+directory belongs to.
 """
 
 from __future__ import annotations
@@ -20,16 +21,20 @@ PATTERN = re.compile(
     + "|[A-Za-z]:"
     + r"(\\{1,2}|/)"
     + "Users"
-    + r"(\\{1,2}|/)[A-Za-z]",
+    + r"(\\{1,2}|/)[A-Za-z]"
+    + "|(~|\\$HOME)/"
+    + "(miniconda|anaconda|miniforge)",
     re.IGNORECASE,
 )
+#: Instructions and settings of coding assistants: local to each developer.
+PRIVATE = re.compile(r"(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.claude/.*|\.cursor/.*)$")
 SELF = "tools/check_personal_paths.py"
 
 
 def main() -> int:
     root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
     files = subprocess.check_output(["git", "ls-files", "-z"], text=True, cwd=root).split("\0")
-    bad = []
+    bad = [f"{f}: private file, keep it out of the repository" for f in files if PRIVATE.search(f)]
     for f in filter(None, files):
         if f == SELF:
             continue
@@ -43,7 +48,11 @@ def main() -> int:
             if PATTERN.search(line)
         ]
     if bad:
-        print("Personal absolute paths in tracked files (use env vars):", *bad, sep="\n  ")
+        print(
+            "Personal paths or files in the repository (use env vars, .git/info/exclude):",
+            *bad,
+            sep="\n  ",
+        )
         return 1
     return 0
 

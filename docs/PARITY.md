@@ -1,7 +1,5 @@
 # Parity with MATLAB PROTEUS
 
-> Sessions: don't read this file in full. `grep -n` for an entry, read the first lines for the format, and insert or append yours.
-
 Status of each ported function against the MATLAB oracle (PROTEUS commit
 `8d37938`, MATLAB R2025a). Comparison classes from ROADMAP §4:
 
@@ -69,7 +67,7 @@ Notes:
 - Out of scope so far: `fft`/plain `ifft` with MATLAB's default dimension (use
   `np.fft` with an explicit `axis`), `unique`/`intersect`/`ismember` index order.
 
-## k-Wave backend (`pyproteus.backends.kwave`, M3)
+## k-Wave backend (`pyproteus.backends.kwave`)
 
 Against MATLAB k-Wave 1.4.1 (`external/k-wave/k-Wave`, added by the test, not by
 the oracle fixture). Both sides run k-wave-python's `kspaceFirstOrder-OMP` v1.4.1
@@ -97,7 +95,7 @@ Notes:
   only cpp vs python). An empty sensor mask raises; `run_simulation.m` returns
   `zeros(0, Nt)` itself, which its port (`acoustic.simulation.run_simulation`) reproduces.
 
-### Full-simulator k-Wave pieces (`pyproteus.acoustic.simulation`, `pyproteus.acoustic.full`, M3)
+### Full-simulator k-Wave pieces (`pyproteus.acoustic.simulation`, `pyproteus.acoustic.full`)
 
 MATLAB side: the oracle `run_simulation.m`, `update_source.m`,
 `compute_self_sense_pressure.m` (with its own `update_sensor.m`) and MATLAB k-Wave
@@ -121,7 +119,7 @@ Design divergences (D-15; results unchanged within the classes above):
 | `run_simulation` options | `run_param` fields only | plus keyword `binary_env`, `num_threads` (forwarded to the adapter) | the macOS binary wrapper's libraries; thread control for bubble-parallel runs |
 | `update_source` single `mass_source` | divides by the voxel volume in single, then converts to double | divides in float64 | more accurate; differences of one float32 ulp (B-171) |
 | `update_source` | modifies and returns the struct | returns a new dict, input untouched | value semantics, as MATLAB |
-| `compute_self_sense_pressure` sensor | calls `update_sensor` | calls `acoustic.update_sensor` (M3-A port) through `full._point_sensor`, with the global `full_size` (Q-170) | same function; the oracle test covers it |
+| `compute_self_sense_pressure` sensor | calls `update_sensor` | calls `acoustic.update_sensor` through `full._point_sensor`, with the global `full_size` (Q-170) | same function; the oracle test covers it |
 | `compute_self_sense_pressure` default: impulse-response mode (D-27, developer) | one local run per bubble per interaction iteration with the bubble's mass source | one local run per bubble with a unit-sample source; self-sense = impulse response ∗ mass source; with a `SelfSenseCache` the responses are reused across the iterations of a frame (N_interactions-fold fewer runs). `impulse_response=False` restores the strict loop | exact for `BonA = 0` (linear time invariant; 5.7e-7). **Changes results for `BonA > 0`**: the local nonlinearity is dropped, relative difference 4.2e-7 / 7.4e-7 / 4.5e-6 / 4.7e-5 at self-sense peaks of 59 Pa / 590 Pa / 5.9 kPa / 59 kPa (BonA 6, 72³ local grid; B-173). Parity tests run strict or with `BonA = 0` |
 | `compute_self_sense_pressure(..., homogeneous=True)` (D-27, opt-in, off by default) | per-bubble heterogeneous crop | uncropped bubbles: homogeneous local medium (values at the bubble voxel); one k-Wave run per distinct value set gives `G(Δ, t)` on the ±8-voxel cube; a bubble's response is `Σ_Δ a(Δ) G(Δ, t)` with `a` the separable autocorrelation of its delta weights. Cropped bubbles fall back to their own run. Saves runs only when bubbles share local medium values (with per-voxel Inhomogeneity every bubble is distinct: no saving, ~98 MB cached per bubble at Nt 5000) | changes results (B-174): 4.8e-3 vs the heterogeneous crop at Inhomogeneity 0.02, 1.2e-2 at 0.05; in a homogeneous medium equal to per-bubble runs up to late-time PML reflections (3.8e-4 for a 20-voxel core, 5.2e-5 for 32). RF impact measured in M3 wave 2 |
 | `compute_self_sense_pressure` `n_jobs`, `solver` | sequential loop, `run_param.solver` | bubbles concurrently (cores split), local solver override | 2.7x at 4 jobs on 72³ grids; within 6e-7 (thread count only) |
@@ -153,12 +151,12 @@ Notes:
 
 - Models store MATLAB doubles and logicals (what PROTEUS writes). A file with other classes in typed fields (e.g. a `single` `Pitch`, an `int32` `SamplingRate`) loads with those fields converted to double; untyped (extra) fields keep their class. The raw reader `config.loadmat` keeps every class.
 - Field-less structs (`struct()`, `repmat(struct(),2,1)`, `struct('a',{})`) and v7.3 `canonical empty` values load like MATLAB (`test_load_settings_mat`).
-- The signal defaults (impulse responses, voltage and pressure pulses, mechanical index) are filled since M1; `config.PENDING_FIELDS` is empty. Impulse responses and pressure pulses are compared at the D-17 class (1e-7 rel. to max).
+- The signal defaults (impulse responses, voltage and pressure pulses, mechanical index) are filled; `config.PENDING_FIELDS` is empty. Impulse responses and pressure pulses are compared at the D-17 class (1e-7 rel. to max).
 - Looser class, named fields only: `Microbubble.Distribution.Radii` and `Probabilities` (computed with `linspace`, `exp`, `sum`) are compared at 1e-12; every other default field (constants, catalogue values, plain arithmetic) and all loaded data are exact.
 - `linspace` is the textbook formula (`d1 + k*(d2-d1)/(n-1)`, last element `d2`), compared at 1e-12 rel. Per the developer's policy (2026-11-22) no code matches MATLAB's ulps or summation order; computed values are compared within tolerance, loaded data and constants exactly.
 - Settings JSON (`config.save_settings_json`) is lossless for every value tree (round trip tested on real settings files).
 
-## Transducer geometry and transmit (`pyproteus.transducer`, M1)
+## Transducer geometry and transmit (`pyproteus.transducer`)
 
 | MATLAB | Python | Class | Oracle test | Status |
 |---|---|---|---|---|
@@ -200,7 +198,7 @@ Notes:
   scales with `max(N·Pitch, R)`, not with the (possibly tiny) value: for a nearly flat array
   the apex `R(1 - cos θmax)` carries an absolute error of order eps·R on both sides.
 
-## Transmit signals (`pyproteus.transmit`, `pyproteus.transducer`, M1)
+## Transmit signals (`pyproteus.transmit`, `pyproteus.transducer`)
 
 | MATLAB | Python | Class | Oracle test | Status |
 |---|---|---|---|---|
@@ -235,9 +233,9 @@ Class D-13 (PR #10; replaces the old 1e-8 bubble class): per component `max|y_py
 
 Notes: options covered `RelTol`, `AbsTol` (scalar, vector), `NormControl`, `MaxStep`, `InitialStep`, `Refine`, `OutputFcn`; `BDF`/`MaxOrder`/`Stats` accepted and ignored; other options raise. Forward and backward; 2-point and many-point `tspan`.
 
-`ode23` (M4, clean-room Bogacki–Shampine 3(2), cubic Hermite dense output): same interface plus `Events` (`ode45` raises on `Events`); `ie` is 0-based. Event semantics B-200; safety factor 0.8 (B-201); no eps-sized last step (B-202, a better-PROTEUS change that does not alter results). PROTEUS uses only `MaxStep` + `Events` (`GeometryProperties.mat` `options` holds `MaxStep` alone). `ode23_batch` (D-15 extra): many bubbles at once, per-bubble steps and terminal events, equal to `ode23` per bubble to 1e-12 (unit test); terminal events only. Opt-in tracers (D-32, `numerics.tracers`): `cell_crossing` is the exact solution of the nearest-voxel ODE (tight `ode23` converges to it, 5e-9 s), so it differs from PROTEUS by PROTEUS' own integration error (B-204); `rk4_cfl` for general fields, error O(cfl⁴). Not parity paths.
+`ode23` (clean-room Bogacki–Shampine 3(2), cubic Hermite dense output): same interface plus `Events` (`ode45` raises on `Events`); `ie` is 0-based. Event semantics B-200; safety factor 0.8 (B-201); no eps-sized last step (B-202, a better-PROTEUS change that does not alter results). PROTEUS uses only `MaxStep` + `Events` (`GeometryProperties.mat` `options` holds `MaxStep` alone). `ode23_batch` (D-15 extra): many bubbles at once, per-bubble steps and terminal events, equal to `ode23` per bubble to 1e-12 (unit test); terminal events only. Opt-in tracers (D-32, `numerics.tracers`): `cell_crossing` is the exact solution of the nearest-voxel ODE (tight `ode23` converges to it, 5e-9 s), so it differs from PROTEUS by PROTEUS' own integration error (B-204); `rk4_cfl` for general fields, error O(cfl⁴). Not parity paths.
 
-## Microbubble model and mass source (`pyproteus.microbubble`, `pyproteus.acoustic.mass_source`, M2)
+## Microbubble model and mass source (`pyproteus.microbubble`, `pyproteus.acoustic.mass_source`)
 
 Bubble-response class (D-22, absolute term amended 2026-11-25 for B-123): per bubble
 `max|Δy| ≤ 1e-3·max|y| + 3e-5` for the solver states `y = x = R/R0 - 1` and `y = xdot = Rdot·T/R0`;
@@ -262,13 +260,13 @@ that reference (≤ 1e-3).
 | `compute_bubble_mass_source` batch membership (stable radius sort, ties) | `get_batch_indices` | exact | `test_mass_source.py` | ✅ |
 | `compute_bubble_mass_source` (defaults, batch sizes 1/2/3/15, ties, single bubble, Segers table, `Advanced` viscosity, float32 input) | `compute_bubble_mass_source` (default independent steps vs MATLAB with `BatchSize = 1`; `step_control="shared"` vs MATLAB at the same batch size) | bubble class (independent worst 0.70, shared 0.22) | `test_mass_source.py` | ✅ |
 
-Single-bubble simulator (1.0 piece C, Part I Fig. 7), design differences: `get_pulse` returns the
+Single-bubble simulator (Part I Fig. 7), design differences: `get_pulse` returns the
 `Pulse` dataclass (rows = bubbles, `dp` field) instead of a struct; `calc_scatter` takes the sensor distance
 `r0` instead of a `bubble` struct and returns `(t_s, ps)` with rows = bubbles, each row the single-bubble
 result (MATLAB's `diff` on a bubbles-by-time matrix would act across bubbles; `main.m` uses one bubble);
 `get_pulse` raises where MATLAB would grow the drive signal or fail in `p(1:M)` (transfer function too short); `spectrum` uses the frequency
 axis `k·fs/N` where `plot_results.m` plots against `linspace(0, fs, N)` (a plot-only stretch of `N/(N-1)`,
-6.6e-4 for the 1424-sample Fig. 7 echo) and can zero-pad (`n`). No plotting inside the port (`tools/v1/figures/fig07.py`).
+6.6e-4 for the 1424-sample Fig. 7 echo) and can zero-pad (`n`). No plotting inside the port (`tools/paper_figures/fig07.py`).
 
 Batch-size sensitivity (default Marmottant, 7 bubbles, batch 1 vs 7, max per-bubble difference relative
 to its max): MATLAB 4.6e-5–2.4e-4; pyproteus shared steps 1.0e-4–1.0e-3; pyproteus independent steps
@@ -316,7 +314,7 @@ Design differences (D-15), results unchanged within the class:
   missing `Microbubble.Advanced` as false.
 - The Segers fit and table are loaded once per process (cached), not on every call.
 
-## Geometry (`pyproteus.geometry`, M4 item moved into M1)
+## Geometry (`pyproteus.geometry`)
 
 | MATLAB | Python | Class | Oracle test | Status |
 |---|---|---|---|---|
@@ -340,7 +338,7 @@ Divergences from MATLAB (D-15):
 | grid coordinates in any order | must be non-decreasing (`ValueError`) | binary search per axis; PROTEUS grids are increasing |
 | STL read and voxelised inline in `define_medium.m` | `pyproteus.geometry.vessel_mask(...)`, called by `define_medium` (or a precomputed mask via `vessel=`) | geometry separate from medium (agreed with m1-grid-medium); bool `(Nx, Ny, Nz)`, `[ix, iy, iz]` |
 
-## Delay-and-sum (`pyproteus.reconstruction`, M1)
+## Delay-and-sum (`pyproteus.reconstruction`)
 
 Classes per D-13. Sample indices are compared per (pixel, element) entry of the
 DAS matrix (MATLAB returns `find(M)`); weights where both sides keep the same
@@ -390,7 +388,7 @@ Notes:
 - `numerics.colon` (pixel axes; shared with `define_grid`): MATLAB documents `a:d:b = [a, a+d, ..., a+m*d]`, `m = fix((b-a)/d)`. The count rule is our own (not probed): `(b-a)/d` below an integer by less than `4·eps·max(|q|, max(|a|,|b|)/|d|, 1)` (its rounding error) counts as that integer, so `0:0.1:0.3` has 4 elements and `0:1:3-1e-14` has 3. A `b` within that window below a grid point may give one more element than MATLAB.
 - The randomised general-matrix test excludes `-0.0` coordinates (B-100).
 
-## Grid, medium, transducer integration (`pyproteus.acoustic`, `pyproteus.medium`, M1)
+## Grid, medium, transducer integration (`pyproteus.acoustic`, `pyproteus.medium`)
 
 | MATLAB | Python | Class | Oracle test | Status |
 |---|---|---|---|---|
@@ -429,14 +427,14 @@ Design divergences (D-15; results unchanged unless marked, parity checked as abo
 | `get_transducer_integration_points` | `apodization_Z` branch (`getWin` Tukey) behind a hard-coded `false` | not ported | dead code |
 | `define_medium` `alpha_coeff` (always) and `BonA` (no vessel voxel) | full `Nx×Ny×Nz` arrays of one value | read-only `np.broadcast_to` views: same values, shape and indexing, no memory | two fewer full 3-D double arrays; writing to them raises instead of silently diverging |
 | `define_medium` vessel | reads and voxelises the STL inside `define_medium` | same by default (`pyproteus.geometry.vessel_mask`); a precomputed mask can be passed (`vessel=`), `GeometriesPath` can be passed (`geometries_path=`) | geometry separate from medium; masks reusable across frames/jobs |
-| `define_medium` with an embedded vessel thinner than the grid spacing (e.g. mouse brain on the default grid, B-112) | silently simulates without a vessel | same result, plus `EmptyVesselWarning` naming dx | usability (D-15, main session); result unchanged |
+| `define_medium` with an embedded vessel thinner than the grid spacing (e.g. mouse brain on the default grid, B-112) | silently simulates without a vessel | same result, plus `EmptyVesselWarning` naming dx | usability (D-15, maintainer); result unchanged |
 | `define_medium` | builds the STL path first: `Geometry.GeometriesPath`/`Folder` must exist even without a vessel | not needed when no STL is read | no spurious error |
 | `sinc_interpolation` with single `V` (k-Wave sensor data) | double × single product: single result, accumulated in single | `float32` result, accumulated in double and rounded once | more accurate; agrees with MATLAB at the single-precision class (oracle: ≤ 1e-5 × max), not 1e-9 |
 | `define_grid`, `define_medium`: missing fields | `SensorOnGrid` absent, `EmbedVessel` absent or `Medium.Vessel` absent → error | `sensor_on_grid=None`; `EmbedVessel` absent = false; `Medium.Vessel` only read when the mask has vessel voxels | lenient where MATLAB fails; no effect on results |
 | NaN in `max`/`min` (integration delays, Custom orientation check, travel times) | `max`/`min` skip NaN | `np.nanmax`/`np.nanmin` | same semantics (all-NaN → NaN) |
 | `get_transducer_integration_*`, `compute_travel_times` | modify and return the struct | return an updated copy (`copy_struct`); `run_param` is a dict | value semantics, as MATLAB |
 
-## Homogeneous propagation and RF (`pyproteus.acoustic`, M2)
+## Homogeneous propagation and RF (`pyproteus.acoustic`)
 
 | MATLAB | Python | Class | Oracle test | Status |
 |---|---|---|---|---|
@@ -449,16 +447,16 @@ Design divergences (D-15; results unchanged unless marked, parity checked as abo
 
 Notes:
 
-- The mass sources include bubble responses computed by MATLAB PROTEUS (`compute_bubble_mass_source`, default microbubble/medium/transmit, as the oracle's `regression_cases.m`), so these tests do not depend on the Python microbubble model. The end-to-end "RF on given bubble positions" check (M2 Done when) follows once both M2 halves are merged.
+- The mass sources include bubble responses computed by MATLAB PROTEUS (`compute_bubble_mass_source`, default microbubble/medium/transmit, as the oracle's `regression_cases.m`), so these tests do not depend on the Python microbubble model. The end-to-end "RF on given bubble positions" check follows once both halves are merged.
 - The oracle tests need MATLAB k-Wave on the path (`KWAVE_MATLAB_PATH`), for `powerLawKramersKronig`/`db2neper`.
-- The RF transducers are built by MATLAB (`get_transducer_properties`, `get_transducer_integration_points`, `get_transducer_integration_delays`); `test_compute_RF_python_transducer_chain` checks that pyproteus's own M1 chain gives the same RF.
+- The RF transducers are built by MATLAB (`get_transducer_properties`, `get_transducer_integration_points`, `get_transducer_integration_delays`); `test_compute_RF_python_transducer_chain` checks that pyproteus's own chain gives the same RF.
 - Unit tests check the physics without MATLAB: lossless free-field Green's function `m'(t - r/c)/(4πr)` (≤ 1e-9), attenuation and Kramers–Kronig phase between two distances, `no_dispersion`, wrap-around, batching/chunking independence, gridded self-silence, integer and fractional lens delays, apodization/weight normalisation, impulse-response convolution, the GPU out-of-memory fallback.
 - Single-precision tolerances are relative to the largest value in a case (from the nearest sensor), so far sensors (crop/wrap distances) are effectively checked at ~1e-3 of their own amplitude there; the double-precision cases check every distance at 1e-9 of the case maximum.
-- CuPy path (`DATA_CAST`/`DATA_CAST_RF = 'gpuArray-*'`): the code runs on an `xp` array module (`array_module`), selects the device (`DEVICE_NUM`), keeps small outputs on the device and accumulates outputs above `MaxGpuElements` on the host, and gathers RF to the host. CuPy cannot run here (no NVIDIA GPU on the development Mac or in CI), so `tests/unit/test_homogeneous_backend.py` runs the GPU code path with a CuPy stand-in: NumPy underneath, device arrays that are not `ndarray`s, can only reach the host through `.get()` (`np.asarray(dev)` and `host[...] = dev` raise, as with CuPy) and refuse host arrays in device operations; injected bugs (a missing gather, a host array in a device product, a NumPy kernel on device data) all fail the tests: results equal the NumPy path bit for bit, single and double, direct and gridded, host accumulation, `compute_RF`. The real CuPy-vs-NumPy run passed on the cluster (M2, PR #32). Since M5 piece C the single classes run complex64/float32 on both devices; the stand-in records every device array's dtype and the single path creates none in float64/complex128 (`test_single_precision.py`); `tests/gpu/test_cupy_parity.py::test_cupy_single_matches_double` checks the GPU complex64 kernel against the CPU float64 one (developer's cluster run).
+- CuPy path (`DATA_CAST`/`DATA_CAST_RF = 'gpuArray-*'`): the code runs on an `xp` array module (`array_module`), selects the device (`DEVICE_NUM`), keeps small outputs on the device and accumulates outputs above `MaxGpuElements` on the host, and gathers RF to the host. CuPy cannot run here (no NVIDIA GPU on the development Mac or in CI), so `tests/unit/test_homogeneous_backend.py` runs the GPU code path with a CuPy stand-in: NumPy underneath, device arrays that are not `ndarray`s, can only reach the host through `.get()` (`np.asarray(dev)` and `host[...] = dev` raise, as with CuPy) and refuse host arrays in device operations; injected bugs (a missing gather, a host array in a device product, a NumPy kernel on device data) all fail the tests: results equal the NumPy path bit for bit, single and double, direct and gridded, host accumulation, `compute_RF`. The real CuPy-vs-NumPy run passed on the cluster (PR #32). The single classes run complex64/float32 on both devices; the stand-in records every device array's dtype and the single path creates none in float64/complex128 (`test_single_precision.py`); `tests/gpu/test_cupy_parity.py::test_cupy_single_matches_double` checks the GPU complex64 kernel against the CPU float64 one (developer's cluster run).
 
-### End-to-end RF on given bubble positions (M2 "Done when")
+### End-to-end RF on given bubble positions
 
-`tests/oracle/test_end_to_end_rf.py`: MATLAB-built default settings (P4-1, 96 elements) and a curved C1-6D (33 elements); 6 fixed bubbles 2–26 mm deep, off-axis, with equal-radius ties, driven by the same incident plane wave (the transmit pulse delayed by `x/c`; the k-Wave first iteration is M3); each side then runs its own integration points and delays → `compute_bubble_mass_source` → `run_simulation_homogeneous` (gridded) → `compute_RF_data` (double precision). A third case (P4-1, 5 elements, `AttenuationB = 1.05`) runs the `no_dispersion` branch. The sensors are the integration points themselves with unit weights; PROTEUS's hybrid last stage senses at k-Wave grid points weighted by `define_sensor_transducer` (M3).
+`tests/oracle/test_end_to_end_rf.py`: MATLAB-built default settings (P4-1, 96 elements) and a curved C1-6D (33 elements); 6 fixed bubbles 2–26 mm deep, off-axis, with equal-radius ties, driven by the same incident plane wave (the transmit pulse delayed by `x/c`; the k-Wave first iteration is tested separately); each side then runs its own integration points and delays → `compute_bubble_mass_source` → `run_simulation_homogeneous` (gridded) → `compute_RF_data` (double precision). A third case (P4-1, 5 elements, `AttenuationB = 1.05`) runs the `no_dispersion` branch. The sensors are the integration points themselves with unit weights; PROTEUS's hybrid last stage senses at k-Wave grid points weighted by `define_sensor_transducer`.
 
 | Stage compared (× max) | P4-1 (96 el.) | C1-6D (33 el.) | P4-1 `no_dispersion` (5 el.) |
 |---|---|---|---|
@@ -477,7 +475,7 @@ Design divergences (D-15; results unchanged unless marked, parity checked as abo
 | `calc_scatter_attenuated`, `run_simulation_homogeneous` spectra | full FFTs of length `N` and `2 Nt`; complex `Nsensor × 2Nt × Nsrc` transfer function, then a mirror to make it Hermitian | half spectra (`rfft`/`irfft`, `Nt + 1` bins); DC and Nyquist imaginary parts dropped explicitly (same as MATLAB's `real(ifft)`) | half the memory and work; cuFFT-safe |
 | `run_simulation_homogeneous` source sum | one inverse FFT per sensor-source pair, summed in time | sources summed in the frequency domain, one inverse FFT per sensor | `Nsrc`× fewer inverse FFTs; linear, same result |
 | `run_simulation_homogeneous` memory | sensor chunks × source batches bounded by `MaxArrayElements` (≈ 4 complex arrays of `chunk·2Nt·batch`); output preallocated in `DATA_CAST` | output allocated in the mass-source dtype and written once per chunk (gridded: accumulated in that dtype, as MATLAB); intermediates bounded by `MaxArrayElements/4` elements per array in the data precision: the transfer-function block holds ≈ 2.5 complex arrays (phase, amplitude, cos temporary, result) plus the accumulator (≈ `12·MaxArrayElements` bytes for double, 0.8 GB at the default; half for single, complex64); source spectra per batch unless all fit in `MaxArrayElements/4`; gridded field built in blocks | bounded memory; results independent of the block size (unit tests, incl. a tracemalloc bound). Measured, 20 000 sensors × Nt 2000, single, gridded: peak 342 MB for a 160 MB output (MATLAB ≈ 430 MB) |
-| single precision (`DATA_CAST = 'single'`/`'gpuArray-single'`, PROTEUS default) | distances cast to single, transfer function and FFTs in single; the phase `2π r f/c` is a single product of thousands of radians at cm distances (error ~1e-7 × the phase) | float32/complex64 throughout (source spectra, transfer function, source sum, inverse FFT), one code path with double (M5 piece C, B-290). Per-pair distances and per-frequency `alpha(f)`, `c(f)` prepared in float64 and rounded. The linear phase `k·r·df/c0` is reduced modulo one cycle exactly (slope split into terms with exact float32 products, `_split_cycles`, any FFT length); the dispersive remainder `r·(f/c(f) − f/c0)` and `exp(i φ)` as `cos + i sin` in float32 | GPU speed (the D-16 Turing GPU runs FP64 at 1/32 rate), half the memory, 2× on the CPU; float32 vs float64 ≤ 2.2e-7 × max on a 4.5 cm / 62.5 MHz case where a MATLAB-style float32 product misses 1e-6 (`tests/unit/test_single_precision.py`) |
+| single precision (`DATA_CAST = 'single'`/`'gpuArray-single'`, PROTEUS default) | distances cast to single, transfer function and FFTs in single; the phase `2π r f/c` is a single product of thousands of radians at cm distances (error ~1e-7 × the phase) | float32/complex64 throughout (source spectra, transfer function, source sum, inverse FFT), one code path with double (B-290). Per-pair distances and per-frequency `alpha(f)`, `c(f)` prepared in float64 and rounded. The linear phase `k·r·df/c0` is reduced modulo one cycle exactly (slope split into terms with exact float32 products, `_split_cycles`, any FFT length); the dispersive remainder `r·(f/c(f) − f/c0)` and `exp(i φ)` as `cos + i sin` in float32 | GPU speed (the D-16 Turing GPU runs FP64 at 1/32 rate), half the memory, 2× on the CPU; float32 vs float64 ≤ 2.2e-7 × max on a 4.5 cm / 62.5 MHz case where a MATLAB-style float32 product misses 1e-6 (`tests/unit/test_single_precision.py`) |
 | `compute_RF` delays and element sum | `N_el·N_int × N` complex array: FFT, delay, inverse FFT per integration point, then apodization and weighted sum in time | delay, apodization and weights applied to half spectra and summed per element, in blocks of elements bounded by `run_param.MaxArrayElements` (default 2^26); one inverse FFT per element | `N_int`× fewer inverse FFTs, no full-size complex array; same result (linear) |
 | `compute_RF` maximum delay | `max` skips NaN | `np.nanmax` | same semantics |
 | `powerLawKramersKronig`, `db2neper` | k-Wave (LGPL) functions | own implementations from the published formulas, although k-wave-python has equivalents | array-module (`xp`) support for CuPy, IEEE behaviour at the `ω0 = 0` singularity without k-wave-python's warnings/logging, no import of k-wave-python on the homogeneous path |
@@ -488,7 +486,7 @@ Design divergences (D-15; results unchanged unless marked, parity checked as abo
 | `run_simulation_homogeneous` progress output, GPU reset (`gpuDevice`) | `disp` per batch; resets the device | no output; selects the CuPy device (`DEVICE_NUM`) without reset | library code; no global GPU reset |
 | MATLAB structs | `kgrid`, `medium`, `source`, `sensor`, `run_param` structs | dicts/structs accepted (`_struct.get`); array-level `propagate_homogeneous(mass_source, source_points, sensor_points, dt=, nt=, medium=)` | clearer API for the hybrid simulator |
 
-## Run setup and run data (`pyproteus.acoustic.setup`, `pyproteus.io.frames`, M3)
+## Run setup and run data (`pyproteus.acoustic.setup`, `pyproteus.io.frames`)
 
 | MATLAB | Python | Class | Oracle test (`tests/oracle/test_frames_setup.py`) | Status |
 |---|---|---|---|---|
@@ -497,7 +495,7 @@ Design divergences (D-15; results unchanged unless marked, parity checked as abo
 | `input_handling` (varargin 1–3: defaults, logical/numeric, clipping of `EndFrame`, invalid values) | `acoustic.setup.input_handling` | exact | `test_input_handling`, `test_input_handling_start_after_end` | ✅ (B-161) |
 | `sim_setup` ('3D', '3DC', '3DG'; `path_setup` replaced by a temporary stand-in so nothing is created in the oracle) | `acoustic.setup.sim_setup`, `make_run_config` → `RunConfig` | exact | `test_sim_setup` | ✅ (B-162) |
 | `sim_startup` | `acoustic.setup.sim_startup` → `RunPaths` | unit-tested only (MATLAB's version calls the real `path_setup`, which creates folders in the oracle) | `tests/unit/test_frames_setup.py::test_sim_startup` | 🟡 (B-163) |
-| `compute_travel_times` | `acoustic.compute_travel_times` (M1) | float | see "Grid, medium, transducer integration" | ✅ |
+| `compute_travel_times` | `acoustic.compute_travel_times` | float | see "Grid, medium, transducer integration" | ✅ |
 | ground-truth `Frame_N.mat`, `FlowSimulationParameters.mat` | `io.frames.read_ground_truth_pulse`, `read_flow_simulation_parameters` (on `config.load_frame`, `load_flow_simulation_parameters`, oracle-tested in `test_config.py`) | exact | `test_load_microbubbles`, `test_config.py::test_ground_truth_frames` | ✅ |
 | RF `Frame_N.mat` of `main_RF` (`RF` cell of single, `dt`, `Frame` cell of MB structs; v7 and v7.3) | `io.frames.read_matlab_rf_frame`, `iter_rf_source` | exact | `test_matlab_rf_frames` | ✅ |
 | `load_RF_data` (all four schemes) on MATLAB frames and on the same frames copied into an RF HDF5 file | `reconstruction.load_rf_data`, `iter_rf_frames` | exact | `test_matlab_rf_frames` | ✅ |
@@ -511,7 +509,7 @@ Design differences with MATLAB (D-15; results unchanged):
 | per-frame flush | `save` per frame | the frame group is written under a temporary name, renamed when complete, and the file is closed after each frame | an interrupted frame is never mistaken for a finished one. Residual risk: a process killed inside an HDF5 metadata write can still damage the file (HDF5 has no journal) |
 | re-running and resuming | each run overwrites only the `Frame_<m>.mat` files it writes | `setup_run` always opens the RF file in `"resume"` mode (created if absent; nothing truncated before a frame is computed); frames outside `StartFrame..EndFrame` are kept; without `Continue` the range is recomputed and replaced (`replace_frames`), the old version readable until the new one is complete. A resume accepts the stored settings when they equal the run's settings up to the run-control fields (`io.frames.RUN_CONTROL_FIELDS`: `Continue`, `StartFrame`, `EndFrame`, `DeviceNumber`, `BatchSize`, `UseParfor`, `Transducer.OnGrid`/`IntegrationDensity`, `GeometriesPath`, `Medium.Save`); other differences refuse it | same frames on disk as MATLAB as long as the settings are unchanged up to run control (MATLAB overwrites frames computed with other physics settings; pyproteus refuses with `ValueError`); after `lock_timeout` `write_frame` raises and the caller (`main_RF`) must keep or dump the frame; `mode="overwrite"` only on explicit request |
 | `Continue` (**B-166**) | reuse the saved medium; recompute every frame of the range | also skip frames already in the RF file (`frames_to_simulate`) | an interrupted run continues where it stopped |
-| readers during a run | other programs can read finished `.mat` files | HDF5 locks the file while it is open: a writer waits (retries for `lock_timeout`, default 600 s, keeping the frame in memory) while a reader holds it; one writer per file. Several processes on different frame ranges of one run (MATLAB: one GPU each into one folder) are not supported yet: D-28 (M5) gives each process its own file (`rf_<start>-<end>.h5`), read as a list or folder, with an optional merge tool. With `HDF5_USE_FILE_LOCKING=FALSE` (some cluster file systems) do not read a file that is being written | no lost frames from a short read |
+| readers during a run | other programs can read finished `.mat` files | HDF5 locks the file while it is open: a writer waits (retries for `lock_timeout`, default 600 s, keeping the frame in memory) while a reader holds it; one writer per file. Several processes on different frame ranges of one run (MATLAB: one GPU each into one folder) are not supported yet: D-28 gives each process its own file (`rf_<start>-<end>.h5`), read as a list or folder, with an optional merge tool. With `HDF5_USE_FILE_LOCKING=FALSE` (some cluster file systems) do not read a file that is being written | no lost frames from a short read |
 | file size | one file per frame | deleted or replaced frames do not shrink the file; `h5repack` compacts it | HDF5 |
 | bubbles in the RF file | `Frame{k}` = whole MB struct | numeric fields of the MB dict (`points`, `radii`, `velocities`, `nodes`, `idx`, …) | no MATLAB objects in HDF5 |
 | reading RF | folder of `Frame*.mat` | `load_rf_data`, `iter_rf_frames`, `das_reconstruction(_general)` accept the HDF5 file or a MATLAB folder; with the HDF5 file the pulsing scheme and the settings default to the stored ones | MATLAB results stay usable |
@@ -519,9 +517,9 @@ Design differences with MATLAB (D-15; results unchanged):
 | `check_ground_truth_data` | always creates `savedir` and saves the parameters there; error names the last failing check | no side effect unless `savedir` is given (then a byte copy); `GroundTruthMismatch.parameters` lists every mismatch, message as MATLAB; distribution vectors compared flattened | library code; the parameters go into the RF file (D-25) |
 | `load_microbubbles` | reads `Frame_<m>.mat` once per pulse | optional `frame_tree` (one read per frame) | I/O |
 | `sim_setup`, `sim_startup` | `path_setup` + `addpath`; `PATHS` struct | explicit folders (`settings_dir`, `ground_truth_dir`, `results_dir`, `binary_path`, `data_path`, `geometries_path`); binary from `backends.kwave.binary_path`; `RunConfig` dataclass, `run_param()` gives the MATLAB field names plus `backend`/`device` | no global path state; `setup_run` chains the whole preamble of `main_RF` |
-| settings file | `.mat` | `.mat` or pyproteus `.json` | JSON settings (M0) |
+| settings file | `.mat` | `.mat` or pyproteus `.json` | JSON settings |
 
-## k-Wave sources and sensors (`pyproteus.acoustic.sensor`, `pyproteus.acoustic.source`, M3)
+## k-Wave sources and sensors (`pyproteus.acoustic.sensor`, `pyproteus.acoustic.source`)
 
 `update_sensor`/`update_sensor_fast`, `define_sensor_transducer`, `define_sensor_MB`, `define_sensor_MB_all`, `extract_sensor_data`, `preprocess_transmit`, `define_source_transducer`. Oracle: `tests/oracle/test_sensor.py` (both MATLAB `update_sensor` versions; masks, indices and sparsity patterns exact, weights ≤ 1e-9 rel; odd/even/short grids, odd/even `full_size`, points on nodes / on one or two grid lines / at .5 ties with power-of-two spacing / within the truncation width of the edge / on the domain boundary / coincident / outside, non-empty input mask, `Grid.threshold`; PROTEUS's own `UpdateSensorTest` set-up on the default settings' grid), `tests/oracle/test_source.py` (P4-1 and C1-6D, steered, on/off grid, `SourceType` absent/dipole/monopole, every `SeqPulse` with odd element counts and apodization; signals ≤ 1e-9 × max, masks exact; `preprocess_transmit` with MATLAB k-Wave ≤ 1e-9 × max).
 
@@ -538,7 +536,7 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | structs | `sensor`, `source`, `Transmit` structs, modified in place | `Sensor`/`Source` dataclasses (fields as MATLAB, absent ones `None`); inputs (settings models, dicts, objects) are copied, never modified | value semantics |
 | `preprocess_transmit` | `filterTimeSeries` (k-Wave, LGPL) | `backends.kwave.filter_time_series` (k-wave-python, B-60 zero-phase workaround) + `resample_signal` | no k-Wave code copied |
 
-## Simulators and entry points (`pyproteus.acoustic.simulators`, `pyproteus.acoustic.main`, M3)
+## Simulators and entry points (`pyproteus.acoustic.simulators`, `pyproteus.acoustic.main`)
 
 `hybrid_simulator`, `full_simulator`, `main_RF`, `main_pressure_field` (+ `prepare_simulation`, the shared preamble). Oracle: `tests/oracle/test_main_rf.py`, MATLAB `main_RF.m` unchanged on settings and a ground truth MATLAB writes (`tests/oracle/main_rf_case.py`), k-Wave 3DC on the D-10 binary, `rng(seed)` ↔ `MatlabRNG(seed)`. Class D-24 (1e-3 × max) on the RF and on its bubble part (`RF − RF_transmit`, B-184).
 
@@ -580,7 +578,7 @@ Row orders: sensor masks and source masks are `[ix, iy, iz]` arrays as MATLAB's;
 | nearest-voxel velocity only | `GridFlowField(interpolation="trilinear")` option (D-37), tracers `cell_crossing`, `rk4_cfl` | new (not in PROTEUS) | `test_trilinear_velocity`, `test_integrators_agree_on_the_nearest_voxel_field` | ✅ |
 
 
-## Mesh-backed flow fields (`pyproteus.flow.mesh`, `timefield`, `resample`; D-15 additions, M4)
+## Mesh-backed flow fields (`pyproteus.flow.mesh`, `timefield`, `resample`; D-15 additions)
 
 No PROTEUS counterpart: PROTEUS only has the cubic-cell grid (`GridFlowField`, unchanged and still the parity path). Tests are analytic, no oracle (`tests/unit/test_flow_mesh.py`). Selecting these backends changes results vs PROTEUS [R].
 
@@ -612,7 +610,7 @@ Python-first engine with no PROTEUS counterpart; the PROTEUS path stays `generat
 | values computed from an edited setting (pulse, probe, tissue, size table) | GUI callbacks recompute on each change; a script edit leaves them stale silently | absent → computed, consistent → kept, contradicting → `StaleSettingsError`; `config.refresh_settings` / `settings refresh` recompute | B-337, D-15 |
 | full pipeline | `generate_streamlines` → `main_RF` | same stream: ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4 (`tests/oracle/test_pipeline.py`, B-261) | B-261 |
 
-## Command line, TOML settings, estimate (`pyproteus.cli`, `config.toml_io`, `estimate`; M5-B, D-40, D-15 additions)
+## Command line, TOML settings, estimate (`pyproteus.cli`, `config.toml_io`, `estimate`; D-40, D-15 additions)
 
 No MATLAB counterpart (PROTEUS is driven from MATLAB scripts and the GUI); nothing here changes results.
 

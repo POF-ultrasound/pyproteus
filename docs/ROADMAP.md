@@ -1,11 +1,8 @@
-<!-- Mirror of the Obsidian roadmap note (v4). Edit both or tell the main session. -->
 # pyproteus Roadmap
-
-Back to PROTEUS-py Project · Web version: https://claude.ai/artifact/D8QzuMHVtkyasxfMZ1Dr6F
 
 A separate public repository, https://github.com/POF-ultrasound/pyproteus (hosted on the group organisation, where most contributors are; PROTEUS-SIM/PROTEUS will point to it), that converts PROTEUS from MATLAB to Python, matches the MATLAB results at the time of conversion, and runs on laptops and GPU workstations on any OS. After that, development continues in Python only.
 
-Reference: PROTEUS v1.1.0 · team: 1 developer + Claude Code · reviewed twice against the code (13 Nov 2026).
+Reference: PROTEUS v1.1.0, reviewed twice against the code (13 Nov 2026).
 
 ## Summary
 
@@ -13,7 +10,7 @@ Reference: PROTEUS v1.1.0 · team: 1 developer + Claude Code · reviewed twice a
 2. **MATLAB is the test oracle and stays untouched.** Tests call the original MATLAB functions through the MATLAB Engine for Python and compare with the port on the same inputs. Frozen reference files keep the comparison in CI without MATLAB.
 3. **Silent MATLAB-vs-NumPy differences are the main risk** (rounding of halves, sort stability, extrapolation, column-major order). Dedicated helpers on day one, a lint rule, and test inputs that hit ties on purpose.
 4. **Same random streams:** the simulation path only uses `rand`/`randi`; seeding NumPy's MT19937 the documented way gives the same draws (checked with seed 42). Results are compared at the float tolerance, not bit for bit.
-5. **First task: a k-Wave tracer bullet** (one tiny hybrid case through MATLAB 3DC and k-wave-python, compared).
+5. **First task: a k-Wave comparison** (one tiny hybrid case through MATLAB 3DC and k-wave-python, compared).
 6. **CPU and GPU first, cluster later:** CPU on every OS, CUDA on Linux/Windows, Apple Silicon on CPU; parallel runs locally (one worker per GPU or core group). Cluster tooling (Slurm templates, containers) is out of scope until after 1.0.
 7. **Two test phases:** Phase A uses MATLAB as the oracle until parity is confirmed; Phase B replaces it with pyproteus' own CI testing physics and code behaviour.
 
@@ -23,7 +20,7 @@ Reference: PROTEUS v1.1.0 · team: 1 developer + Claude Code · reviewed twice a
 - **Parity:** at creation, same behaviour and results as MATLAB PROTEUS v1.1.0 within medium tolerances (§4, D-12/D-13). Not a bit-for-bit copy of MATLAB: no black-box reverse-engineering of MATLAB internals.
 - **Hardware:** CPU on Linux/Windows/macOS, NVIDIA GPU (CUDA), Apple Silicon on CPU; batched and parallel runs on one machine. Clusters later.
 - **GUI:** similar to the MATLAB apps, cleaner and easier.
-- **Resources:** 1 developer + Claude Code; research software; rely on the community later.
+- **Resources:** one developer; research software; rely on the community later.
 - **License:** MIT (unchanged).
 
 ## 2. The MATLAB code today
@@ -59,10 +56,12 @@ Reference: PROTEUS v1.1.0 · team: 1 developer + Claude Code · reviewed twice a
 | Geometry, delays, weights, signals, interpolation | ≤ 1e-9 rel (plus a small atol near zero) | same formulas; libm/FFT/BLAS differ |
 | Random draws | same stream; compared at the float class | documented MT19937 seeding |
 | Medium background (truncated normal) | ≤ 1e-9 rel | `erfcinv` implementations differ |
-| Bubble radius, mass source | ≈ 10·RelTol rel + AbsTol abs of the solver settings; plus accuracy vs analytical/high-accuracy references | same ODE method, adaptive steps may differ |
+| Bubble radius, mass source | ≤ 1e-3·max\|x\| + 3e-5 (D-22); plus accuracy vs analytical/high-accuracy references | same ODE method, adaptive steps may differ |
 | Streamlines (serial) | statistical: paths agree until the first voxel flip; distributions (positions, velocities, counts) match | piecewise-constant velocity |
 | k-Wave fields, RF | ≤ 1e-5 rel (single) | same binary; input preparation |
 | End-to-end RF, images | RF ≤ 1e-3 × max (D-24; propagation stage alone ≤ 1e-9); image metrics equal | bubble ODE differences pass into RF |
+| Single-precision DAS images | ≤ 1e-6 abs (D-18) | single-precision rounding |
+| CPU vs GPU | 1e-9 rel double, 1e-6 rel single | FFT and BLAS libraries differ |
 
 Tolerance policy (D-12, 2026-11-22): reproduce behaviour and results, not MATLAB's bits. Never tune code to MATLAB ulps (libm rounding, summation order, formula grouping, solver step sequences) by probing MATLAB; use documented semantics, papers and standard library routines.
 
@@ -136,7 +135,7 @@ Rules:
 
 | MATLAB | Python | Risk |
 |---|---|---|
-| k-Wave 3D | k-wave-python (`cpp` / `python`) | high until tracer bullet passes |
+| k-Wave 3D | k-wave-python (`cpp` / `python`) | checked first (`tools/kwave_oracle`) |
 | `filterTimeSeries`, `getWin` | k-wave-python equivalents | verify |
 | `ode45`, `ode23` + events | clean-room ports | medium |
 | interpolation, rounding, sorting | `numerics/` helpers | silent-bug risk |
@@ -161,7 +160,7 @@ Rules:
 
 - Array backend: NumPy + CuPy only; parity on NumPy float64; CuPy checked against NumPy.
 - Apple Silicon: CPU only (MPS/jax-metal no float64, MLX not array-API, no Metal k-Wave). Revisit after 1.0.
-- Older NVIDIA (V100, P100): CuPy solver or older binary. Check cluster GPUs in the tracer bullet.
+- Older NVIDIA (V100, P100): CuPy solver or older binary. Check cluster GPUs first.
 - AMD: not a 1.0 target.
 - Memory: 10⁷-10⁸ voxels at 6 ppw, 2-5 MHz, few cm → ~2-15 GB CUDA; hybrid sensor (bubble voxels × Nt) can exceed the field. `pyproteus estimate` reports both.
 - **Job model:** simulation → independent jobs (frame × pulse × variant), one HDF5 per job (settings, seeds, versions), merge step.
@@ -173,7 +172,7 @@ Rules:
 ## 10. Workflow and port order
 
 Per function:
-1. Claude Code ports with the semantics checklist (§5) and writes an oracle test with tie-hitting inputs.
+1. Port with the semantics checklist (§5) and write an oracle test with tie-hitting inputs.
 2. Iterate until within the comparison class; freeze reference data.
 3. Developer reviews every line that indexes, rounds or sorts, plus the physics.
 4. Track in `docs/PARITY.md`; quirks in `docs/QUIRKS.md`.
@@ -195,21 +194,21 @@ Bottleneck: validation and hardware testing, not writing code.
 
 ## 11. Milestones
 
-- **M0** Tracer bullet and setup → code-pyproteus M0 tracer bullet and setup
-- **M1** Deterministic core → code-pyproteus M1 deterministic core
-- **M2** Bubbles and homogeneous path → code-pyproteus M2 bubbles and homogeneous path
-- **M3** k-Wave paths → code-pyproteus M3 k-Wave paths
-- **M4** Flow and geometry → code-pyproteus M4 flow and geometry
-- **M5** Execution and hardware → code-pyproteus M5 execution and hardware
-- **1.0** Parity release → code-pyproteus 1.0 parity release
-- **1.1** GUI → code-pyproteus 1.1 GUI
+- **M0** First k-Wave comparison and setup
+- **M1** Deterministic core
+- **M2** Bubbles and homogeneous path
+- **M3** k-Wave paths
+- **M4** Flow and geometry
+- **M5** Execution and hardware
+- **1.0** Parity release
+- **1.1** GUI
 
 ## 12. GUI
 
 Direction (D-29, 2026-11-27):
 - Starts after M4.
 - A new design, not a port of the MATLAB apps: more user-friendly, professional, useful, comprehensive, scientific, accurate and maintainable, while staying simple.
-- Every design and style choice (technology, layout, workflow, look) is discussed with the developer first; no session decides these alone.
+- Every design and style choice (technology, layout, workflow, look) is discussed with the developer first.
 
 Options to discuss, none decided:
 - Settings editors generated from the settings models, with live previews and validation.
@@ -233,14 +232,14 @@ Options to discuss, none decided:
 
 ## 15. Decisions
 
-Tracked as checkboxes in PROTEUS-py Project §Decisions.
+See `docs/dev/DECISIONS.md`.
 
 ## 16. Development setup
 
 - Local env: conda env `pyproteus` (Python 3.12, conda-forge core deps, pip: k-wave-python 0.6.2 = latest on PyPI, matlabengine 25.1.2 for R2025a).
 - MATLAB engine ships its own libcrypto: import `ssl` (or k-wave-python) **before** `matlab.engine`, otherwise HTTPS breaks in that process.
-- MATLAB oracle source: the PROTEUS checkout at `PROTEUS-cleaning/PROTEUS` (branch `revamp`, v1.1.0 once tagged).
-- Logs, bugs and decisions live in the repo under `docs/dev/` and are summarised in PROTEUS-py Project.
+- MATLAB oracle source: a PROTEUS checkout at commit `8d37938` (v1.1.0), named by `PYPROTEUS_ORACLE` (CONTRIBUTING.md).
+- Logs, bugs and decisions live in the repo under `docs/dev/`.
 
 ## 17. Review log
 

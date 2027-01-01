@@ -1,6 +1,6 @@
 # Milestones
 
-Checklists per milestone. Tick items here as work lands; the main `pyproteus` session mirrors progress to the Obsidian TaskNotes tasks.
+Checklists per milestone. Tick items here as work lands.
 
 ## M0: tracer bullet and setup
 
@@ -15,13 +15,13 @@ Plan: pyproteus Roadmap §6. k-Wave, pyproteus Roadmap §4. Parity method
 
 ### k-Wave tracer bullet (do first)
 - [x] conda env `pyproteus`: Python 3.12, `matlabengine` 25.1.2, k-wave-python 0.6.2 (2026-11-20)
-- [x] Tiny hybrid case run in MATLAB with the real 3DC binary; save source, sensor mask and sensor data (2026-11-20, `tools/tracer_bullet/`)
+- [x] Tiny hybrid case run in MATLAB with the real 3DC binary; save source, sensor mask and sensor data (2026-11-20, `tools/kwave_oracle/`)
 - [x] Same case through k-wave-python `cpp` backend (2026-11-20; also `python` backend)
-- [x] Asymmetric mask test: map source and sensor rows between Fortran (MATLAB) and C order (k-wave-python) (2026-11-20, `tools/tracer_bullet/adapter.py`, B-10)
+- [x] Asymmetric mask test: map source and sensor rows between Fortran (MATLAB) and C order (k-wave-python) (2026-11-20, `tools/kwave_oracle/adapter.py`, B-10)
 - [x] Compare sensor data (target ≤ 1e-5 rel); check additive pressure source scaling (2026-11-20: ≤ 7e-7; source inputs bit-identical)
 - [x] Velocity source (`ux`/`uy`, curved array) case (2026-11-20)
 - [x] Check university cluster GPU compute capability (CUDA binaries need ≥ 7.5); try CuPy backend if older (2026-11-23: Quadro RTX 6000, CC 7.5, 24 GB; D-16) (open: needs cluster access, see findings note)
-- [x] Note findings in PROTEUS-py Project §Notes (2026-11-20, shared note `tracer-bullet-findings.md`; mirror to Obsidian pending)
+- [x] Note findings (2026-11-20)
 
 ### Repo setup
 - [x] `pyproject.toml` (hatchling, requires-python >=3.11, extras `[cuda] [gui] [oracle] [docs] [dev]`)
@@ -138,14 +138,14 @@ Plan: pyproteus Roadmap §6. k-Wave, port order steps 8-9.
 ### Full simulator
 - [x] `run_simulation` (solvers 3D/3DC/3DG over `backends.kwave`, empty sensor mask) (2026-11-27)
 - [x] `update_source` (source scaling parity) (2026-11-27; with `run_simulation` at 3.8e-7 vs MATLAB 3DC)
-- [x] `compute_self_sense_pressure` (try `python` backend in-process) (2026-11-27; strict port, cpp and python backends within 1e-5; batching proposal sent to the main session)
+- [x] `compute_self_sense_pressure` (try `python` backend in-process) (2026-11-27; strict port, cpp and python backends within 1e-5; batching proposal sent to the maintainer)
 - [x] `full_simulator` (2026-11-27; self-sense modes per D-27, B-182)
 - [x] `main_pressure_field` (2026-11-27, B-183)
 
 ### Done when
-- [x] Point scatterer at a known depth: far field, several depths, hybrid and full paths; resolve the ~4 ns one-sample term of DAS quirk Q-100 against the near-field/diffraction residuals (see B-101; D-18) (2026-11-27: off-by-one at PPW 4/6/8, k-Wave correction short by ≈ 0.05–0.1 dt; B-185, `tools/m3/q100_far_field.py`; fix in 1.x)
+- [x] Point scatterer at a known depth: far field, several depths, hybrid and full paths; resolve the ~4 ns one-sample term of DAS quirk Q-100 against the near-field/diffraction residuals (see B-101; D-18) (2026-11-27: off-by-one at PPW 4/6/8, k-Wave correction short by ≈ 0.05–0.1 dt; B-185, `tools/investigations/das_depth_far_field.py`; fix in 1.x)
 - [x] Hybrid and full paths match MATLAB on tiny and small cases (CPU) (2026-11-27, `tests/oracle/test_main_rf.py`: RF ≤ 4.6e-7 × max, bubble part ≤ 4.8e-4; B-184)
-- [x] Medium case on GPU (`tools/m3/gpu_medium_case.py`, cluster Quadro RTX 6000, hybrid, exact receive both devices): RF GPU vs CPU ≤ 6.2e-7 × max (class 1e-5), bubble part 1.3e-4 (float32 floor, B-190), GPU 87 s vs CPU 515 s (×5.9); needed B-188 (Linux binary libraries) and B-189 (CuPy in `main_RF`)
+- [x] Medium case on GPU (`tools/validation/gpu_medium_case.py`, cluster Quadro RTX 6000, hybrid, exact receive both devices): RF GPU vs CPU ≤ 6.2e-7 × max (class 1e-5), bubble part 1.3e-4 (float32 floor, B-190), GPU 87 s vs CPU 515 s (×5.9); needed B-188 (Linux binary libraries) and B-189 (CuPy in `main_RF`)
 
 ## M4: flow and geometry
 
@@ -161,7 +161,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 - [x] `randi_weighted`, `draw_start_position`, `draw_random_radii` (2026-11-30)
 - [x] `exitVesselFcn` (2026-11-30); [x] `filter_points`, `filter_points_proximity` (2026-11-30)
 - [x] General flow readers `flow.read_flow_source` (meshio; steady/mean/instantaneous/series, XDMF + compressed HDF5) (2026-11-30, replaces the vtu2matlab step, B-220..222)
-- [x] `generate_streamlines` (integrator argument: `ode23` serial parity, `ode23_batch`, `cell_crossing`, `rk4_cfl`; trilinear `GridFlowField`), `backpropagation` (2026-11-30, `flow.streamlines`, `flow.preprocess`; renal tree parity, `tools/m4/streamline_study.py`)
+- [x] `generate_streamlines` (integrator argument: `ode23` serial parity, `ode23_batch`, `cell_crossing`, `rk4_cfl`; trilinear `GridFlowField`), `backpropagation` (2026-11-30, `flow.streamlines`, `flow.preprocess`; renal tree parity, `tools/validation/streamline_study.py`)
 - [x] Ground-truth output (D-38): `io.GroundTruth` + HDF5 writer/reader, `main_RF` reads it, optional `Frame_N.mat` export (2026-11-30); notebook `examples/streamlines.ipynb`
 - [x] Mesh-backed flow fields (D-15 addition): `MeshFlowField` (bucket locator, tetra/hexahedron/wedge/tetra10), `TimeInterpolator`, `resample_to_grid`, `GridFlowField(inside_mask=)` (2026-11-30, B-225..B-229)
 - [x] General-flow trajectory engine (W2-G, D-33..D-38): PVD/VTU-list/Gmsh/SimVascular/OpenFOAM readers, field mapping, placement, boundary roles (tags/override/auto), acoustic vessel mask, uniform/bolus seeding, flux-weighted re-entry, wall slide, rk4_cfl, non-periodic/periodic time, pressure per bubble; Poiseuille + Womersley validation, svMultiPhysics sample (2026-11-30, `flow.trajectories`, B-240..B-246)
@@ -172,7 +172,7 @@ Plan: port order steps 10-11. Streamlines use nearest-voxel velocity: compare st
 
 ### Done when
 - [x] Streamlines: paths agree until the first voxel flip, and the distributions match (D-13) (2026-11-30: synthetic pipe and renal tree, serial `ode23`)
-- [x] Full pipeline from geometry to RF matches MATLAB on a small case (2026-12-01: renal tree, ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4; `tests/oracle/test_pipeline.py`, `tools/m4/pipeline_case.py`; notebook `examples/end_to_end.ipynb`)
+- [x] Full pipeline from geometry to RF matches MATLAB on a small case (2026-12-01: renal tree, ground truth 6e-13 voxel, RF 2.6e-7 × max, bubble part ≤ 8.8e-4; `tests/oracle/test_pipeline.py`, `tools/real_data/pipeline_case.py`; notebook `examples/end_to_end.ipynb`)
 
 ## M5: execution and hardware
 
@@ -196,21 +196,21 @@ Plan: pyproteus Roadmap §9. Hardware and execution
 - [ ] GPU hardware test on the university GPU cluster (single node, interactive or one job; no Slurm tooling)
 - [x] complex64 kernel for `DATA_CAST(_RF) = 'gpuArray-single'` in the homogeneous propagation and `compute_RF` (FP64 runs at 1/32 rate on the D-16 Turing GPU), checked against the float64 kernel at the single class (2026-12-01, M5 piece C, B-290: float32/complex64 for the single classes on CPU and GPU, phase reduced exactly; float32 vs float64 ≤ 8.1e-7; GPU numbers: developer's cluster run of `tests/gpu` and `benchmarks/single_precision.py --device gpu`)
 
-Cluster tooling (Slurm templates, containers) and `pyproteus sweep` moved out of scope: see code-pyproteus enhancement DL datasets.
+Cluster tooling (Slurm templates, containers) and `pyproteus sweep` moved out of scope.
 
 ## 1.0: parity release
 
 Plan: D-41. Parity confirmed; nothing published yet.
 
 ### Release checklist
-- [x] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited (`docs/dev/v1-mode-audit.md`: G2 closed, curved arrays and pulse inversion end to end in `test_main_rf.py`; G4 minimal port `microbubble.single_bubble_response`, redesign in 1.1; G5 visualisation only, GUI 1.1). Open: G3 (GPU solver vs MATLAB, needs an NVIDIA machine)
+- [x] All MATLAB v1.1.0 simulation modes ported (hybrid, full, pressure field, both DAS); gaps audited (`docs/dev/mode-audit.md`: G2 closed, curved arrays and pulse inversion end to end in `test_main_rf.py`; G4 minimal port `microbubble.single_bubble_response`, redesign in 1.1; G5 visualisation only, GUI 1.1). Open: G3 (GPU solver vs MATLAB, needs an NVIDIA machine)
 - [x] Parity report generated from test output (`docs/parity-report.md`, `tools/parity_report.py`, regenerated 2026-12-07 on main after #68); every module within its comparison class
-- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/v1/`, `docs/dev/v1-real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 and B-321 closed by D-42; `*_full` sizes are for the cluster (pending, with the GPU runs)
+- [x] Full-pipeline runs on real data vs MATLAB: renal tree, mouse brain (the record has no rat brain), generated pipe (`tools/real_data/`, `docs/dev/real-data.md`, 2026-12-02): ground truth, RF total and DAS in class; B-320 and B-321 closed by D-42; `*_full` sizes are for the cluster (pending, with the GPU runs)
 - [x] `compat = "matlab" | "native"` switch; every costly/less precise parity-only choice has a native path and a "drop in 1.1" entry (`config.compat`, `docs/PARITY.md` "compat inventory", `docs/QUIRKS.md`; #62)
 - [x] `docs/PARITY.md` complete; `docs/QUIRKS.md` lists all ported quirks, their cost and the 1.1 fix (audited 2026-12-07 against `config.compat.OPTIONS` and #64–#68; Q-240..Q-242 added)
 - [x] Example notebooks for every run mode and use case (not MATLAB example ports) (2026-12-07: `examples/01`–`06`, index `examples/README.md`, executed in CI on ubuntu)
-- [ ] One T-UFFC figure reproduced: Part I Fig. 7, Fig. 10, Fig. 11b/c and Part II Fig. 4 run with the published settings (2026-12-24, `docs/proteus-comparison.md`); MATLAB PROTEUS on Fig. 10 at 0 % agrees with pyproteus (B-336); left: the developer's verdict on the images (scripts in `tools/v1/figures/`, `docs/dev/v1-paper-figure.md`)
-- [ ] GPU and cluster runs on a university machine (M5 hardware validation): blocked on the developer; only the Mac CPU row of `docs/dev/hardware-validation.md` is filled (Windows CPU/CUDA, Linux CPU/CUDA, cluster open); includes G3 and "Medium case on GPU" (`tools/m3/gpu_medium_case.py`)
+- [ ] One T-UFFC figure reproduced: Part I Fig. 7, Fig. 10, Fig. 11b/c and Part II Fig. 4 run with the published settings (2026-12-24, `docs/proteus-comparison.md`); MATLAB PROTEUS on Fig. 10 at 0 % agrees with pyproteus (B-336); left: the developer's verdict on the images (scripts in `tools/paper_figures/`, `docs/dev/paper-figures.md`)
+- [ ] GPU and cluster runs on a university machine (M5 hardware validation): blocked on the developer; only the Mac CPU row of `docs/dev/hardware-validation.md` is filled (Windows CPU/CUDA, Linux CPU/CUDA, cluster open); includes G3 and "Medium case on GPU" (`tools/validation/gpu_medium_case.py`)
 - [x] CHANGELOG drafted (`CHANGELOG.md`, 1.0.0 unreleased)
 - [ ] Tag `v1.0.0` on GitHub (no PyPI, no announcement yet): after the open items above
 

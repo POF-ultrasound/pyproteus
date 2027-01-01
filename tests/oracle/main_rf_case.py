@@ -1,7 +1,7 @@
 """Shared builder for ``main_RF`` cases run through MATLAB PROTEUS and pyproteus.
 
-Used by ``tests/oracle/test_main_rf.py`` and the M3 study scripts in
-``tools/m3/``. A case is a MATLAB settings struct (MainGUI defaults, shrunk to a
+Used by ``tests/oracle/test_main_rf.py`` and the study scripts in
+``tools/validation/``. A case is a MATLAB settings struct (MainGUI defaults, shrunk to a
 tiny grid: few narrow elements, low points per wavelength, no vessel, a small
 bounding box) plus a MATLAB-written ground truth (``FlowSimulationParameters.mat``
 and ``Frame_<m>.mat`` with bubbles inside the bounding box).

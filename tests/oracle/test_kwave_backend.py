@@ -1,9 +1,9 @@
 """``pyproteus.backends.kwave.kspace_first_order`` vs MATLAB k-Wave 1.4.1 ``kspaceFirstOrder3DC``.
 
-Reuses the tracer-bullet cases (``tools/tracer_bullet/cases.py``: 37x29x23
+Reuses the tiny cases (``tools/kwave_oracle/cases.py``: 37x29x23
 grid, heterogeneous nonlinear absorbing medium, asymmetric masks, PML outside,
 ``Smooth=false``, ``DataCast='single'``) and the MATLAB runner of
-``tools/tracer_bullet/kwave_tracer.py`` (options as PROTEUS ``run_simulation.m``).
+``tools/kwave_oracle/runners.py`` (options as PROTEUS ``run_simulation.m``).
 Both sides run the same C++ binary (D-10), so this checks the adapter's input
 preparation and row order. Cases:
 
@@ -37,8 +37,8 @@ TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 
 try:  # load conda's shared libraries before matlab.engine (B-1, B-11)
-    from tracer_bullet import cases
-    from tracer_bullet import kwave_tracer as kt
+    from kwave_oracle import cases
+    from kwave_oracle import runners as kt
 
     kt.preload_before_engine()
     HAVE_KWAVE = True
@@ -65,7 +65,7 @@ def kwave_engine(matlab_engine):
     if not (kt.KWAVE_MATLAB / "kspaceFirstOrder3DC.m").is_file():
         pytest.skip(f"MATLAB k-Wave not found at {kt.KWAVE_MATLAB} (set KWAVE_MATLAB_PATH)")
     if not kt.binary_available():
-        pytest.skip("k-Wave binary does not start: run tools/tracer_bullet/setup_libs.sh")
+        pytest.skip("k-Wave binary does not start: run tools/kwave_binaries/setup_macos.sh")
     kt.prepare_engine(matlab_engine)
     kt.check_engine_layout(matlab_engine)
     yield matlab_engine

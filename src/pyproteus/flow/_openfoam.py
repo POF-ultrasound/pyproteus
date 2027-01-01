@@ -209,7 +209,7 @@ def read_openfoam_mesh(case: str | os.PathLike[str]) -> dict[str, Any]:
         shape = _cell_shape([faces[f] for f in fid[start[c] : start[c + 1]]])
         if shape is None:
             raise ValueError(
-                f"OpenFOAM cell {c} is a general polyhedron, which is not supported (D-33); "
+                f"OpenFOAM cell {c} is a general polyhedron, which is not supported; "
                 "use a mesh of tetrahedra, hexahedra, prisms and pyramids"
             )
         kinds.append(shape[0])

@@ -38,16 +38,9 @@ from .records import records_to_value
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 MATLAB_DIR = HERE / "matlab"
-TRACER_BIN = REPO / "tools" / "tracer_bullet" / "bin"
+MACOS_BIN = REPO / "tools" / "kwave_binaries" / "bin" / "macos"
 DEFAULT_KWAVE_MATLAB = Path(
-    str(
-        Path(__file__).resolve().parents[2].parent
-        / "PROTEUS-cleaning"
-        / "PROTEUS"
-        / "external"
-        / "k-wave"
-        / "k-Wave"
-    )
+    str(Path(__file__).resolve().parents[2].parent / "PROTEUS" / "external" / "k-wave" / "k-Wave")
 )
 KWAVE_SOLVER = "kspaceFirstOrder3DC"
 KWAVE_BINARY_NAME = "kspaceFirstOrder-OMP"  # name kspaceFirstOrder3DC runs on Linux/macOS
@@ -63,12 +56,12 @@ class ExportConfig:
     kwave_matlab_path: Path = DEFAULT_KWAVE_MATLAB
     #: Folder passed to k-Wave as ``BinaryPath`` (PROTEUS ``PATHS.BinaryPath``);
     #: holds ``kspaceFirstOrder-OMP`` or a wrapper with that name (D-10: the
-    #: tracer-bullet wrapper around k-wave-python's v1.4.1 binary on macOS arm64).
-    kwave_binary_dir: Path = TRACER_BIN
+    #: macOS wrapper around k-wave-python's v1.4.1 binary on macOS arm64).
+    kwave_binary_dir: Path = MACOS_BIN
     #: Executable actually run, when ``kwave_binary_dir`` holds a wrapper
     #: (recorded and hashed; exported to MATLAB as ``KWAVE_BINARY``).
     kwave_binary: Path | None = None
-    #: Runtime library folder for the tracer wrapper (``KWAVE_LIBS``).
+    #: Runtime library folder for the macOS wrapper (``KWAVE_LIBS``).
     kwave_libs: Path | None = None
     #: Flow geometries (PROTEUS ``GeometriesPath``) linked into the work folder; the
     #: oracle ships only GeometryProperties.mat (STL files: Zenodo record 10573662).
@@ -203,7 +196,7 @@ class ExportSession:
                 raise RuntimeError(f"oracle {cfg.oracle} has local changes")
             if not self.oracle_commit.startswith(cfg.oracle_commit):
                 raise RuntimeError(
-                    f"oracle at {self.oracle_commit[:12]}, expected {cfg.oracle_commit} (D-7)"
+                    f"oracle at {self.oracle_commit[:12]}, expected {cfg.oracle_commit}"
                 )
         if self.kwave:
             self._kwave_info = self._check_kwave()
@@ -285,8 +278,8 @@ class ExportSession:
                 f"no {KWAVE_BINARY_NAME} in {cfg.kwave_binary_dir} (set PYPROTEUS_KWAVE_BINARY_DIR)"
             )
         binary = cfg.kwave_binary
-        if binary is None and wrapper.resolve() == (TRACER_BIN / KWAVE_BINARY_NAME).resolve():
-            import kwave  # the tracer wrapper runs k-wave-python's binary (D-10)
+        if binary is None and wrapper.resolve() == (MACOS_BIN / KWAVE_BINARY_NAME).resolve():
+            import kwave  # the macOS wrapper runs k-wave-python's binary (D-10)
 
             binary = Path(kwave.BINARY_PATH) / KWAVE_BINARY_NAME
         binary = Path(binary) if binary is not None else wrapper
@@ -306,7 +299,7 @@ class ExportSession:
         if out.returncode != 0 or "kspaceFirstOrder" not in out.stdout:
             raise RuntimeError(
                 f"k-Wave binary does not start ({wrapper}): {out.stdout}{out.stderr}\n"
-                "On macOS run tools/tracer_bullet/setup_libs.sh or set PYPROTEUS_KWAVE_LIBS."
+                "On macOS run tools/kwave_binaries/setup_macos.sh or set PYPROTEUS_KWAVE_LIBS."
             )
         info = {
             "kwave_matlab_version": version,
@@ -341,7 +334,7 @@ class ExportSession:
             for k in ("KWAVE_LIBS", "OMP_NUM_THREADS", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH")
         }
         if platform.system() == "Darwin":
-            # The tracer wrapper uses DYLD_FALLBACK_LIBRARY_PATH: Homebrew libraries win.
+            # The macOS wrapper uses DYLD_FALLBACK_LIBRARY_PATH: Homebrew libraries win.
             info["homebrew_libs"] = {
                 lib: os.path.isdir(f"/opt/homebrew/opt/{lib}/lib")
                 for lib in ("fftw", "hdf5", "libomp", "zlib")

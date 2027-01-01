@@ -345,7 +345,7 @@ def generate_trajectories(
     reentry
         Outlet policy (:class:`Reentry`; default re-entry at an inlet).
     wall
-        ``"slide"`` (default, D-34) or ``"reenter"`` (a wall contact counts as an
+        ``"slide"`` (default) or ``"reenter"`` (a wall contact counts as an
         exit, as PROTEUS restarts a streamline on any exit).
     cfl, max_step, cell_size
         :func:`~pyproteus.numerics.tracers.rk4_cfl` controls. ``max_step``
@@ -419,7 +419,7 @@ def generate_trajectories(
         if lo < t0 - eps or hi > t1 + eps:
             raise ValueError(
                 f"the run needs flow times [{lo:.6g}, {hi:.6g}] s but the series covers "
-                f"[{t0:.6g}, {t1:.6g}] s (non-periodic, D-36): shorten the run or the warm-up, "
+                f"[{t0:.6g}, {t1:.6g}] s (non-periodic): shorten the run or the warm-up, "
                 "move time_offset, or load the flow with periodic=True"
             )
     if max_step is None and not steady:
@@ -437,7 +437,7 @@ def generate_trajectories(
                 f"up to {100 * step_change:.0f} % of the peak speed between stored steps "
                 f"(stored step {fld.dt_min:.3g} s, frame interval {interval:.3g} s). Paths "
                 "depend on the time interpolation between steps (linear vs cubic); store "
-                "the CFD result more often for quantitative work (B-334)",
+                "the CFD result more often for quantitative work",
                 stacklevel=2,
             )
 

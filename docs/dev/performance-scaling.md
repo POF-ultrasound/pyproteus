@@ -9,7 +9,7 @@ calibrated on the target machines (section 10). Model and figure: `tools/perf/co
 ## 1. Summary
 
 - The hybrid RF pipeline has two costs. One k-Wave run per transmit is independent of the bubble count. The
-  bubble stage is linear in bubbles × frames × transmits. On this Mac the bubble stage costs about
+  bubble stage is linear in bubbles × frames × transmits. On the development Mac the bubble stage costs about
   0.32 s per bubble per frame on one core; 80 % of that is the receive propagation (FFTs per bubble and
   element).
 - Memory, not compute, is what breaks large runs today. The first k-Wave run records the transmit field
@@ -41,7 +41,7 @@ Only the transmit runs through k-Wave in hybrid mode. Receive is analytic, so th
 field that drives the bubbles (and the tissue echo), not the bubble echo propagation. In the full mode,
 k-Wave also carries the bubble echoes, and the grid affects both directions.
 
-Measured on this Mac for the case of section 3 (`pyproteus estimate --time`, plus a 16/64-bubble fit of the
+Measured on the development Mac for the case of section 3 (`pyproteus estimate --time`, plus a 16/64-bubble fit of the
 bubble stage):
 
 - k-Wave: 2.01 s/step on (1024, 540, 225) points, 7593 steps = 4.24 h per transmit (OMP, 18 threads).
@@ -285,7 +285,7 @@ and the bubble echo at the transducer voxels.
 
 Measured on the Apple M5 Pro (`tools/perf/memory_benchmark.py`: shared stage, then a fresh
 worker process loading `context.pkl` and computing frames 1–2; k-Wave replayed from a cache so both
-code versions see the same output). Other sessions were running k-Wave on the same machine, so
+code versions see the same output). Other jobs were running k-Wave on the same machine, so
 times are indicative (±30 %).
 
 | P4-1, 100 bubbles × 1000 frames, 3DC (143 607 sensor voxels, Nt 7593, Nt1 3967) | before | after |

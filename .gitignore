@@ -21,12 +21,11 @@ kwave_input*/
 kwave_output*/
 # local reference data cache
 .pooch/
-# k-Wave tracer bullet: runtime libs prefix and generated data
-tools/tracer_bullet/.kwave-libs
-tools/tracer_bullet/data/
+# k-Wave runtime libraries (tools/kwave_binaries/setup_*.sh) and generated data
+tools/kwave_binaries/.kwave-libs-*/
+tools/kwave_oracle/data/
 # reference export output (published on Zenodo, hashes in src/pyproteus/io/reference_registry.txt)
 tools/export_reference/data/
 
 # shipped STL geometries fetched from Zenodo 10573662 (see src/pyproteus/io registry)
 data/geometries/
-tools/m3/.kwave-libs-linux/

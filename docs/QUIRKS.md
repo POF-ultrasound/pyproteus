@@ -1,7 +1,5 @@
 # MATLAB PROTEUS quirks ported on purpose
 
-> Sessions: don't read this file in full. `grep -n` for an entry, read the first lines for the format, and insert or append yours.
-
 Phase A reproduces MATLAB PROTEUS v1.1.0 behaviour exactly, including behaviour
 that looks wrong. Each such quirk is listed here with the planned fix after
 parity (Phase B). Do not fix a quirk before parity is confirmed.
@@ -26,7 +24,7 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - MATLAB: `acoustic-module/define_medium.m:80-81` sets `medium.alpha_mode = 'no_dispersion'` when `|alpha_power - 1| < 0.1`; `run_simulation.m` passes the medium to `kspaceFirstOrder3DC`/`3DG` (`sim_setup.m:12,18`).
 - Behaviour: the k-Wave C++ HDF5 input format has no `alpha_mode` field, so MATLAB 3DC/3DG run full power-law absorption **with** dispersion; the output is bit-identical with and without `alpha_mode`. Only PROTEUS' MATLAB-native `kspaceFirstOrder3D` mode (local movie) honours it.
 - Ported in: `pyproteus.backends.kwave.medium_for_kwp` drops `alpha_mode` on every k-wave-python backend (D-9): `cpp` would raise, `python` would apply it (16 % different on the tracer case).
-- Test: `tests/oracle/test_kwave_tracer.py::test_matlab_3dc_ignores_alpha_mode`; `tests/oracle/test_kwave_backend.py::test_sensor_data_matches_matlab[python-pressure_nodisp]` (python backend with `alpha_mode` set matches MATLAB 3DC ≤ 1e-5); `tests/unit/test_kwave.py::test_alpha_mode_dropped_on_every_backend`.
+- Test: `tests/oracle/test_kwave_runners.py::test_matlab_3dc_ignores_alpha_mode`; `tests/oracle/test_kwave_backend.py::test_sensor_data_matches_matlab[python-pressure_nodisp]` (python backend with `alpha_mode` set matches MATLAB 3DC ≤ 1e-5); `tests/unit/test_kwave.py::test_alpha_mode_dropped_on_every_backend`.
 - Planned fix: after parity, honour `no_dispersion` on every backend (or drop the setting from `define_medium`), so all solvers agree; changes absorption-dispersion near y = 1.
 - 1.1 (D-41): **drop in 1.1** · cost: precision (absorption runs with dispersion where PROTEUS asks for none; ≤ 16 % on the tracer case near y = 1) · native: honour `no_dispersion` on every backend or drop it from `define_medium` · 1.1 work, effort M (needs k-Wave binary support or own dispersion handling; k-wave-python upstream).
 
@@ -83,7 +81,7 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Replaced (D-22): deterministic failure detection and an optional wall-clock limit, off by default; see `docs/PARITY.md` (microbubble section).
 - 1.1 (D-41): **drop in 1.1** · not ported (replaced, D-22); nothing to drop.
 
-## Q-100 — DAS time to peak uses the 1-based index (off-by-one confirmed in M3, B-185; fix in 1.x per D-18)
+## Q-100 — DAS time to peak uses the 1-based index (off-by-one confirmed, B-185; fix in 1.x per D-18)
 - MATLAB: `delay-and-sum/DAS_reconstruction.m:51-54`, `initialize_das_parameters.m:62-65`.
 - Behaviour: `V_ref = conv(Transmit.PressureSignal, Transducer.ReceiveImpulseResponse)`, `[~,I] = max(abs(hilbert(V_ref)))`, `timeToPeak = I/Transmit.SamplingRate`. `V_ref` starts at index 1 = time 0, so the peak time is `(I-1)/Transmit.SamplingRate`: the axis is shifted by one *transmit* sample, `1/Transmit.SamplingRate` (4 ns ≈ 3 µm in depth at the GUI default of 250 MHz).
 - Three sampling rates are involved: `Transmit.SamplingRate` and `Transducer.SamplingRate` (both 250 MHz by default, `reset_transmit.m`, `reset_transducer.m`) and `SimulationParameters.SamplingRate` (≈ 20·f0 by default, `update_simulation_parameters.m`). `preprocess_transmit.m` resamples Transmit to the simulation rate inside `main_RF.m`, but the settings file DAS reads keeps the raw rate. A second quirk sits in the same line: `conv` combines the pressure signal (Transmit rate) with the impulse response (Transducer rate) sample by sample, which is only meaningful when the two rates are equal (a loaded transducer model can have its own rate).
@@ -92,8 +90,8 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Ported in: `pyproteus.reconstruction.time_to_peak` (reproduced, with both rates as in MATLAB).
 - Test: `tests/oracle/test_das.py::test_das_reconstruction`, `test_initialize_das_parameters` (time axis at the float class; cases with 250/250/40 MHz and 250/100/40 MHz rates).
 - Point-scatterer run of MATLAB PROTEUS (2026-11-24, `tools/investigations/`, B-101): the end-to-end DAS timing error is depth dependent (≈ −26 ns at 5 mm, ≈ +8 ns at 7 mm, hybrid and full alike; stable within ±3 ns across a grid cell), larger than the 4 ns at stake. Inconclusive for this term.
-- M3 far-field check (2026-11-27, B-185, `tools/m3/q100_far_field.py`): stage by stage against exact Green's-function references at PPW 4, 6, 8, hybrid and full. The DAS time residual with `(I-1)/Fs` scales with the grid and tends to ≈ +0.6 ns as dt → 0; with `I/Fs` it tends to ≈ −3.4 ns and is 12–15 standard errors from zero at PPW 8. A `dx`/`dt` correction cannot absorb a fixed 4 ns: **off-by-one**. The k-Wave correction is itself short by ≈ 0.05–0.1 `dt`.
-- Planned fix: decided after the M3 point-scatterer depth check (milestone added by the main session): a point scatterer at a known depth imaged through the simulator, with a linear scatterer (a small density or sound-speed contrast) so a bubble's resonance phase is not mistaken for a timing offset. If it is an off-by-one, use `(I-1)/Fs` and resample the `V_ref` components to a common rate; the k-Wave terms get their own documented derivation.
+- Far-field check (2026-11-27, B-185, `tools/investigations/das_depth_far_field.py`): stage by stage against exact Green's-function references at PPW 4, 6, 8, hybrid and full. The DAS time residual with `(I-1)/Fs` scales with the grid and tends to ≈ +0.6 ns as dt → 0; with `I/Fs` it tends to ≈ −3.4 ns and is 12–15 standard errors from zero at PPW 8. A `dx`/`dt` correction cannot absorb a fixed 4 ns: **off-by-one**. The k-Wave correction is itself short by ≈ 0.05–0.1 `dt`.
+- Planned fix: decided after the point-scatterer depth check: a point scatterer at a known depth imaged through the simulator, with a linear scatterer (a small density or sound-speed contrast) so a bubble's resonance phase is not mistaken for a timing offset. If it is an off-by-one, use `(I-1)/Fs` and resample the `V_ref` components to a common rate; the k-Wave terms get their own documented derivation.
 - 1.1 (D-41): **drop in 1.1** · cost: precision (DAS axis one transmit sample late, 4 ns at 250 MHz) · native: `(I-1)/Fs` — **implemented** (`zero_based_time_to_peak`); the rest of D-30 (one sampling rate for `V_ref`, k-Wave correction per grid) is 1.1 work, effort M.
 
 ## Q-102 — Reference DAS apodization keeps pixels at or above the array surface
@@ -225,4 +223,4 @@ of `docs/PARITY.md` is in its section "compat inventory".
 - Ported in: `pyproteus.reconstruction.das.compute_das_matrix` (same NaN rule; `abs_depth_angle` uses `arctan2`).
 - Fixed upstream: PROTEUS `revamp` branch (PROTEUS-SIM/PROTEUS#9, commits 041e4bd and b18526e, 2026-12-14). After review (R. Zorgdrager), one pixel mask instead of a per-element plane test: pixels on or behind the transducer face keep no element (on or inside the circle of curvature for a curved array, at or above the element plane for a linear one; `X <= 0` in `compute_das_matrix`). The oracle (8d37938) keeps the old rule.
 - 1.1 (D-41): **drop in 1.1** · cost: precision (DAS pixels on the transducer face) · native: the upstream face mask in both beamformers — **implemented** (`das_face_mask`, also the Q-102 planned fix).
-- Test: `tests/unit/test_reconstruction.py::test_pixels_on_the_transducer_face`, `tests/unit/test_compat.py::test_q102_q243_and_linear_interpolation_in_the_reference_das_matrix`; no oracle test (ulp tie, D-12). The real-data DAS gate (`tools/v1/cases.py`) leaves out pixels at depth exactly 0.
+- Test: `tests/unit/test_reconstruction.py::test_pixels_on_the_transducer_face`, `tests/unit/test_compat.py::test_q102_q243_and_linear_interpolation_in_the_reference_das_matrix`; no oracle test (ulp tie, D-12). The real-data DAS gate (`tools/real_data/cases.py`) leaves out pixels at depth exactly 0.

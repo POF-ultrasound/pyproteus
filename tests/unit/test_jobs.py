@@ -1,4 +1,4 @@
-"""Job model, run folder and local executor (``pyproteus.jobs``, M5).
+"""Job model, run folder and local executor (``pyproteus.jobs``).
 
 The end-to-end tests run the tiny ``main_RF`` case of ``test_simulators.py``
 (in-process k-Wave backend, no binary, no MATLAB) and check that jobs + merge

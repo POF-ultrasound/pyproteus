@@ -155,7 +155,7 @@ _COMPAT = Annotated[
     typer.Option(
         "--compat",
         help='"matlab" (MATLAB PROTEUS parity, the 1.0 default) or "native" (Python fixes and '
-        "faster paths, D-41). Default: the settings' compat, else matlab.",
+        "faster paths). Default: the settings' compat, else matlab.",
     ),
 ]
 
@@ -313,7 +313,7 @@ def run(
         typer.Option(
             "--gridded-receive/--exact-receive",
             help="Round the receive distances to the time grid (default: on the CPU, off on "
-            "the GPU and under --compat native, D-31). --exact-receive on the CPU gives the "
+            "the GPU and under --compat native). --exact-receive on the CPU gives the "
             "GPU's result.",
         ),
     ] = None,

@@ -1,4 +1,4 @@
-"""Single-precision kernels (M5 piece C): float32/complex64 end to end, checked against float64.
+"""Single-precision kernels: float32/complex64 end to end, checked against float64.
 
 ``DATA_CAST = 'single'``/``'gpuArray-single'`` (homogeneous propagation) and
 ``DATA_CAST_RF = 'single'``/``'gpuArray-single'`` (``compute_RF``) compute in
