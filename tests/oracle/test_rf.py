@@ -183,7 +183,7 @@ def test_rf_signal_length(matlab_engine) -> None:
 
 
 def test_compute_RF_python_transducer_chain(matlab_engine) -> None:
-    """Same RF from pyproteus's own integration points and delays (M1 ports) as from MATLAB's."""
+    """Same RF from pyproteus's own integration points and delays (ports) as from MATLAB's."""
     from pyproteus.acoustic import (
         get_transducer_integration_delays,
         get_transducer_integration_points,

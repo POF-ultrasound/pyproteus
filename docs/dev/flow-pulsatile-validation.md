@@ -6,8 +6,8 @@ Status 2026-12-16 (branch `m4/simvascular-pulsatile`). The time-varying flow pat
 result. Until now it was checked only on synthetic Poiseuille/Womersley series and a
 one-step svMultiPhysics pipe (B-246).
 
-Scripts: `tools/m4/pulsatile_validation.py` (all numbers below, `--bench` for the
-1000 × 200 run in a fresh process), `tools/m4/pulsatile_rf.py` (the RF chain).
+Scripts: `tools/validation/pulsatile_validation.py` (all numbers below, `--bench` for the
+1000 × 200 run in a fresh process), `tools/validation/pulsatile_rf.py` (the RF chain).
 Tests: `tests/unit/test_flow_simvascular_pulsatile.py` (synthetic reader tests always;
 the `vmr` tests skip without the data). Machine: the developer's Mac (Apple silicon),
 CPU, one process.
@@ -70,7 +70,7 @@ the appended data stay memory-mapped and each array is decoded on first access.
 
 ## Full chain: hybrid `main_RF` + DAS
 
-`tools/m4/pulsatile_rf.py`: STL from the CFD boundary (`Boundary.stl_facets`, inflow and
+`tools/validation/pulsatile_rf.py`: STL from the CFD boundary (`Boundary.stl_facets`, inflow and
 caps included), 2 × 4 × 1.6 mm box on the left coronary (`wall_lca1`), the example
 notebooks' tiny settings (16 elements, PPW 3, 205 µm grid, pulse inversion, 100 Hz),
 3 frames from 10 % of the cycle (early systole).

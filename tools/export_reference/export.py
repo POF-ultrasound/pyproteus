@@ -1,9 +1,9 @@
 """Export MATLAB PROTEUS reference data to HDF5 (run through the MATLAB Engine).
 
-    ~/miniconda3/envs/pyproteus/bin/python -m tools.export_reference.export --list
-    ~/miniconda3/envs/pyproteus/bin/python -m tools.export_reference.export  # quick, no k-Wave
-    ~/miniconda3/envs/pyproteus/bin/python -m tools.export_reference.export full_run.tiny
-    ~/miniconda3/envs/pyproteus/bin/python -m tools.export_reference.export --all
+    python -m tools.export_reference.export --list
+    python -m tools.export_reference.export  # quick, no k-Wave
+    python -m tools.export_reference.export full_run.tiny
+    python -m tools.export_reference.export --all
 
 Run from the repository root, outside any sandbox that blocks the MATLAB
 Engine. Output: ``tools/export_reference/data/`` (gitignored) or ``--out``.

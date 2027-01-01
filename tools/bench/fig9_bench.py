@@ -6,7 +6,7 @@
 A whole run on a shared node measures the neighbours. Other jobs can only add time, so this script
 times each building block in short probes, repeats all of them in ``--rounds`` rounds and keeps
 every sample: the minimum is the cost on a (nearly) free node, the median the usual cost there.
-``tools/v1/figures/runtimes.py`` adds the blocks up as the two pipelines call them.
+``tools/paper_figures/runtimes.py`` adds the blocks up as the two pipelines call them.
 
 Blocks, on the Fig. 10 case (P4-1, renal tree domain, PPW 8, single precision):
 
@@ -33,7 +33,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "v1" / "figures"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paper_figures"))
 
 MONO_RADIUS = 2.14e-6
 

@@ -51,8 +51,8 @@ __all__ = [
     "reset_transmit",
 ]
 
-#: Fields MATLAB sets that need the M1 signal leaves (see module docstring).
-#: Default fields not ported yet, per settings group (none left since M1).
+#: Fields MATLAB sets that need the signal functions (see module docstring).
+#: Default fields not ported yet, per settings group (none left).
 PENDING_FIELDS: dict[str, tuple[str, ...]] = {}
 
 
@@ -238,7 +238,7 @@ def default_settings(
 
     Derived settings (``Geometry.Domain`` limits, ``SimulationParameters.SamplingRate``,
     from ``compute_simulation_domain``/``update_simulation_parameters``) are
-    not computed here (M1).
+    not computed here.
     """
     transducer = reset_transducer()
     return Settings(

@@ -1,8 +1,8 @@
-"""Full pipeline vs MATLAB PROTEUS on real data (1.0 piece B): geometry → streamlines →
+"""Full pipeline vs MATLAB PROTEUS on real data: geometry → streamlines →
 ``main_RF`` → DAS, for the renal tree, the mouse brain and a generated pipe.
 
-Cases: ``tools/v1/cases.py`` (``*_ci`` sizes: minutes each on a laptop CPU; the ``*_full``
-sizes are run by hand, see ``docs/dev/v1-real-data.md``). Per stage, against D-13:
+Cases: ``tools/real_data/cases.py`` (``*_ci`` sizes: minutes each on a laptop CPU; the ``*_full``
+sizes are run by hand, see ``docs/dev/real-data.md``). Per stage, against D-13:
 
 * ground truth: positions ≤ 1e-9 m (D-42), same stream numbers and radii;
 * RF: ≤ 1e-3 × max (D-24) on the total; the bubble part (RF minus the transducer's transmit)
@@ -27,9 +27,9 @@ import pytest
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
-sys.path.insert(0, str(TOOLS / "v1"))
+sys.path.insert(0, str(TOOLS / "real_data"))
 try:  # conda's shared libraries before matlab.engine (B-1, B-11)
-    from tracer_bullet import kwave_tracer as kt
+    from kwave_oracle import runners as kt
 
     kt.preload_before_engine()
     HAVE_KWAVE = True
@@ -50,7 +50,7 @@ def keng(matlab_engine: Any, oracle: Any) -> Any:
     if not (kt.KWAVE_MATLAB / "kspaceFirstOrder3DC.m").is_file():
         pytest.skip(f"MATLAB k-Wave not found at {kt.KWAVE_MATLAB} (set KWAVE_MATLAB_PATH)")
     if not kt.binary_available():
-        pytest.skip("k-Wave binary does not start: run tools/tracer_bullet/setup_libs.sh")
+        pytest.skip("k-Wave binary does not start: run tools/kwave_binaries/setup_macos.sh")
     kt.prepare_engine(matlab_engine)
     yield matlab_engine
     matlab_engine.rmpath(str(kt.KWAVE_MATLAB), nargout=0)
@@ -60,7 +60,7 @@ def keng(matlab_engine: Any, oracle: Any) -> Any:
 def results(keng: Any, tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     """Case results, computed on first use (one MATLAB session for all)."""
     cache: dict[str, dict] = {}
-    root = tmp_path_factory.mktemp("v1")
+    root = tmp_path_factory.mktemp("real_data")
 
     def get(name: str) -> dict:
         if name not in cache:

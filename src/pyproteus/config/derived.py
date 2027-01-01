@@ -17,7 +17,7 @@ def update_derived_settings(settings: Settings) -> Settings:
     """Settings with the derived fields filled in (the argument is not modified).
 
     Port of the MATLAB chain run by the GUI and ``write_to_file`` (as used to build the
-    ``main_RF`` settings files of the M3/M4 oracle cases):
+    ``main_RF`` settings files of the oracle cases):
 
     * ``Geometry.Domain.Margin = 2 c / f0``, then ``compute_simulation_domain``
       (``Domain`` limits and vertices, ``Geometry.Center``);

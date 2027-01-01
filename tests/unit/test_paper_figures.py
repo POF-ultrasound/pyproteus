@@ -1,4 +1,4 @@
-"""Paper-figure tools (``tools/v1/figures``): run definitions, settings, Fig. 10 metric."""
+"""Paper-figure tools (``tools/paper_figures``): run definitions, settings, Fig. 10 metric."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-FIGDIR = Path(__file__).resolve().parents[2] / "tools" / "v1" / "figures"
+FIGDIR = Path(__file__).resolve().parents[2] / "tools" / "paper_figures"
 
 
 @pytest.fixture(scope="module")
 def figmods():
     sys.path.insert(0, str(FIGDIR))
-    saved = sys.modules.pop("cases", None)  # tools/v1/cases.py has the same module name
+    saved = sys.modules.pop("cases", None)  # tools/real_data/cases.py has the same module name
     try:
         yield importlib.import_module("cases"), importlib.import_module("fig10")
     finally:

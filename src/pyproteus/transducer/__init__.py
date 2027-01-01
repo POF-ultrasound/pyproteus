@@ -1,4 +1,4 @@
-"""Transducer: catalogue, model files and element geometry (M1 adds integration points)."""
+"""Transducer: catalogue, model files and element geometry."""
 
 from .delays import compute_delays, transmit_delays
 from .domain import (

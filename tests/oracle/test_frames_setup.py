@@ -1,4 +1,4 @@
-"""Oracle tests: run setup and run data I/O (M3 wave 1, item B).
+"""Oracle tests: run setup and run data I/O.
 
 ``load_microbubbles``, ``check_ground_truth_data``, ``input_handling``,
 ``sim_setup`` (with a temporary ``path_setup`` stand-in, so PROTEUS never

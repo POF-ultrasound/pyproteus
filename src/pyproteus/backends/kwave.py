@@ -13,7 +13,7 @@ Takes and returns MATLAB k-Wave / PROTEUS conventions, so ported PROTEUS code
 Arrays are indexed ``[ix, iy, iz]`` throughout (same element positions as in
 MATLAB); only the flattening order of the rows differs between front ends.
 
-Why an adapter is needed (BUGS.md B-10, measured by the M0 tracer bullet
+Why an adapter is needed (BUGS.md B-10, measured by the tiny cases of ``tools/kwave_oracle``
 against MATLAB k-Wave 1.4.1 ``kspaceFirstOrder3DC`` on the same binary):
 
 =========  ===================  ==========================  ==========================
@@ -94,7 +94,7 @@ VELOCITY_KINDS = ("ux", "uy", "uz")
 OMP_NAME = "kspaceFirstOrder-OMP"
 CUDA_NAME = "kspaceFirstOrder-CUDA"
 #: Environment variable overriding the k-Wave binary (e.g. the macOS wrapper
-#: ``tools/tracer_bullet/bin/kspaceFirstOrder-OMP``).
+#: ``tools/kwave_binaries/bin/macos/kspaceFirstOrder-OMP``).
 BINARY_ENV = "PYPROTEUS_KWAVE_BINARY"
 
 
@@ -252,7 +252,7 @@ def sensor_rows_from_kwp(
 ) -> np.ndarray:
     """``kspaceFirstOrder(backend=...)["p"]`` -> ``(n_sensor, Nt)``, find order.
 
-    For callers of ``kspaceFirstOrder()`` itself (the tracer bullet);
+    For callers of ``kspaceFirstOrder()`` itself (``tools/kwave_oracle``);
     :func:`kspace_first_order` reads the ``cpp`` output file directly instead.
     For ``cpp``, k-wave-python 0.6.2 returns ``(Nt, n_sensor)`` with columns in
     F order: its own F->C reordering only fires when ``shape[0] == n_sensor``.
@@ -332,7 +332,7 @@ def binary_path(device: str = "cpu", path: str | os.PathLike | None = None) -> P
     MATLAB's ``BinaryPath`` (PROTEUS ``PATHS.BinaryPath``), a folder holding
     the binary under its default name. On macOS the bundled binary links
     Homebrew libraries; without them, point this at the wrapper
-    ``tools/tracer_bullet/bin/kspaceFirstOrder-OMP`` (D-10).
+    ``tools/kwave_binaries/bin/macos/kspaceFirstOrder-OMP`` (D-10).
     """
     if device not in DEVICES:
         raise ValueError(f"device must be one of {DEVICES}, got {device!r}")
@@ -716,15 +716,19 @@ def _missing_library_hint(stderr: str) -> str:
     if "error while loading shared libraries" in stderr:  # Linux ld.so
         if "libcuda.so" in stderr:
             return "\nNo NVIDIA driver library (libcuda): run on a GPU node with a driver >= 580."
-        tools = Path(__file__).resolve().parents[3] / "tools" / "m3"
-        tools_txt = str(tools) if tools.is_dir() else "tools/m3 (repository)"
+        tools = Path(__file__).resolve().parents[3] / "tools" / "kwave_binaries"
+        tools_txt = str(tools) if tools.is_dir() else "tools/kwave_binaries"
         return (
             "\nk-wave-python's Linux binaries are built on Ubuntu 22.04 (HDF5 1.10 as "
-            f"libhdf5_serial*, CUDA 13 for the CUDA binary). Run {tools_txt}/setup_linux_libs.sh "
-            f"and pass binary_path='{tools_txt}/bin' (or set PYPROTEUS_KWAVE_BINARY to it)."
+            f"libhdf5_serial*, CUDA 13 for the CUDA binary). Run {tools_txt}/setup_linux.sh "
+            f"and pass binary_path='{tools_txt}/bin/linux' (or set PYPROTEUS_KWAVE_BINARY to it)."
         )
     if "Library not loaded" in stderr:  # macOS dyld
-        return "\nOn macOS use the D-10 wrapper tools/tracer_bullet/bin (setup_libs.sh)."
+        return (
+            "\nOn macOS run `brew install fftw hdf5 zlib libomp`, or "
+            "tools/kwave_binaries/setup_macos.sh in the pyproteus repository and set "
+            "PYPROTEUS_KWAVE_BINARY to tools/kwave_binaries/bin/macos/kspaceFirstOrder-OMP."
+        )
     return ""
 
 

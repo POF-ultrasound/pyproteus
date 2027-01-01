@@ -1,4 +1,4 @@
-"""End-to-end RF on given bubble positions vs MATLAB PROTEUS (M2 "Done when").
+"""End-to-end RF on given bubble positions vs MATLAB PROTEUS.
 
 Chain, each side with its own functions (MATLAB PROTEUS 8d37938 / pyproteus):
 
@@ -7,12 +7,12 @@ Chain, each side with its own functions (MATLAB PROTEUS 8d37938 / pyproteus):
 2. transducer integration points and lens delays (``get_transducer_integration_*``);
 3. bubbles at fixed positions and radii, driven by the same incident plane wave
    (the transmit pressure pulse delayed by ``x/c``, built once in Python and given
-   to both sides: the k-Wave first iteration is M3);
+   to both sides: the k-Wave first iteration is not part of this test);
 4. mass source (``compute_bubble_mass_source``; pyproteus with
    ``step_control="shared"`` for the comparison, D-22);
 5. propagation to the integration points (``run_simulation_homogeneous``,
    gridded, as ``hybrid_simulator``'s last stage, which senses at the k-Wave
-   grid points of ``define_sensor_transducer`` instead: M3);
+   grid points of ``define_sensor_transducer`` instead);
 6. element RF (``compute_RF_data``) with unit sensor weights (sensors = points).
 
 Classes (D-24): end-to-end RF ≤ 1e-3 × max|RF| (the bubble-response class of
@@ -54,7 +54,6 @@ KWAVE_MATLAB = Path(
         "KWAVE_MATLAB_PATH",
         str(
             Path(__file__).resolve().parents[2].parent
-            / "PROTEUS-cleaning"
             / "PROTEUS"
             / "external"
             / "k-wave"

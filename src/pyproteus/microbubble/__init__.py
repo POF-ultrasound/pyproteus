@@ -1,4 +1,4 @@
-"""Microbubble: gas properties, size distributions and the bubble model (M2)."""
+"""Microbubble: gas properties, size distributions and the bubble model."""
 
 from .dynamics import (
     BubbleIntegrationError,

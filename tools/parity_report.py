@@ -27,7 +27,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
-#: test file -> (pyproteus module(s), comparison class (CONTEXT.md / ROADMAP §4))
+#: test file -> (pyproteus module(s), comparison class (ROADMAP §4))
 MODULES: dict[str, tuple[str, str]] = {
     "test_acoustic_grid": ("acoustic.grid", "float 1e-9 rel; sizes exact"),
     "test_acoustic_integration_points": ("acoustic.transducer_integration", "float 1e-9 rel"),
@@ -46,7 +46,7 @@ MODULES: dict[str, tuple[str, str]] = {
     "test_homogeneous": ("acoustic.homogeneous", "float 1e-9; single 1e-6"),
     "test_kwave_backend": ("backends.kwave", "k-Wave 1e-5 rel"),
     "test_kwave_signal": ("backends.kwave (filter_time_series)", "float 1e-9 rel"),
-    "test_kwave_tracer": ("backends.kwave (tracer)", "k-Wave 1e-5 rel"),
+    "test_kwave_runners": ("backends.kwave (tiny cases)", "k-Wave 1e-5 rel"),
     "test_main_pressure_field": ("acoustic.main (main_pressure_field)", "k-Wave 1e-5 rel"),
     "test_main_rf": ("acoustic.main (main_RF), jobs", "end-to-end RF 1e-3 × max (D-24)"),
     "test_mass_source": ("acoustic.mass_source", "bubble 1e-3·max + 3e-5 (D-22)"),
@@ -183,7 +183,7 @@ def build_report(doc: dict[str, Any]) -> str:
         + (f"; partial re-runs {', '.join(meta['reruns'])}." if meta.get("reruns") else "."),
         f"- {total} oracle test cases: {total - n_failed - n_skipped} passed, {n_failed} failed, "
         f"{n_skipped} skipped; {n_cmp} recorded comparisons.",
-        "- Comparison classes: `docs/dev/CONTEXT.md` (ROADMAP §4, D-13, D-22, D-24, D-18).",
+        "- Comparison classes: `docs/ROADMAP.md` §4 (D-13, D-22, D-24, D-18).",
         "- *ratio* = measured / tolerance of the most demanding comparison of a test "
         "(≤ 1 passes); exact comparisons count unequal elements. Parametrised cases are merged "
         '(worst case shown). All run with `compat="matlab"` (D-41).',

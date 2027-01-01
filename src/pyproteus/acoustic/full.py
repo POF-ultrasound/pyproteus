@@ -1,7 +1,7 @@
 """k-Wave pieces of PROTEUS' full simulator.
 
 Ports of ``update_source.m`` and ``compute_self_sense_pressure.m`` (oracle
-8d37938, ``acoustic-module``). ``full_simulator.m`` itself comes in M3 wave 2.
+8d37938, ``acoustic-module``). ``full_simulator.m`` itself is in ``simulators.py``.
 
 Index convention (pyproteus): linear grid indices are **0-based column-major**
 (MATLAB ``find``/``MB.idx`` minus 1); bubble positions are ``(N_MB, 3)``.

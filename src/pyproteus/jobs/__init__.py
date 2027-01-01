@@ -1,4 +1,4 @@
-"""Run a simulation as independent, resumable jobs in one run folder (M5, D-28, D-40).
+"""Run a simulation as independent, resumable jobs in one run folder (D-28, D-40).
 
 :func:`plan` splits a run into jobs (one per frame), :func:`run` computes them
 in a run folder with a local pool of worker processes (one per GPU or per

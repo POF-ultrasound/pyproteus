@@ -2,7 +2,7 @@
 
 The synthetic tests always run. The ``vmr`` tests need the Vascular Model Repository
 case 0140_H_CORO_KD under ``$PYPROTEUS_FLOW_SAMPLES_PATH`` (layout and source in
-``tools/m4/pulsatile_validation.py``) and skip without it; numbers and discussion in
+``tools/validation/pulsatile_validation.py``) and skip without it; numbers and discussion in
 ``docs/dev/flow-pulsatile-validation.md``.
 """
 
@@ -29,7 +29,7 @@ from tests.unit.test_flow_readers import _surface, _write_vtp  # noqa: E402
 R, L, U = 1e-3, 4e-3, 0.01
 STEPS = (100, 150, 200, 250)
 
-_TOOL = Path(__file__).resolve().parents[2] / "tools" / "m4" / "pulsatile_validation.py"
+_TOOL = Path(__file__).resolve().parents[2] / "tools" / "validation" / "pulsatile_validation.py"
 _spec = importlib.util.spec_from_file_location("pulsatile_validation", _TOOL)
 pv = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pv)

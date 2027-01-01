@@ -41,7 +41,7 @@ TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 
 try:  # load conda's shared libraries before matlab.engine (B-1, B-11)
-    from tracer_bullet import kwave_tracer as kt
+    from kwave_oracle import runners as kt
 
     kt.preload_before_engine()
     HAVE_KWAVE = True
@@ -211,7 +211,7 @@ def keng(eng):
     if not (kt.KWAVE_MATLAB / "kspaceFirstOrder3DC.m").is_file():
         pytest.skip(f"MATLAB k-Wave not found at {kt.KWAVE_MATLAB} (set KWAVE_MATLAB_PATH)")
     if not kt.binary_available():
-        pytest.skip("k-Wave binary does not start: run tools/tracer_bullet/setup_libs.sh")
+        pytest.skip("k-Wave binary does not start: run tools/kwave_binaries/setup_macos.sh")
     kt.prepare_engine(eng)
     kt.check_engine_layout(eng)
     yield eng

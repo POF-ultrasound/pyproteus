@@ -1,4 +1,4 @@
-"""Oracle tests: ``optimize_grid_size`` and ``define_grid`` (M1, grid/medium/transducer).
+"""Oracle tests: ``optimize_grid_size`` and ``define_grid``.
 
 Classes (D-13): grid sizes, PML sizes and integer bounds are integers computed
 from exact inputs with IEEE division, ``ceil``/``floor`` and integer search, so

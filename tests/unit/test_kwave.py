@@ -20,7 +20,8 @@ import pytest
 from pyproteus.backends import kwave as kw
 from pyproteus.numerics import find
 
-WRAPPER = Path(__file__).resolve().parents[2] / "tools" / "tracer_bullet" / "bin" / kw.OMP_NAME
+WRAPPERS = Path(__file__).resolve().parents[2] / "tools" / "kwave_binaries" / "bin"
+WRAPPER = WRAPPERS / "macos" / kw.OMP_NAME
 
 # --- row order
 
@@ -356,13 +357,13 @@ def test_missing_shared_library_error_points_to_setup(tmp_path, monkeypatch) -> 
         kw.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 127, "", LD_ERROR)
     )
     medium, source, sensor = _tiny()
-    with pytest.raises(RuntimeError, match=r"(?s)\(127\).*libhdf5_serial_hl.*setup_linux_libs"):
+    with pytest.raises(RuntimeError, match=r"(?s)\(127\).*libhdf5_serial_hl.*setup_linux"):
         kw.kspace_first_order(G, medium, source, sensor, pml_size=10, binary=exe,
                               data_path=tmp_path / "data")  # fmt: skip
     assert kw._missing_library_hint("fake failure") == ""
 
 
-WRAPPERS = Path(__file__).resolve().parents[2] / "tools" / "m3" / "bin"
+LINUX_WRAPPERS = WRAPPERS / "linux"
 
 
 needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell wrapper, git symlinks")
@@ -371,15 +372,17 @@ needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell wrapp
 @needs_sh
 @pytest.mark.parametrize("name", [kw.OMP_NAME, kw.CUDA_NAME])
 def test_linux_wrapper_execs_named_binary_with_libs(name, tmp_path) -> None:
-    """B-188: tools/m3/bin/<name> runs KWAVE_BINARY_DIR/<name> with KWAVE_LIBS first."""
+    """B-188: bin/linux/<name> runs KWAVE_BINARY_DIR/<name> with KWAVE_LIBS first."""
     exe = tmp_path / name
     exe.write_text('#!/bin/sh\necho "$0|$*|$LD_LIBRARY_PATH|$HDF5_DISABLE_VERSION_CHECK"\n')
     exe.chmod(0o755)
     env = {**os.environ, "KWAVE_BINARY_DIR": str(tmp_path), "KWAVE_LIBS": "/libs",
            "LD_LIBRARY_PATH": "/old"}  # fmt: skip
     env.pop("HDF5_DISABLE_VERSION_CHECK", None)
-    assert kw.binary_path("gpu" if name == kw.CUDA_NAME else "cpu", WRAPPERS).name == name
-    r = subprocess.run([str(WRAPPERS / name), "-i", "a b"], env=env, capture_output=True, text=True)
+    assert kw.binary_path("gpu" if name == kw.CUDA_NAME else "cpu", LINUX_WRAPPERS).name == name
+    r = subprocess.run(
+        [str(LINUX_WRAPPERS / name), "-i", "a b"], env=env, capture_output=True, text=True
+    )
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == f"{exe}|-i a b|/libs:/old|2"  # 1.10.7 headers, 1.10.6 lib
 
@@ -408,7 +411,7 @@ def binary() -> Path:
     pytest.importorskip("kwave")
     exe = _working_binary()
     if exe is None:
-        pytest.skip("k-Wave C++ binary does not start (see tools/tracer_bullet/README.md)")
+        pytest.skip("k-Wave C++ binary does not start (see tools/kwave_oracle/README.md)")
     return exe
 
 
@@ -501,7 +504,9 @@ def test_cpp_data_path_unique_folders_and_delete_data(binary, tmp_path) -> None:
 @needs_sh
 def test_linux_wrapper_reports_missing_binary(tmp_path) -> None:
     env = {**os.environ, "KWAVE_BINARY_DIR": str(tmp_path)}
-    r = subprocess.run([str(WRAPPERS / kw.CUDA_NAME)], env=env, capture_output=True, text=True)
+    r = subprocess.run(
+        [str(LINUX_WRAPPERS / kw.CUDA_NAME)], env=env, capture_output=True, text=True
+    )
     assert r.returncode == 127 and "no executable kspaceFirstOrder-CUDA" in r.stderr
 
 
@@ -517,7 +522,7 @@ def test_out_of_memory_hint_names_the_gpu() -> None:
 def test_missing_libcuda_hint_names_the_driver() -> None:
     err = "x: error while loading shared libraries: libcuda.so.1: cannot open shared object file"
     assert "driver" in kw._missing_library_hint(err)
-    assert "setup_linux_libs" not in kw._missing_library_hint(err)
+    assert "setup_linux" not in kw._missing_library_hint(err)
 
 
 @pytest.mark.parametrize(

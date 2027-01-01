@@ -8,8 +8,8 @@ skips cleanly when ``matlab.engine`` or MATLAB is unavailable (CI, contributors)
 Environment variables:
 
 ``PYPROTEUS_ORACLE``
-    Path to the read-only MATLAB PROTEUS checkout (default: the developer's
-    ``PROTEUS-cleaning/PROTEUS-oracle``). The fixture never writes there.
+    Path to the read-only MATLAB PROTEUS checkout (default: the sibling checkout
+    ``PROTEUS``). The fixture never writes there.
 ``PYPROTEUS_ORACLE_COMMIT``
     Expected oracle commit prefix (default ``8d37938``, D-7). A mismatch is an
     error: parity claims are tied to one MATLAB commit. Set to ``any`` to accept
@@ -31,9 +31,7 @@ from typing import Any
 
 import pytest
 
-DEFAULT_ORACLE = Path(
-    str(Path(__file__).resolve().parents[2].parent / "PROTEUS-cleaning" / "PROTEUS-oracle")
-)
+DEFAULT_ORACLE = Path(__file__).resolve().parents[2].parent / "PROTEUS"
 DEFAULT_COMMIT = "8d37938"
 SHIMS = Path(__file__).resolve().parent / "shims"
 

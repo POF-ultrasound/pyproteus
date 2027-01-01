@@ -29,14 +29,17 @@ pytest -m "not oracle and not notebooks"
 ### Environment variables
 
 Set them in your shell profile; no personal path is tracked in the repo
-(`python tools/check_personal_paths.py` enforces it in CI).
+(`python tools/check_personal_paths.py` enforces it in CI). Private notes and
+settings of editors or assistants stay out too: list them in `.git/info/exclude`.
+`docs/dev/README.md` explains the codes (`D-n`, `B-n`, `Q-n`) used in comments and
+`tools/README.md` the scripts.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `PYPROTEUS_ORACLE` | read-only MATLAB PROTEUS checkout (oracle) | sibling `../PROTEUS-cleaning/PROTEUS-oracle` of the repo (tools and tests; set it explicitly from a git worktree; `tools/investigations/*.m` require it, no default) |
+| `PYPROTEUS_ORACLE` | read-only MATLAB PROTEUS checkout (oracle) | sibling `../PROTEUS` of the repo (tools and tests; set it explicitly from a git worktree; `tools/investigations/*.m` require it, no default) |
 | `PYPROTEUS_ORACLE_COMMIT` | expected oracle commit (`any` skips the check) | `8d37938` |
-| `KWAVE_MATLAB_PATH` | k-Wave MATLAB toolbox folder (`.../k-Wave`) | sibling `../PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave` |
-| `PYPROTEUS_KWAVE_BINARY_DIR`, `PYPROTEUS_KWAVE_BINARY` | k-Wave C++ binary location | `tools/tracer_bullet/bin` |
+| `KWAVE_MATLAB_PATH` | k-Wave MATLAB toolbox folder (`.../k-Wave`) | sibling `../PROTEUS/external/k-wave/k-Wave` |
+| `PYPROTEUS_KWAVE_BINARY_DIR`, `PYPROTEUS_KWAVE_BINARY` | k-Wave C++ binary location | k-wave-python's own binary; wrappers in `tools/kwave_binaries/bin/` (see its README) |
 | `PYPROTEUS_MATLAB_SESSION` | name of a shared MATLAB session to attach to | start a new engine |
 
 ### Oracle tests (MATLAB machines only)
@@ -54,8 +57,8 @@ HYPOTHESIS_PROFILE=oracle pytest -m oracle
   `tests/oracle/conftest.py`). Engine calls are slow: batch many cases into one call.
 - Pass arrays with `tests/oracle/helpers.py`: 1-D arrays must be wrapped in
   `row(...)` or `col(...)` because MATLAB has no 1-D arrays.
-- The MATLAB Engine cannot start inside a macOS sandbox (e.g. an agent's
-  sandboxed shell): it fails with `EngineError: Transport stopped.` and the
+- The MATLAB Engine cannot start inside a macOS sandbox (a shell with
+  restricted permissions): it fails with `EngineError: Transport stopped.` and the
   oracle tests skip.
 
 ## Porting a function

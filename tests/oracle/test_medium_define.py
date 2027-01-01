@@ -202,7 +202,7 @@ def _voxelise_in_matlab(eng: Any, var: str, tmp: Path, seed: int):
     s = load_settings(eng, tmp, var=var)
     grid = grid_from_matlab(matlab_value(eng, "pyp_G__", tmp))  # same grid both sides
     eng.eval("clear pyp_m__ pyp_v__ pyp_G__; rng(0,'twister');", nargout=0)
-    # The mask contract M4's voxeliser must meet: bool, (Nx, Ny, Nz), index [ix, iy, iz]
+    # The mask contract the voxeliser must meet: bool, (Nx, Ny, Nz), index [ix, iy, iz]
     # (MATLAB's own subscripts; the .mat reader keeps them, no C/Fortran reshuffle).
     assert ref_v.dtype == bool, ref_v.dtype
     assert ref_v.shape == grid.shape, (ref_v.shape, grid.shape)

@@ -11,9 +11,9 @@
 | 4 (B-62) | [#809](https://github.com/waltsims/k-wave-python/issues/809) | |
 | 5 (B-60) | [#810](https://github.com/waltsims/k-wave-python/issues/810) | fix PR [#811](https://github.com/waltsims/k-wave-python/pull/811) |
 
-Fix PRs opened 2026-11-27 for the three small issues (#811, #812, #813; fork `theodore-michel/k-wave-python`, local clone `Repos/TWENTE/Ultrasound/k-wave-python`, test env `kwp-dev`). #785/#806 and #809 wait for the maintainer. When 0.6.3 is on PyPI: re-pin k-wave-python, drop the pyproteus workarounds (B-10, B-12, B-13, B-60, B-62) and re-run the k-Wave oracle tests. The texts below are the original drafts. Found by the M0 tracer bullet (`tools/tracer_bullet/`, `tests/oracle/test_kwave_tracer.py`) against MATLAB k-Wave 1.4.1 `kspaceFirstOrder3DC`, using the same `kspaceFirstOrder-OMP` v1.4.1 binary on both sides. Line numbers refer to k-wave-python 0.6.2 from PyPI.
+Fix PRs opened 2026-11-27 for the three small issues (#811, #812, #813; fork `theodore-michel/k-wave-python`, test env `kwp-dev`). #785/#806 and #809 wait for the maintainer. When 0.6.3 is on PyPI: re-pin k-wave-python, drop the pyproteus workarounds (B-10, B-12, B-13, B-60, B-62) and re-run the k-Wave oracle tests. The texts below are the original drafts. Found by the M0 tracer bullet (`tools/kwave_oracle/`, `tests/oracle/test_kwave_runners.py`) against MATLAB k-Wave 1.4.1 `kspaceFirstOrder3DC`, using the same `kspaceFirstOrder-OMP` v1.4.1 binary on both sides. Line numbers refer to k-wave-python 0.6.2 from PyPI.
 
-Before posting: re-check each issue against the latest k-wave-python release and its open issues, and attach a minimal script (a ~30-line reduction of `tools/tracer_bullet/cases.py`).
+Before posting: re-check each issue against the latest k-wave-python release and its open issues, and attach a minimal script (a ~30-line reduction of `tools/kwave_oracle/cases.py`).
 
 ---
 

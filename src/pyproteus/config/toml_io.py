@@ -264,7 +264,7 @@ def default_comments() -> dict[str, str]:
     c = dict(_G)
     c.update(
         {
-            "compat": '"matlab": MATLAB PROTEUS parity (1.0 default); "native": Python fixes and faster paths (D-41)',
+            "compat": '"matlab": MATLAB PROTEUS parity (1.0 default); "native": Python fixes and faster paths',
             "Microbubble.Number": "bubbles tracked per pulse",
             "Microbubble.Type": "size distribution: 'SonoVue' or 'BR-14' (polydisperse), 'Gaussian' (MeanRadius, PDI), 'Custom' (your own Radii, Probabilities)",
             "Microbubble.Distribution.MeanRadius": "[m] only used with Type = 'Gaussian'",

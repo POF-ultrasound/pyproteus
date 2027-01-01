@@ -19,8 +19,7 @@ pooch registry: `src/pyproteus/io/reference.py`.
 
 macOS/Linux only (symlinks, shell wrapper). Needs MATLAB R2025a + Engine (`pip install -e ".[dev,oracle]"`), the oracle
 checkout at commit `8d37938`, and for full runs MATLAB k-Wave 1.4.x and a
-k-Wave C++ binary. The MATLAB Engine does not start inside the Claude Bash
-sandbox: run outside it. From the repository root:
+k-Wave C++ binary. The MATLAB Engine does not start inside a sandboxed shell: run outside it. From the repository root:
 
 ```bash
 python -m tools.export_reference.export --list
@@ -47,19 +46,19 @@ re-export for a new Zenodo version).
 
 | Case | Status |
 |---|---|
-| `tiny` | exported on the developer's Mac (≈ 5 s); RF matches PROTEUS' `rf_hybrid_standard` baseline to 1.4e-6 rel |
-| `small` | exported on the developer's Mac (≈ 45 s) |
+| `tiny` | exported on an arm64 Mac (≈ 5 s); RF matches PROTEUS' `rf_hybrid_standard` baseline to 1.4e-6 rel |
+| `small` | exported on an arm64 Mac (≈ 45 s) |
 | `medium` | **TODO**: needs the renal tree STL (Zenodo 10573662, `PYPROTEUS_GEOMETRIES_PATH`) and a GPU workstation; the exporter only records the `3DC` binary, so a `3DG` run needs the solver/binary provenance extended first |
 
 Configuration (environment variables, or the CLI flags shown by `--help`):
 
 | Variable | Default |
 |---|---|
-| `PYPROTEUS_ORACLE`, `PYPROTEUS_ORACLE_COMMIT` | developer's `PROTEUS-oracle`, `8d37938` (as the oracle tests) |
-| `KWAVE_MATLAB_PATH` | `PROTEUS-cleaning/PROTEUS/external/k-wave/k-Wave` |
-| `PYPROTEUS_KWAVE_BINARY_DIR` | `tools/tracer_bullet/bin` (wrapper running k-wave-python's v1.4.1 OMP binary, D-10); on Linux point it at the official k-Wave `binaries/` folder |
-| `PYPROTEUS_KWAVE_BINARY` | executable behind a wrapper (auto-detected for the tracer wrapper); recorded and hashed |
-| `PYPROTEUS_KWAVE_LIBS` | runtime libraries for the wrapper (default `tools/tracer_bullet/.kwave-libs/lib`, made by `setup_libs.sh`) |
+| `PYPROTEUS_ORACLE`, `PYPROTEUS_ORACLE_COMMIT` | sibling checkout `../PROTEUS`, `8d37938` (as the oracle tests) |
+| `KWAVE_MATLAB_PATH` | `PROTEUS/external/k-wave/k-Wave` |
+| `PYPROTEUS_KWAVE_BINARY_DIR` | `tools/kwave_binaries/bin/macos` (wrapper running k-wave-python's v1.4.1 OMP binary, D-10); on Linux point it at the official k-Wave `binaries/` folder |
+| `PYPROTEUS_KWAVE_BINARY` | executable behind a wrapper (auto-detected for the macOS wrapper); recorded and hashed |
+| `PYPROTEUS_KWAVE_LIBS` | runtime libraries for the wrapper (default `tools/kwave_binaries/.kwave-libs-macos/lib`, made by `setup_macos.sh`) |
 | `PYPROTEUS_GEOMETRIES_PATH` | oracle `geometry_data/` (no STL files: the `medium` case needs the renal tree STL from Zenodo record 10573662 here) |
 | `PYPROTEUS_EXPORT_WORKDIR` | scratch folder (MATLAB cwd, PROTEUS settings/ground truth/RESULTS); temporary if unset |
 | `PYPROTEUS_MATLAB_SESSION` | connect to a shared MATLAB session |
@@ -109,7 +108,7 @@ Then export, run `update_registry`, and load it in a test with
 
 ## Publishing on Zenodo (how-to; not done yet)
 
-Nobody has created a Zenodo record. When the developer decides to publish:
+Nobody has created a Zenodo record. To publish:
 
 1. Export everything on the reference machine (`--all`, outside the sandbox),
    with a clean oracle at the pinned commit and a clean pyproteus checkout

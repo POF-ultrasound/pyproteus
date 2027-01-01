@@ -4,7 +4,7 @@
 
 - Oracle: PROTEUS `8d37938` (MATLAB R2025a); run 2026-12-07T13:07:48, Python 3.12.16, macOS-26.7.3-arm64-arm-64bit; partial re-runs 2026-12-07T13:16:35.
 - 1134 oracle test cases: 1124 passed, 0 failed, 10 skipped; 34060 recorded comparisons.
-- Comparison classes: `docs/dev/CONTEXT.md` (ROADMAP §4, D-13, D-22, D-24, D-18).
+- Comparison classes: `docs/ROADMAP.md` §4 (D-13, D-22, D-24, D-18).
 - *ratio* = measured / tolerance of the most demanding comparison of a test (≤ 1 passes); exact comparisons count unequal elements. Parametrised cases are merged (worst case shown). All run with `compat="matlab"` (D-41).
 
 ## Summary per module
@@ -27,7 +27,7 @@
 | `acoustic.transducer_integration` (test_acoustic_transducer) | float 1e-9 rel | 81 | 192 | 1.7e-07 | ✅ |
 | `backends.kwave` (test_kwave_backend) | k-Wave 1e-5 rel | 38 | 32 | 0.44 | ✅ |
 | `backends.kwave (filter_time_series)` (test_kwave_signal) | float 1e-9 rel | 40 | 80 | 3.1e-06 | ✅ |
-| `backends.kwave (tracer)` (test_kwave_tracer) | k-Wave 1e-5 rel | 30 | 15 | 0.44 | ✅ |
+| `backends.kwave (tiny cases)` (test_kwave_runners) | k-Wave 1e-5 rel | 30 | 15 | 0.44 | ✅ |
 | `config, medium/transducer/microbubble properties` (test_config) | exact; signals 1e-7 | 134 | 5792 | 0.1 | ✅ |
 | `config.derived` (test_derived_settings) | float 1e-9 rel | 2 | 8 | 0 | ✅ |
 | `data` (test_data) | exact | 13 | 200 | 0 | ✅ |
@@ -192,16 +192,16 @@
 | `test_kwave_signal::test_filter_time_series_proteus_call_matches_matlab` | `backends.kwave (filter_time_series)` | float 1e-9 rel | 4 | 1e-09 | 3.1e-15 (test_kwave_signal:115) | 3.1e-06 | ✅ |
 | `test_kwave_signal::test_get_win_tukey_matches_matlab` | `backends.kwave (filter_time_series)` | float 1e-9 rel | 28 | rtol 1e-09, atol 1e-15 | 5.6e-17 abs (5.6e-17 × max) | 7e-07 | ✅ |
 | `test_kwave_signal::test_kgrid_k_max_matches_matlab` | `backends.kwave (filter_time_series)` | float 1e-9 rel | 4 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_cpp_input_file_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_cpp_sensor_data_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.3e-06 (test_kwave_tracer:111) | 0.41 | ✅ |
-| `test_kwave_tracer::test_legacy_api_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0.0038 (test_kwave_tracer:182) | 3.8e+02 | skipped |
-| `test_kwave_tracer::test_masks_are_asymmetric` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_matlab_3dc_ignores_alpha_mode` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0 (test_kwave_tracer:132) | 0 | ✅ (2 skipped) |
-| `test_kwave_tracer::test_matlab_find_matches_engine` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_python_backend_matches_matlab` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.9e-06 (test_kwave_tracer:117) | 0.44 | ✅ |
-| `test_kwave_tracer::test_unscaled_cpp_source_is_wrong` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_wrong_sensor_row_order_is_detected` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
-| `test_kwave_tracer::test_wrong_source_row_order_is_detected` | `backends.kwave (tracer)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_cpp_input_file_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_cpp_sensor_data_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.3e-06 (test_kwave_runners:111) | 0.41 | ✅ |
+| `test_kwave_runners::test_legacy_api_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0.0038 (test_kwave_runners:182) | 3.8e+02 | skipped |
+| `test_kwave_runners::test_masks_are_asymmetric` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_matlab_3dc_ignores_alpha_mode` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 1e-05 | 0 (test_kwave_runners:132) | 0 | ✅ (2 skipped) |
+| `test_kwave_runners::test_matlab_find_matches_engine` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_python_backend_matches_matlab` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | 2e-05 | 8.9e-06 (test_kwave_runners:117) | 0.44 | ✅ |
+| `test_kwave_runners::test_unscaled_cpp_source_is_wrong` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_wrong_sensor_row_order_is_detected` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
+| `test_kwave_runners::test_wrong_source_row_order_is_detected` | `backends.kwave (tiny cases)` | k-Wave 1e-5 rel | 3 | — | no recorded comparison | — | ✅ |
 | `test_main_pressure_field::test_main_pressure_field` | `acoustic.main (main_pressure_field)` | k-Wave 1e-5 rel | 2 | 1e-05 | 6.7e-07 (pressure map xy p_min, × max) | 0.067 | ✅ |
 | `test_main_rf::test_jobs_equal_main_rf` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max (D-24) | 2 | 1.4 | 0.054 (jobs vs main_RF) | 0.039 | ✅ |
 | `test_main_rf::test_main_rf_curved_and_pulse_inversion` | `acoustic.main (main_RF), jobs` | end-to-end RF 1e-3 × max (D-24) | 3 | 0.001 | 0.00028 (bubble echoes in the RF, × max (D-24)) | 0.28 | ✅ |

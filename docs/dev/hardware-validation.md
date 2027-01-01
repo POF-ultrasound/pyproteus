@@ -1,4 +1,4 @@
-# Hardware validation (M5 piece D)
+# Hardware validation
 
 One script, `tools/validate_install.py`, checks an install on any machine: it reports the platform and the
 k-Wave binary, then runs a small case through the real command line (about 2 minutes on a laptop CPU) and
@@ -30,12 +30,9 @@ not interrupt (the run finished too fast on a very fast machine).
 
 ## Install (all platforms)
 
-`<branch>` is `main` once the piece D PR is merged, until then the PR's branch `claude/hardware-validation-d50a3c`.
-
 ```bash
 git clone https://github.com/POF-ultrasound/pyproteus.git
 cd pyproteus
-git checkout <branch>
 conda env create -f environment.yml
 conda activate pyproteus
 pip install -e .
@@ -51,7 +48,7 @@ python -c "import cupy; print(cupy.cuda.runtime.getDeviceCount(), cupy.cuda.runt
 ## macOS arm64 (done here, CPU)
 
 ```bash
-sh tools/tracer_bullet/setup_libs.sh        # once: libraries of the bundled macOS k-Wave binary (or: brew install fftw hdf5 zlib libomp)
+sh tools/kwave_binaries/setup_macos.sh        # once: libraries of the bundled macOS k-Wave binary (or: brew install fftw hdf5 zlib libomp)
 python tools/validate_install.py
 ```
 
@@ -60,7 +57,6 @@ python tools/validate_install.py
 ```powershell
 git clone https://github.com/POF-ultrasound/pyproteus.git
 cd pyproteus
-git checkout <branch>
 conda env create -f environment.yml
 conda activate pyproteus
 pip install -e .
@@ -89,21 +85,20 @@ Add the `nvidia-smi` output to the mail.
 
 ```bash
 git clone https://github.com/POF-ultrasound/pyproteus.git && cd pyproteus
-git checkout <branch>
 conda env create -f environment.yml && conda activate pyproteus
 pip install -e .
-sh tools/m3/setup_linux_libs.sh             # once: HDF5/CUDA libraries of k-wave-python's Linux binaries (B-188); the script says in its first row whether the bundled binary starts
+sh tools/kwave_binaries/setup_linux.sh             # once: HDF5/CUDA libraries of k-wave-python's Linux binaries (B-188); the script says in its first row whether the bundled binary starts
 python tools/validate_install.py
 tar czf validation_linux_cpu.tgz pyproteus_validation_$(hostname)/validation_report.* pyproteus_validation_$(hostname)/logs
 ```
 
-The script uses `tools/m3/bin` by itself when the bundled binary does not start (the environment row says
+The script uses `tools/kwave_binaries/bin/linux` by itself when the bundled binary does not start (the environment row says
 which it used). The Linux binaries need glibc ≥ 2.35 (Ubuntu 22.04 or newer).
 
 ## Linux, CUDA
 
 ```bash
-# as Linux CPU (run setup_linux_libs.sh: the CUDA binary needs its CUDA 13 libraries), then
+# as Linux CPU (run setup_linux.sh: the CUDA binary needs its CUDA 13 libraries), then
 pip install cupy-cuda12x
 nvidia-smi
 python tools/validate_install.py --gpu on
@@ -111,7 +106,7 @@ tar czf validation_linux_cuda.tgz pyproteus_validation_$(hostname)/validation_re
 ```
 
 The CUDA k-Wave binary needs an NVIDIA driver ≥ 580 (CUDA 13 runtime libraries come from
-`setup_linux_libs.sh`). With two or more GPUs the report has an extra row with all of them (one worker per GPU).
+`setup_linux.sh`). With two or more GPUs the report has an extra row with all of them (one worker per GPU).
 
 ## Cluster (Quadro RTX 6000, the pyproteus dev env already there)
 
@@ -120,14 +115,14 @@ On a GPU node (interactive; adapt the allocation line to your scheduler):
 ```bash
 srun --gres=gpu:1 --cpus-per-task=8 --mem=32G --time=00:30:00 --pty bash   # or whatever gives you one GPU node
 conda activate pyproteus
-cd pyproteus && git fetch origin && git checkout <branch> && git pull
+cd pyproteus && git pull
 pip install -e .
-sh tools/m3/setup_linux_libs.sh             # once, if not done in M3
+sh tools/kwave_binaries/setup_linux.sh             # once, if not done in M3
 python tools/validate_install.py --gpu on --workers 2
 tar czf validation_cluster.tgz pyproteus_validation_$(hostname)/validation_report.* pyproteus_validation_$(hostname)/logs
 ```
 
-Optionally the real-size check (M3 medium case, CuPy vs CPU 6.2e-7 earlier): `tools/m3/gpu_medium_case.py`
+Optionally the real-size check (M3 medium case, CuPy vs CPU 6.2e-7 earlier): `tools/validation/gpu_medium_case.py`
 (see its docstring). Not needed for this piece.
 
 ## Results (fill in)

@@ -26,7 +26,7 @@ Hybrid pipeline, 1 frame, 2 pulses. Largest RF difference divided by the largest
 | Mouse-brain arteriole | 8.0e-7 | 4.7e-7 |
 | Pipe | 6.7e-7 | 7.0e-7 |
 
-Cases: [v1-real-data.md](dev/v1-real-data.md). Redo: `tools/v1/bundle.py`, `pyproteus run`, `tools/v1/compare_rf.py`.
+Cases: [real-data.md](dev/real-data.md). Redo: `tools/real_data/bundle.py`, `pyproteus run`, `tools/real_data/compare_rf.py`.
 
 ## Part I Fig. 10: hybrid against full
 
@@ -60,8 +60,8 @@ delay (table above; also on a λ/2 grid: 14.7 against 14.6 %, 19.5 ns in both), 
 
 Settings are the paper's (blood 1584 m/s, 1060 kg/m³; λ/8). With the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³) the numbers
 are the same within 0.2 percentage points. The published grid is deeper (1024 against 640 points), and the values depend on the random draws of tissue and
-bubbles. Data: [fig10.json](dev/figures/fig10.json). Redo: `tools/v1/figures/bundle.py fig10`, `pyproteus run`,
-`tools/v1/figures/fig10.py <bundle>`.
+bubbles. Data: [fig10.json](dev/figures/fig10.json). Redo: `tools/paper_figures/bundle.py fig10`, `pyproteus run`,
+`tools/paper_figures/fig10.py <bundle>`.
 
 ## Part I Fig. 9: run times
 
@@ -76,12 +76,12 @@ number of time steps is not given, so it is inferred from the depth.
 
 (a) Whole runs on the shared node took 1.2–5.6× their best-case estimate. (b) Estimates for more frames. Data:
 [fig9_bench.json](dev/figures/fig9_bench.json). Redo: `tools/bench/fig9_bench.py` on the GPU, then
-`python tools/v1/figures/runtimes.py --bench docs/dev/figures/fig9_bench.json`.
+`python tools/paper_figures/runtimes.py --bench docs/dev/figures/fig9_bench.json`.
 
 ## Images: Part I Fig. 11, Part II Fig. 4
 
 Run with the published settings as far as the papers state them; what is assumed is listed in
-[v1-paper-figure.md](dev/v1-paper-figure.md). The comparison with the published images is by eye. The bubble positions
+[paper-figures.md](dev/paper-figures.md). The comparison with the published images is by eye. The bubble positions
 are our own random draw.
 
 ![Fig. 11 brain](dev/figures/fig11_brain.png)
@@ -100,5 +100,5 @@ In both, the brightest echo is within 0.12 mm of a bubble. The images end where 
 **Part II Fig. 4**, renal tree at 52 mm: P4-1, 2.5 MHz, 200 kPa, 2 % inhomogeneity, amplitude modulation, λ/8; all images on one 60 dB scale.
 The brightest echo is within 0.5 mm of a bubble (the wavelength is 0.6 mm). Monodisperse bubbles (2.14 µm) give a peak 7 dB above the polydisperse ones, with 10 and with 1000 bubbles.
 
-Redo: `tools/v1/figures/bundle.py fig11_brain`, `fig11_renal` or `p2_fig4`, `pyproteus run`,
-`tools/v1/figures/images.py <bundle>`.
+Redo: `tools/paper_figures/bundle.py fig11_brain`, `fig11_renal` or `p2_fig4`, `pyproteus run`,
+`tools/paper_figures/images.py <bundle>`.

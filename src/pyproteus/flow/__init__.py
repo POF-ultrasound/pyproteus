@@ -1,4 +1,4 @@
-"""Flow module (M4): PROTEUS streamline path and the general mesh-flow engine.
+"""Flow module: PROTEUS streamline path and the general mesh-flow engine.
 
 PROTEUS path: grid flow data, random draws, :func:`generate_streamlines` and the
 inlet preprocessing (ports of ``streamline-module``). General flow (D-33..D-38):
