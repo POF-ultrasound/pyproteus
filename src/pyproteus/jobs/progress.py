@@ -19,7 +19,8 @@ run (unlike opening the HDF5 files, which can block their writer). Example::
 
 ``updated_utc`` moves at least every :data:`HEARTBEAT_S` seconds. A run that was killed cannot
 write its end: its file stays ``running`` with an old time, which :func:`read_progress` reports
-as ``state = "lost"``. ``frames.left_s`` is null until this run has finished a frame.
+as ``state = "lost"``. ``frames.left_s`` is null until this run has finished a frame,
+and while a frame takes longer than expected.
 """
 
 from __future__ import annotations
@@ -89,6 +90,12 @@ def _read(path: Path) -> dict[str, Any] | None:
 def worker_progress(run_dir: str | os.PathLike[str], index: int) -> Path:
     """The file in which worker process ``index`` reports to the parent."""
     return Path(run_dir) / "cache" / f"progress_{index}.json"
+
+
+def _error_text(exc: BaseException) -> str:
+    """The message, shortened in the middle: k-Wave's table is long and the cause comes last."""
+    text = f"{type(exc).__name__}: {exc}"
+    return text if len(text) <= 5000 else f"{text[:1000]}\n[...]\n{text[-4000:]}"
 
 
 class _Ticker:
@@ -183,7 +190,8 @@ class ProgressFile(_Ticker):
         self._tick()  # the last counts of the stage that ends
         files = [worker_progress(self.path.parent, i) for i in range(workers)]
         for f in files:
-            f.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):  # open elsewhere (Windows)
+                f.unlink(missing_ok=True)
         with self._lock:
             self._state["stage"] = name
             self._own = {}
@@ -214,7 +222,7 @@ class ProgressFile(_Ticker):
             elif isinstance(exc, KeyboardInterrupt):
                 self._state["state"] = "stopped"
             else:
-                self._state.update(state="failed", error=f"{type(exc).__name__}: {exc}"[:4000])
+                self._state.update(state="failed", error=_error_text(exc))
         self._publish(force=True)
 
     # ------------------------------------------------------------- the file's side
@@ -231,14 +239,18 @@ class ProgressFile(_Ticker):
                 return
             frames, now = self._state["frames"], time.monotonic()
             done = self._skipped + sum(int(r.get("frames_done") or 0) for r in reports)
+            done = min(done, frames["total"])
             if done > frames["done"]:  # a worker file that cannot be read now does not count back
                 frames["done"], self._t_last = done, now
             new = frames["done"] - self._skipped
-            todo = frames["total"] - self._skipped
+            left = None
             if new:
-                per_frame = (self._t_last - self._t_frames) / new
-                left = per_frame * (todo - new) - (now - self._t_last)
-                frames["left_s"] = math.ceil(max(left, 0.0)) if new < todo else None
+                # workers finish their frames side by side: count rounds of one frame each
+                n = len(reports)
+                per_round = (self._t_last - self._t_frames) / math.ceil(new / n)
+                rounds = math.ceil((frames["total"] - frames["done"]) / n)
+                left = math.ceil(per_round * rounds - (now - self._t_last))
+            frames["left_s"] = left if left is not None and left > 0 else None  # None: overdue
 
     def _publish(self, force: bool = False) -> None:
         with self._lock:

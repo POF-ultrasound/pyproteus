@@ -126,10 +126,12 @@ def show(console: Any = None) -> Iterator[Callable[[dict[str, Any]], None]]:
     """
     from rich.console import Console
 
-    console = console or Console(stderr=True)
-    if not console.is_terminal:
-        yield _Lines(lambda text: print(text, file=sys.stderr, flush=True))
-        return
+    lines = _Lines(lambda text: print(text, file=sys.stderr, flush=True))
+    if console is None:
+        console = Console(stderr=True)
+        if not sys.stderr.isatty() or console.is_dumb_terminal:  # FORCE_COLOR makes no terminal
+            yield lines
+            return
     from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn
 
     bars = Progress(
@@ -141,7 +143,11 @@ def show(console: Any = None) -> Iterator[Callable[[dict[str, Any]], None]]:
         transient=True,
         redirect_stdout=sys.stdout.isatty(),  # a piped stdout stays what the command prints
     )
-    bars.start()
+    try:
+        bars.start()
+    except Exception:
+        yield lines
+        return
     try:
         yield _Bars(bars)
     finally:

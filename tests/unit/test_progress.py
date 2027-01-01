@@ -128,6 +128,34 @@ def test_counted_steps_hide_the_inner_runs(events) -> None:
     assert progress.listening()
 
 
+def test_two_threads_do_not_mix() -> None:
+    """Two runs in one process: each listener gets its own updates, none is left behind."""
+    seen: dict[str, list] = {"a": [], "b": []}
+    a_in, b_in, a_out = (threading.Event() for _ in range(3))
+
+    def a() -> None:
+        with progress.listen(seen["a"].append):
+            a_in.set()
+            b_in.wait(20)
+            progress.update(frames_done=1)
+        a_out.set()
+
+    def b() -> None:
+        a_in.wait(20)
+        with progress.listen(seen["b"].append):
+            b_in.set()
+            a_out.wait(20)
+            progress.update(frames_done=2)
+
+    threads = [threading.Thread(target=f) for f in (a, b)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert seen == {"a": [{"frames_done": 1}], "b": [{"frames_done": 2}]}
+    assert not progress.listening()
+
+
 # --------------------------------------------------------------------- progress.json
 
 
@@ -210,6 +238,37 @@ def test_how_a_run_ends(tmp_path, exc, state, error) -> None:
     assert s["error"] is None if error is None else error in s["error"]
 
 
+def test_long_error_keeps_its_cause(tmp_path) -> None:
+    with (
+        pytest.raises(RuntimeError),
+        jp.ProgressFile(tmp_path / "progress.json", mode="rf", total=1),
+    ):
+        raise RuntimeError("k-Wave binary failed (1)\n" + "│ 5% │\n" * 5000 + "Not enough memory")
+    error = read_progress(tmp_path)["error"]
+    assert error.startswith("RuntimeError: k-Wave binary failed (1)")
+    assert error.endswith("Not enough memory") and len(error) < 6000
+
+
+@pytest.mark.parametrize(
+    ("workers", "done", "since_last", "left"),
+    [(1, 2, 0, 300), (1, 2, 20, 280), (4, 1, 0, 200), (4, 4, 0, 100), (1, 2, 400, None),
+     (1, 8, 0, None)],
+)  # fmt: skip
+def test_time_left(tmp_path, monkeypatch, workers, done, since_last, left) -> None:
+    """8 frames, the last of ``done`` finished 100 s after the start."""
+    now = [0.0]
+    monkeypatch.setattr(jp.time, "monotonic", lambda: now[0])
+    (tmp_path / "cache").mkdir()
+    f = jp.ProgressFile(tmp_path / "progress.json", mode="rf", total=8)
+    f.stage("frames", workers=workers)
+    now[0] = 100.0
+    jp.worker_progress(tmp_path, 0).write_text(json.dumps({"frames_done": done}))
+    f._tick()
+    now[0] += since_last
+    f._tick()
+    assert read_progress(tmp_path)["frames"]["left_s"] == left
+
+
 def test_killed_run_is_lost(tmp_path) -> None:
     f = tmp_path / "progress.json"
     assert read_progress(tmp_path) is None
@@ -269,7 +328,8 @@ def test_describe() -> None:
     ]  # fmt: skip
 
 
-def test_lines_without_a_terminal(capsys) -> None:
+def test_lines_without_a_terminal(capsys, monkeypatch) -> None:
+    monkeypatch.setenv("FORCE_COLOR", "1")  # set by many CI and batch systems
     with live.show() as on_progress:
         on_progress(_state(workers=[{"step": None}]))  # nothing to say yet
         on_progress(_state())

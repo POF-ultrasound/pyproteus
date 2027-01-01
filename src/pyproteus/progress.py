@@ -21,37 +21,36 @@ from __future__ import annotations
 import contextlib
 import threading
 from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from typing import Any
 
 __all__ = ["Listener", "counted", "listen", "listening", "update"]
 
 Listener = Callable[[dict[str, Any]], None]
 
-# Per process, not per thread: self-sense runs report from a thread pool.
-_listener: Listener | None = None
-_muted = False
+# Per thread (a new thread starts without one), so that runs in two threads do not mix.
+_listener: ContextVar[Listener | None] = ContextVar("pyproteus_progress", default=None)
 
 
 def listening() -> bool:
     """Whether an update reaches anyone (k-Wave's output is only followed then)."""
-    return _listener is not None and not _muted
+    return _listener.get() is not None
 
 
 @contextlib.contextmanager
 def listen(fn: Listener) -> Iterator[None]:
-    """Send the updates of this process to ``fn`` (called from any thread) inside the block."""
-    global _listener
-    old, _listener = _listener, fn
+    """Send the updates of this thread to ``fn`` inside the block."""
+    token = _listener.set(fn)
     try:
         yield
     finally:
-        _listener = old
+        _listener.reset(token)
 
 
 def update(**fields: Any) -> None:
     """Report the given fields (see the module docstring)."""
-    fn = _listener
-    if fn is None or _muted:
+    fn = _listener.get()
+    if fn is None:
         return
     if "step" in fields:
         fields = {"percent": None, "step_left_s": None, **fields}
@@ -61,10 +60,10 @@ def update(**fields: Any) -> None:
 @contextlib.contextmanager
 def counted(step: str, total: int) -> Iterator[Callable[[], None]]:
     """A step made of ``total`` similar runs, maybe several at a time: call the yielded function
-    after each. The runs' own updates are dropped meanwhile (they would overwrite each other)."""
-    global _muted
-    fn = _listener
-    if fn is None or _muted:
+    after each, from any thread. The runs' own updates are dropped meanwhile (they would
+    overwrite each other)."""
+    fn = _listener.get()
+    if fn is None:
         yield lambda: None
         return
     lock = threading.Lock()
@@ -77,8 +76,8 @@ def counted(step: str, total: int) -> Iterator[Callable[[], None]]:
             fn({"percent": 100.0 * done / max(total, 1)})
 
     fn({"step": step, "percent": 0.0, "step_left_s": None})
-    _muted = True
+    token = _listener.set(None)  # threads of a pool have none anyway
     try:
         yield tick
     finally:
-        _muted = False
+        _listener.reset(token)
