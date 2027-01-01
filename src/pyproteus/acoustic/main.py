@@ -35,6 +35,7 @@ from typing import Any
 import h5py
 import numpy as np
 
+from pyproteus import progress
 from pyproteus.backends.kwave import KGrid
 from pyproteus.config.compat import Compat, compat_mode, get_compat, resolve
 from pyproteus.config.models import Settings
@@ -349,6 +350,7 @@ def _prepare_rf_run(
     first: list[SensorRecording] = []
     for i, pulse in enumerate(sequence):
         say(f"Simulating transmit wave ({pulse}).")
+        progress.update(step=f"transmit pulse {i + 1} of {len(sequence)}")
         src = define_source_transducer(
             prep.transducer,
             _with_seq_pulse(prep.transmit, pulse),
@@ -407,6 +409,7 @@ def _simulate_frame(run: RFRun, frame: int) -> tuple[list[np.ndarray], list[dict
     tree = read_frame_tree(gt, frame, n_frames)
     rf, mbs = [], []
     for k in range(len(run.setup.sequence)):
+        progress.update(step="bubbles", pulse=k + 1, pulses=len(run.setup.sequence))
         mb = load_microbubbles(gt, frame, k + 1, s.Geometry, n_frames, frame_tree=tree)
         sensor_frame, w_frame, mb, max_dist = define_sensor_MB(grid, mb)
         run.run_param["max_dist"] = max_dist
@@ -664,6 +667,7 @@ def _pressure_field(
     mask[:, :, iz] = True
     mask[:, iy, :] = True
     sensor = Sensor(mask=mask, record=("p_max", "p_min"))
+    progress.update(step="pressure field")
     sd = run_simulation(
         prep.run_param,
         prep.kgrid,

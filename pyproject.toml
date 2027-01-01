@@ -28,6 +28,7 @@ dependencies = [
     "pydantic>=2.5",
     "pooch>=1.8",
     "typer>=0.12",
+    "rich>=13",  # progress bars (typer needs it too)
     # Pinned exactly: the k-Wave adapter depends on its row order and source scaling.
     "k-wave-python==0.6.2",
 ]

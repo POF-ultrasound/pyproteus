@@ -9,6 +9,7 @@ group of CPU cores), and :func:`merge` joins the per-process RF files into
 
 from .folder import RunFolder, part_name
 from .model import Job, Mode, RunResult, partition, plan
+from .progress import read_progress
 from .runner import merge, run
 
 __all__ = [
@@ -20,5 +21,6 @@ __all__ = [
     "part_name",
     "partition",
     "plan",
+    "read_progress",
     "run",
 ]

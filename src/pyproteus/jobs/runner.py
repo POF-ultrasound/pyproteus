@@ -8,11 +8,12 @@ import os
 import pickle
 import shutil
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from os import PathLike
 from pathlib import Path
 from typing import Any
 
+from pyproteus import progress
 from pyproteus.config import complete_settings
 from pyproteus.config.compat import check_compat, get_compat, resolve
 from pyproteus.config.models import Settings
@@ -21,6 +22,7 @@ from pyproteus.io.groundtruth import GroundTruth, resolve_ground_truth_h5, write
 from .executor import WorkerSpec, host_record, run_workers
 from .folder import RunFolder, ground_truth_fingerprint, part_name
 from .model import Job, Mode, RunResult, partition, plan
+from .progress import ProgressFile
 
 __all__ = ["merge", "run", "run_chunk"]
 
@@ -272,7 +274,8 @@ def run_chunk(spec: WorkerSpec, report: dict[str, float], run: Any = None) -> No
         "device": spec.device,
         "threads": spec.threads,
     }
-    for frame in spec.frames:
+    for i, frame in enumerate(spec.frames):
+        progress.update(frames_done=i, frame=frame)
         if frame in done:
             continue
         t0 = time.perf_counter()
@@ -282,6 +285,7 @@ def run_chunk(spec: WorkerSpec, report: dict[str, float], run: Any = None) -> No
         writer.write_frame(frame, rf, run.prep.grid.dt, mbs, attrs=attrs)
         report[str(frame)] = elapsed
         rd.log(f"worker {spec.index}: frame {frame} done in {elapsed:.2f} s -> {spec.part}")
+    progress.update(frames_done=len(spec.frames), frame=None, step="done")
 
 
 def _quarantine_unreadable(rd: RunFolder, log: Any) -> None:
@@ -366,6 +370,7 @@ def run(
     pml_rounding: str | None = None,
     compat: str | None = None,
     verbose: bool = False,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> RunResult:
     """Run a simulation as jobs in the run folder ``run_dir`` (D-40); resumable.
 
@@ -399,6 +404,10 @@ def run(
     those of :func:`~pyproteus.acoustic.main_RF`; ``compat`` (D-41) overrides
     ``Settings.compat`` and is stored with the run's settings, and the medium
     stream is the mode's (``MatlabRNG(seed)`` under ``"matlab"``).
+
+    While it computes, the run keeps ``progress.json`` current (stage, step, k-Wave's
+    percentage, frames, time left; :mod:`pyproteus.jobs.progress`); ``on_progress`` gets the
+    same dictionary about once per second, from another thread.
     """
     t_start = time.perf_counter()
     if mode not in ("rf", "pressure_field"):
@@ -441,7 +450,9 @@ def run(
     }
     if mode == "pressure_field":
         common["binary_env"] = binary_env
-        return _run_pressure_field(rd, raw, jobs, seed, common, pml_rounding, resume, t_start, log)
+        return _run_pressure_field(
+            rd, raw, jobs, seed, common, pml_rounding, resume, t_start, log, on_progress
+        )
 
     from pyproteus.acoustic.setup import setup_run
 
@@ -492,57 +503,65 @@ def run(
     if skipped:
         log(f"resume: {len(skipped)} frame(s) already written, {len(todo)} to compute")
     timing: dict[str, Any] = {"workers": n_proc, "devices": devices, "jobs": {}}
-    if todo:
-        t0 = time.perf_counter()
-        frames = [j.frame for j in todo]
-        key = _context_key(rd, identity, gt_path)
-        shared = _shared_stage(
-            rd, setup, frames, seed=seed, key=key, options=options, runtime=runtime, say=log
-        )
-        timing["shared_s"] = time.perf_counter() - t0
-
-        n_frames = shared.n_frames
-        chunks = partition(todo, n_proc)
-        threads = threads_per_worker
-        in_process = len(chunks) == 1 and devices is None
-        if threads is None and not in_process:
-            threads = max(1, _cpu_count() // len(chunks))
-        timing["threads"] = threads
-        record = {
-            "file": {"seed": seed, "versions": _versions(), "ground_truth": gt_fp},
-            "job": {"seed": seed},
-        }
-        specs = [
-            WorkerSpec(
-                index=i,
-                run_dir=str(rd.root),
-                frames=[j.frame for j in chunk],
-                part=part_name(chunk[0].frame, chunk[-1].frame, n_frames),
-                device=None if devices is None else devices[i % len(devices)],
-                threads=threads,
-                record=record,
-            )
-            for i, chunk in enumerate(chunks)
-        ]
-        t0 = time.perf_counter()
-        if in_process:
-            report: dict[str, float] = {}
-            if threads is not None:
-                shared.num_threads = threads
-            run_chunk(specs[0], report, run=shared)
-            timing["jobs"] = report
-        else:
-            log(f"starting {len(specs)} worker process(es), {threads} thread(s) each")
-            for r in run_workers(specs):
-                timing["jobs"].update(r.get("frames", {}))
-        timing["jobs_s"] = time.perf_counter() - t0
-
-    completed = [j for j in todo if str(j.frame) in timing["jobs"]]
     output = None
-    if merge_parts and len(rd.completed_frames() & {j.frame for j in jobs}) == len(jobs):
-        t0 = time.perf_counter()
-        output = merge(rd.root, keep_parts=keep_parts)
-        timing["merge_s"] = time.perf_counter() - t0
+    with ProgressFile(
+        rd.progress_file, mode=mode, total=len(jobs), done=len(skipped), callback=on_progress
+    ) as live:
+        if todo:
+            live.stage("shared")
+            progress.update(step="grid and medium")
+            t0 = time.perf_counter()
+            frames = [j.frame for j in todo]
+            key = _context_key(rd, identity, gt_path)
+            shared = _shared_stage(
+                rd, setup, frames, seed=seed, key=key, options=options, runtime=runtime, say=log
+            )
+            timing["shared_s"] = time.perf_counter() - t0
+
+            n_frames = shared.n_frames
+            chunks = partition(todo, n_proc)
+            threads = threads_per_worker
+            in_process = len(chunks) == 1 and devices is None
+            if threads is None and not in_process:
+                threads = max(1, _cpu_count() // len(chunks))
+            timing["threads"] = threads
+            record = {
+                "file": {"seed": seed, "versions": _versions(), "ground_truth": gt_fp},
+                "job": {"seed": seed},
+            }
+            specs = [
+                WorkerSpec(
+                    index=i,
+                    run_dir=str(rd.root),
+                    frames=[j.frame for j in chunk],
+                    part=part_name(chunk[0].frame, chunk[-1].frame, n_frames),
+                    device=None if devices is None else devices[i % len(devices)],
+                    threads=threads,
+                    record=record,
+                )
+                for i, chunk in enumerate(chunks)
+            ]
+            t0 = time.perf_counter()
+            if in_process:
+                report: dict[str, float] = {}
+                live.stage("frames")
+                if threads is not None:
+                    shared.num_threads = threads
+                run_chunk(specs[0], report, run=shared)
+                timing["jobs"] = report
+            else:
+                log(f"starting {len(specs)} worker process(es), {threads} thread(s) each")
+                live.stage("frames", workers=len(specs))
+                for r in run_workers(specs):
+                    timing["jobs"].update(r.get("frames", {}))
+            timing["jobs_s"] = time.perf_counter() - t0
+
+        completed = [j for j in todo if str(j.frame) in timing["jobs"]]
+        if merge_parts and len(rd.completed_frames() & {j.frame for j in jobs}) == len(jobs):
+            t0 = time.perf_counter()
+            live.stage("merge")
+            output = merge(rd.root, keep_parts=keep_parts)
+            timing["merge_s"] = time.perf_counter() - t0
     timing["total_s"] = time.perf_counter() - t_start
     rd.append_timing({"mode": mode, **timing})
     log(
@@ -571,6 +590,7 @@ def _run_pressure_field(
     resume: bool,
     t_start: float,
     log: Any,
+    on_progress: Callable[[dict[str, Any]], None] | None,
 ) -> RunResult:
     from pyproteus.acoustic.main import main_pressure_field
     from pyproteus.numerics import make_rng
@@ -581,10 +601,16 @@ def _run_pressure_field(
     rd.write_settings(settings)
     rd.write_manifest({"mode": "pressure_field", "seed": seed, "versions": _versions()})
     t0 = time.perf_counter()
-    main_pressure_field(
-        settings, rd.root, rng=make_rng(seed, resolve("rng", None, get_compat(settings.compat))),
-        pml_rounding=pml_rounding, **common,
-    )  # fmt: skip
+    with ProgressFile(
+        rd.progress_file, mode="pressure_field", total=len(jobs), callback=on_progress
+    ) as live:
+        live.stage("pressure_field")
+        progress.update(step="grid and medium")
+        main_pressure_field(
+            settings, rd.root,
+            rng=make_rng(seed, resolve("rng", None, get_compat(settings.compat))),
+            pml_rounding=pml_rounding, **common,
+        )  # fmt: skip
     timing = {"jobs": {"pressure_field": time.perf_counter() - t0}}
     timing["total_s"] = time.perf_counter() - t_start
     rd.append_timing({"mode": "pressure_field", **timing})

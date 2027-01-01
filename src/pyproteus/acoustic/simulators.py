@@ -30,6 +30,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from pyproteus import progress
 from pyproteus.backends.kwave import KGrid
 from pyproteus.config.compat import resolve
 from pyproteus.numerics import ind2sub
@@ -157,7 +158,8 @@ def hybrid_simulator(
         n_trans = np.asarray(sensor_mask_idx_trans).size
         return {"p": np.zeros((n_trans, _nt(tr[2], dt)), dtype=real_dtype(sensed_p.dtype))}
 
-    for _ in range(n_interactions):
+    for i in range(n_interactions):
+        progress.update(step=f"bubble interaction {i + 1} of {n_interactions}")
         nt2 = _nt(_t_end_2(rp, c0), dt)
         bubble_grid = SimpleNamespace(dt=dt, k_max=k_max, Nt=nt2)
         ms = _mass_source(
@@ -181,6 +183,7 @@ def hybrid_simulator(
             )
         sensed_p[:, :nt1] = p[:, :nt1] + sensed_p_1iter
 
+    progress.update(step="bubble echoes")
     nt3 = _nt(tr[2], dt)
     receive_grid = SimpleNamespace(dt=dt, k_max=k_max, Nt=nt3)
     ms = _mass_source(sensed_p, mb, receive_grid, Medium, Microbubble, Transmit, step_control, rp)
@@ -271,7 +274,8 @@ def full_simulator(
     sensed_p = np.asarray(sensed_p)
     if not sensed_p.shape[0]:  # no bubble in the grid: only the receive run is needed (B-331)
         n_interactions = 0
-    for _ in range(n_interactions):
+    for i in range(n_interactions):
+        progress.update(step=f"bubble interaction {i + 1} of {n_interactions}")
         kgrid = dataclasses.replace(kgrid, Nt=_nt(_t_end_2(run_param, c0), kgrid.dt))
         ms = _mass_source(
             sensed_p, mb, kgrid, Medium, Microbubble, Transmit, step_control, run_param
@@ -301,6 +305,7 @@ def full_simulator(
         # MATLAB single - double: the double operand is cast to single first
         sensed_p = sensed - ss.astype(sensed.dtype)
 
+    progress.update(step="bubble echoes")
     kgrid = dataclasses.replace(kgrid, Nt=_nt(tr[2], kgrid.dt))
     ms = _mass_source(sensed_p, mb, kgrid, Medium, Microbubble, Transmit, step_control, run_param)
     source = update_source(source_transducer, ms, weights_t, sensor_mask_idx_frame, grid, medium)

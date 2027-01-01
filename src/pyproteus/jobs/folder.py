@@ -11,6 +11,7 @@
         pressure_maps.h5      mode="pressure_field"
         run.log               one line per event, from every process
         timing.json           seconds per stage and per job, one entry per call of run()
+        progress.json         what the run is doing now (:mod:`pyproteus.jobs.progress`, D-48)
         cache/                shared stage: context.pkl, medium.h5, worker reports,
                               recording/ (first k-Wave run per pulse, read by the workers)
 
@@ -88,6 +89,7 @@ class RunFolder:
     pressure_maps = property(lambda self: self.root / "pressure_maps.h5")
     log_file = property(lambda self: self.root / "run.log")
     timing_file = property(lambda self: self.root / "timing.json")
+    progress_file = property(lambda self: self.root / "progress.json")
     cache = property(lambda self: self.root / "cache")
     context = property(lambda self: self.root / "cache" / "context.pkl")
     recording = property(lambda self: self.root / "cache" / "recording")
@@ -113,7 +115,7 @@ class RunFolder:
 
     def clean(self) -> None:
         """Remove the outputs of earlier runs (RF files, pressure maps, cache, timing)."""
-        for path in [*self.rf_files(), self.pressure_maps, self.timing_file]:
+        for path in [*self.rf_files(), self.pressure_maps, self.timing_file, self.progress_file]:
             path.unlink(missing_ok=True)
         shutil.rmtree(self.cache, ignore_errors=True)
 
