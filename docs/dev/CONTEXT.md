@@ -33,6 +33,7 @@ Read this file instead of the full docs (`CLAUDE.md`, always loaded, has the bin
 - D-39 Non-periodic series start at series start + warm-up; hand-given inlets/outlets make other untagged faces walls; `cell_crossing` default on the PROTEUS grid (`ode23` = parity, explicit); CFD pressure → bubble `P0` later, opt-in.
 - D-43 Period detection: closing change vs neighbouring step changes, extrapolation as second opinion, warns when unsure (B-332); `generate_trajectories` warns on coarse series (> 25 % peak-speed change per stored step, B-334).
 - D-47 Compiled bubble solver (`microbubble.compiled`, Numba, extra `fast`), native default, same method and tolerances; toggle `SimulationParameters.BubbleSolver`; NumPy fallback. Core dependencies = what every run needs, the rest are extras.
+- D-45 Bubble echoes straight to the element surfaces (`acoustic.direct_receive`), native default, toggle `SimulationParameters.DirectReceive`; echo windows measured per bubble (`EchoTolerance`), any pulse. (D-44: docs site, PR #78.)
 - D-40 M5: TOML settings (JSON for machines, .mat via import-matlab), Typer CLI, one resumable run folder (settings.toml, ground_truth.h5, rf_<a>-<b>.h5 → rf.h5, log), estimate = exact memory + calibration-run time.
 - D-41 1.0 = parity confirmed (report from tests, real-data pipelines, one T-UFFC figure, notebooks per run mode); parity-only costly choices behind `compat="matlab"|"native"` (default matlab), tagged "drop in 1.1". 1.1 = native release: parity dropped, docs site, PyPI, paper.
 

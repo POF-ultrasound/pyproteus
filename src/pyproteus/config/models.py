@@ -497,6 +497,12 @@ class SimulationParameters(MatStruct):
     the available RAM; results do not depend on it. ``BubbleSolver`` (not in
     PROTEUS): ``"numba"`` (compiled) or ``"numpy"``, the same method; absent
     follows the compat mode (native: ``"numba"``).
+    ``DirectReceive`` (not in
+    PROTEUS): bubble echoes of the hybrid simulation computed straight at the
+    element surfaces (true) or through the transducer voxels (false); absent
+    follows the compat mode (native: direct). ``EchoTolerance``: largest part
+    of an echo as received (rms, relative to that echo) its time window may
+    leave out in the direct receive, absent = 3e-4.
     """
 
     IndependentVariable: str | None = None
@@ -515,6 +521,8 @@ class SimulationParameters(MatStruct):
     PMLmin: Double | None = None
     BubbleBlockSize: Double | None = None
     BubbleSolver: str | None = None
+    DirectReceive: Flag | None = None
+    EchoTolerance: Double | None = None
 
 
 _SimulationParameters = SimulationParameters

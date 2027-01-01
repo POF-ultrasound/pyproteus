@@ -73,6 +73,9 @@ OPTIONS: dict[str, tuple[Any, Any]] = {
     "exact_cpu_receive": (False, True),
     # bubble solver: NumPy arrays or compiled with Numba, the same method (D-47)
     "bubble_engine": ("numpy", "numba"),
+    # hybrid bubble echoes straight to the element surface, without transducer voxels (D-45);
+    # SimulationParameters.DirectReceive sets it in either mode
+    "direct_receive": (False, True),
     # PROTEUS-grid velocity: nearest voxel (+ cell_crossing) or trilinear (+ rk4_cfl), D-37, B-313
     "grid_velocity": ("nearest", "trilinear"),
 }

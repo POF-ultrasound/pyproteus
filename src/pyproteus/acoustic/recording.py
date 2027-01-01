@@ -118,7 +118,8 @@ class SensorRecording:
     def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         if self.path_mb is not None:  # on disk: the mapping is reopened by each process
-            state["mb"] = state["trans"] = None
+            state["mb"] = None
+            state["trans"] = None if self.path_trans is not None else self.trans
         return state
 
     @property
@@ -133,10 +134,9 @@ class SensorRecording:
             Path(self.path_mb),
             (self.mb_idx.size, self.nt_mb),
             self.dtype,  # type: ignore[arg-type]
-        ) and _npy_complete(
-            Path(self.path_trans),
-            (self.trans_idx.size, self.nt),
-            self.dtype,  # type: ignore[arg-type]
+        ) and (
+            self.path_trans is None  # dropped: not needed any more
+            or _npy_complete(Path(self.path_trans), (self.trans_idx.size, self.nt), self.dtype)
         )
 
     def _rows(self, which: str, pos: np.ndarray | None) -> np.ndarray:
@@ -168,6 +168,22 @@ class SensorRecording:
 
     # ------------------------------------------------------------------ use
 
+    def drop_transducer(self) -> None:
+        """Forget the transducer voxels (and delete their file): only the bubble rows are left."""
+        if self.path_trans is not None:
+            Path(self.path_trans).unlink(missing_ok=True)
+            self.path_trans = None
+        self.trans = np.empty((0, self.nt), dtype=self.dtype)
+        self.trans_idx = self.trans_idx[:0]
+
+    def transducer_rows(self, pos: np.ndarray) -> np.ndarray:
+        """Rows ``pos`` (ascending positions in ``trans_idx``) of the transducer pressure."""
+        return self._rows("trans", np.asarray(pos, dtype=np.int64))
+
+    def extract_bubbles(self, mask_idx_mb: Any, nt_mb: int) -> dict[str, np.ndarray]:
+        """The bubble part of :meth:`extract` (the transducer voxels are not read)."""
+        return self.extract([], mask_idx_mb, nt_mb)[0]
+
     def extract(
         self, mask_idx_trans: Any, mask_idx_mb: Any, nt_mb: int
     ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
@@ -190,6 +206,8 @@ class SensorRecording:
         if nt_mb < self.nt_mb:
             p_mb = np.ascontiguousarray(p_mb[:, :nt_mb])
         tr = np.unique(np.asarray(mask_idx_trans, dtype=np.int64).reshape(-1))
+        if tr.size == 0:
+            return {"p": p_mb}, {"p": np.empty((0, self.nt), dtype=self.dtype)}
         full = np.array_equal(tr, self.trans_idx)
         p_tr = self._rows("trans", None if full else _positions(self.trans_idx, tr))
         return {"p": p_mb}, {"p": p_tr}

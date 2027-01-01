@@ -314,7 +314,8 @@ def run(
             "--gridded-receive/--exact-receive",
             help="Round the receive distances to the time grid (default: on the CPU, off on "
             "the GPU and under --compat native, D-31). --exact-receive on the CPU gives the "
-            "GPU's result.",
+            "GPU's result. Either flag selects the voxel receive, also under --compat native "
+            "(where the direct receive is the default, D-45).",
         ),
     ] = None,
     geometries_path: _GEOMETRIES = None,

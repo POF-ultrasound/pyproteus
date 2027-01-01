@@ -2,6 +2,7 @@
 homogeneous propagation, RF synthesis, k-Wave sources and sensors, run setup, the
 hybrid and full simulators and the ``main_RF`` / ``main_pressure_field`` entry points."""
 
+from .direct_receive import direct_element_pressure, echo_windows
 from .full import SelfSenseCache, compute_self_sense_pressure, update_source
 from .grid import PML, Grid, define_grid, largest_prime_factor, optimize_grid_size
 from .homogeneous import (
@@ -45,7 +46,12 @@ from .setup import (
 )
 from .signals import evaluate_delta_function, resample_signal, sinc_interpolation, sinc_matrix
 from .simulation import run_simulation
-from .simulators import SELF_SENSE_MODES, full_simulator, hybrid_simulator
+from .simulators import (
+    SELF_SENSE_MODES,
+    full_simulator,
+    hybrid_element_pressure,
+    hybrid_simulator,
+)
 from .source import (
     PULSE_SEQUENCES,
     SEQ_PULSES,
@@ -87,12 +93,15 @@ __all__ = [
     "define_sensor_MB_all",
     "define_sensor_transducer",
     "define_source_transducer",
+    "direct_element_pressure",
+    "echo_windows",
     "evaluate_delta_function",
     "extract_sensor_data",
     "full_simulator",
     "get_transducer_integration_delays",
     "get_transducer_integration_points",
     "gridded_distance",
+    "hybrid_element_pressure",
     "hybrid_simulator",
     "input_handling",
     "largest_prime_factor",

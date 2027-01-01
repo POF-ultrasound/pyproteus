@@ -207,6 +207,8 @@ def _shared_stage(
     say(f"shared stage: grid, medium, transducer, transmit runs for frames {frames}")
     kw = {k: v for k, v in {**options, **runtime}.items() if k not in ("compat", "rng")}
     # the first k-Wave runs stay on disk; workers read the rows of their frames (not pickled)
+    # the old context goes first: killed in between, it must not pair with the new recording
+    rd.context.unlink(missing_ok=True)
     shutil.rmtree(rd.recording, ignore_errors=True)
     kw["recording_dir"] = rd.recording
     try:
@@ -444,11 +446,15 @@ def run(
         return _run_pressure_field(rd, raw, jobs, seed, common, pml_rounding, resume, t_start, log)
 
     from pyproteus.acoustic.setup import setup_run
+    from pyproteus.acoustic.simulators import record_direct_receive
+    from pyproteus.config.compat import compat_mode
 
     _quarantine_unreadable(rd, log)
     done = rd.completed_frames()
     gt_path, gt_fp = _place_ground_truth(rd, ground_truth, has_frames=bool(done))
     setup = setup_run(raw, gt_path, rd.cache, **common)
+    with compat_mode(mode_compat):
+        record_direct_receive(setup.settings.SimulationParameters, gridded_receive)
     options = {
         "self_sense": self_sense,
         "step_control": step_control,
