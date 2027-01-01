@@ -3,6 +3,11 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2027-01-01 — Live progress of a run (jobs/progress)
+- `progress.json` in the run folder (D-48), fed by the simulation steps and k-Wave's progress table (`-r 1`, read line by line); bars in `pyproteus run`, text in `pyproteus status`. New `pyproteus.progress`, `jobs.progress`, `cli.live`; `jobs.run(on_progress=...)`.
+- Results unchanged: the k-Wave OpenMP binary differs by ≈ 1e-6 × max between two runs of the same command on this Mac, and by no more with `-r 1`. Checked with the real binary on macOS (hybrid, full, two workers, Ctrl-C, kill); the CUDA binary's table and Windows are not checked with a real run.
+- Without a listener (`main_RF`, oracle tests) k-Wave is called exactly as before.
+
 ## 2026-12-23 — Steering-angle convention documented (docs/steering-angle)
 - `Transmit.Angle` is positive from depth (x) towards positive lateral (y), in PROTEUS and pyproteus: stated in the settings file, docstrings and `docs/CLI.md`, tested for linear and curved arrays in transmit and DAS. No behaviour change.
 

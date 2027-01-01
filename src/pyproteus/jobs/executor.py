@@ -14,8 +14,9 @@ interpreter starts, so libraries read it at import:
   pool (receive propagation), and the k-Wave binary gets ``-t <threads>``.
 
 Workers report through a JSON file each (``cache/worker_<i>.json``: frames
-done, seconds per frame, or the traceback of a failure), so nothing has to
-travel through pipes and a killed worker leaves only its finished frames.
+done, seconds per frame, or the traceback of a failure; what they do now goes to
+``cache/progress_<i>.json``), so nothing has to travel through
+pipes and a killed worker leaves only its finished frames.
 """
 
 from __future__ import annotations
@@ -127,9 +128,11 @@ def worker_main(spec: WorkerSpec) -> None:
     report: dict[str, Any] = {"spec": asdict(spec), **host_record(), "frames": {}}
     try:
         report["threadpoolctl"] = limit_threads(spec.threads)
+        from .progress import WorkerReporter, worker_progress
         from .runner import run_chunk
 
-        run_chunk(spec, report["frames"])
+        with WorkerReporter(worker_progress(spec.run_dir, spec.index)).reporting():
+            run_chunk(spec, report["frames"])
         report["status"] = "done"
     except BaseException as exc:  # reported to the parent, then re-raised (exit code 1)
         report["status"] = "failed"

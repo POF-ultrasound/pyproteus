@@ -19,6 +19,8 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
 - **Command line and run folder** (`pyproteus run`, `status`, `merge`, `estimate`, `streamlines`,
   `import-matlab`): TOML settings, one resumable run folder with HDF5 RF output, multi-process runs,
   memory and time estimate from the settings plus a calibration run. See `docs/CLI.md`.
+- **Live progress**: `pyproteus run` shows a progress bar that follows k-Wave's own output, `pyproteus status`
+  says what a running run is doing, and `progress.json` in the run folder gives the same to other programs.
 - **Hardware**: CPU on Linux, Windows and macOS (Apple Silicon); CUDA through CuPy on Linux and Windows;
   single-precision kernels (`DATA_CAST = single`) on CPU and GPU. Validated so far on macOS CPU only;
   `tools/validate_install.py` checks an install. Status: `docs/dev/hardware-validation.md`.

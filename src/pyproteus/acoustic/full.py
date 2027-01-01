@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from pyproteus import progress
 from pyproteus.backends.kwave import KGrid
 from pyproteus.config.compat import is_native
 from pyproteus.numerics import ind2sub, sub2ind
@@ -478,18 +479,24 @@ def compute_self_sense_pressure(
             sensed = bubble_run(n, ms[n : n + 1])
         out[n] = sensed.astype(np.float32)
 
-    if homogeneous:  # one run per distinct local medium, before the per-bubble work
-        keys = list(dict.fromkeys(green_key(n) for n in range(n_mb) if uses_green(n)))
-        if n_jobs == 1 or len(keys) < 2:
-            for key in keys:
-                green(key)
+    with progress.counted("bubble self-sense", n_mb) as tick:
+        if homogeneous:  # one run per distinct local medium, before the per-bubble work
+            keys = list(dict.fromkeys(green_key(n) for n in range(n_mb) if uses_green(n)))
+            if n_jobs == 1 or len(keys) < 2:
+                for key in keys:
+                    green(key)
+            else:
+                with ThreadPoolExecutor(n_jobs) as pool:
+                    list(pool.map(green, keys))
+
+        def one_counted(n: int) -> None:
+            one(n)
+            tick()
+
+        if n_jobs == 1:
+            for n in range(n_mb):
+                one_counted(n)
         else:
             with ThreadPoolExecutor(n_jobs) as pool:
-                list(pool.map(green, keys))
-    if n_jobs == 1:
-        for n in range(n_mb):
-            one(n)
-    else:
-        with ThreadPoolExecutor(n_jobs) as pool:
-            list(pool.map(one, range(n_mb)))  # re-raises the first failure
+                list(pool.map(one_counted, range(n_mb)))  # re-raises the first failure
     return out

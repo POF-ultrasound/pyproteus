@@ -328,6 +328,8 @@ def run(
     """
     from pyproteus import jobs
 
+    from . import live
+
     if mode not in ("rf", "pressure-field"):
         raise CliError("--mode must be rf or pressure-field")
     s = resolved(load_any(settings))
@@ -349,21 +351,23 @@ def run(
             )
     info(f"run folder: {run_dir}")
     t0 = time.perf_counter()
-    result = jobs.run(
-        s,
-        run_dir,
-        ground_truth=ground_truth if mode == "rf" else None,
-        mode=mode.replace("-", "_"),
-        workers=workers,
-        devices=dev,
-        resume=not no_resume,
-        seed=seed,
-        keep_parts=keep_parts,
-        gridded_receive=gridded_receive,
-        geometries_path=geometries_path,
-        compat=_check_compat_option(compat),
-        verbose=True,
-    )
+    with live.show() as on_progress:
+        result = jobs.run(
+            s,
+            run_dir,
+            ground_truth=ground_truth if mode == "rf" else None,
+            mode=mode.replace("-", "_"),
+            workers=workers,
+            devices=dev,
+            resume=not no_resume,
+            seed=seed,
+            keep_parts=keep_parts,
+            gridded_receive=gridded_receive,
+            geometries_path=geometries_path,
+            compat=_check_compat_option(compat),
+            verbose=True,
+            on_progress=on_progress,
+        )
     info(
         f"{len(result.completed)} job(s) computed, {len(result.skipped)} already done, "
         f"{time.perf_counter() - t0:.1f} s"
@@ -381,12 +385,31 @@ def run(
 def status(
     run_dir: Annotated[Path, typer.Argument(help="Run folder.")],
 ) -> None:
-    """Show which frames of a run folder are finished."""
-    from pyproteus.jobs import RunFolder, plan
+    """Show which frames of a run folder are finished, and what a running run is doing."""
+    from pyproteus.jobs import RunFolder, plan, read_progress
+
+    from . import live
 
     rd = RunFolder(run_dir)
     if not run_dir.is_dir() or not (rd.settings.is_file() or rd.settings_json.is_file()):
         raise CliError(f"{run_dir} is not a run folder (no settings.toml)")
+    now = read_progress(run_dir)
+    if now is not None and now["state"] == "running":
+        # the RF files are left alone: reading HDF5 can block the process that writes them
+        typer.echo(
+            f"{run_dir}: running since {now['started_utc']} (process {now['pid']}, {now['host']})"
+        )
+        for line in live.describe(now):
+            typer.echo(line)
+        return
+    if now is not None and now["state"] in ("failed", "stopped", "lost"):
+        error = (now["error"] or "unknown error").strip().splitlines()
+        what = {
+            "failed": f"failed: {error[-1]}",
+            "stopped": "was stopped",
+            "lost": f"gave no sign of life for {live.duration(now['age_s'])}: killed, or its computer is asleep",
+        }[now["state"]]
+        typer.echo(f"{run_dir}: the last run {what}")
     jobs_ = plan(rd.read_settings())
     done = rd.completed_frames()
     todo = [j.frame for j in jobs_ if j.frame not in done]

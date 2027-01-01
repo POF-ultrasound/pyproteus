@@ -172,7 +172,7 @@ the run time. `--no-time` skips the calibration run.
 
 Runs `pyproteus.jobs.run` and writes one run folder (D-40): `settings.toml` (resolved copy), `ground_truth.h5`, `run.json`, `run.log`, `timing.json`, the RF in `rf.h5` (per-process `rf_<a>-<b>.h5` are merged at the end; `--keep-parts` keeps them) and `cache/`. `--ground-truth` (HDF5 or a MATLAB folder) defaults to `RUN_DIR/ground_truth.h5`; `--out` to `./<settings name>_run`. With `--workers N` the frames are split over N processes sharing the cores; `--devices 0,1` gives one worker per GPU. Frames already in the folder are skipped on a restart; settings, seed or ground truth that differ from the stored run are refused (use a new `--out`, or `--no-resume` to start over). `--mode pressure-field` writes `pressure_maps.h5`. `--geometries-path` tells the simulation where the vessel STL is. The last line printed is the output file.
 
-`pyproteus status RUN_DIR` lists the finished frames; `pyproteus merge RUN_DIR` merges the part files into `rf.h5`.
+`pyproteus status RUN_DIR` lists the finished frames, or says what a running run is doing; `pyproteus merge RUN_DIR` merges the part files into `rf.h5`.
 
 ### Run folder
 
@@ -182,6 +182,7 @@ my_run/
   ground_truth.h5     the ground truth of this run
   run.json            seed, options, fingerprints of settings and ground truth, package versions
   run.log             one line per step and finished frame (time-stamped, with the process id)
+  progress.json       what the run is doing now (see below)
   timing.json         shared-stage, per-frame and total seconds of every run of this folder
   rf_01-06.h5 ...     one part file per worker (frames 1..6; numbers zero-padded); merged into rf.h5 and deleted unless --keep-parts
   rf.h5               the RF, one group per frame (read with pyproteus.io.frames.open_rf or any HDF5 tool)
@@ -189,6 +190,30 @@ my_run/
 ```
 
 Reconstruction (DAS) and the readers take `rf.h5`, a list of part files or the run folder.
+
+### Progress
+
+`pyproteus run` shows a bar for the frames and one per worker with its current step. During k-Wave steps the
+percentage and time left come from k-Wave's own output, every 1 %. When the output goes to a file (batch
+job, `nohup`) it prints a line per step, per finished frame and per minute instead.
+
+From another terminal, `pyproteus status` shows the same:
+
+```
+$ pyproteus status my_run
+my_run: running since 2027-01-01T12:19:22+00:00 (process 4242, node07)
+0/12 frame(s) finished
+transmit pulse 1 of 3, 45 %, about 4 min left
+```
+
+Both read `progress.json`, which any other program can read too (`pyproteus.jobs.read_progress(run_dir)`;
+fields in the docstring of `pyproteus.jobs.progress`). It is safe to read at any time. Don't open the
+`.h5` files of a running run to follow it: that can block the process writing them. `state` is `running`,
+`finished`, `failed` or `stopped` (Ctrl-C); `read_progress` says `lost` when a run wrote nothing for a minute,
+i.e. it was killed or its computer sleeps. The time left for all frames appears once the first frame is done.
+
+Steps without a percentage: preparing the grid and medium, writing k-Wave's input and reading its output, the
+bubble steps of the hybrid mode, and k-Wave's Python solver (`Solver = "3D"`).
 
 ### Resume
 

@@ -50,14 +50,18 @@ from __future__ import annotations
 import contextlib
 import functools
 import os
+import re
 import subprocess
 import tempfile
+import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from pyproteus import progress
 
 __all__ = [
     "BACKENDS",
@@ -728,6 +732,43 @@ def _missing_library_hint(stderr: str) -> str:
     return ""
 
 
+#: A row of k-Wave's progress table: percentage, elapsed time, time to go.
+_PROGRESS_ROW = re.compile(r"(\d+)%\D+[\d.]+s\D+([\d.]+)s")
+
+
+def _run_binary(cmd: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run the k-Wave binary; pass on the progress it prints if someone listens (D-48).
+
+    k-Wave prints a row every 5 % by default, flushed also into a pipe; ``-r 1`` asks for every
+    1 %. It changes the printing only, and is left out when nobody listens.
+    """
+    if not progress.listening():
+        return subprocess.run(cmd, env=env, capture_output=True, text=True)
+    cmd = [*cmd, "-r", "1"]
+    out: list[str] = []
+    err: list[str] = []
+    with subprocess.Popen(
+        cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace"
+    ) as proc:
+        # read stderr in parallel: a full pipe would block the binary
+        drain = threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True)
+        drain.start()
+        try:
+            progress.update(percent=0.0)
+            for line in proc.stdout:
+                out.append(line)
+                row = _PROGRESS_ROW.search(line)
+                if row:
+                    progress.update(percent=float(row[1]), step_left_s=float(row[2]))
+            drain.join()
+        except BaseException:  # Ctrl-C: do not leave k-Wave running
+            proc.kill()
+            raise
+    if proc.returncode == 0:
+        progress.update(percent=100.0, step_left_s=None)
+    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(out), "".join(err))
+
+
 def _run_cpp(
     kgrid, kw_grid, medium, source, sensor, record, exe, binary_env, data_dir, device, device_num,
     num_threads, common, p_sink=None,
@@ -739,7 +780,7 @@ def _run_cpp(
         exe, input_file, output_file, record, num_threads=num_threads, device_num=device_num
     )
     env = {**os.environ, **(binary_env or {})}
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    r = _run_binary(cmd, env)
     if r.returncode != 0:
         raise RuntimeError(
             f"k-Wave binary failed ({r.returncode}): {' '.join(cmd)}\n{r.stdout}\n{r.stderr}"

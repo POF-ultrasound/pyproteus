@@ -259,6 +259,9 @@ def test_resume_after_crash(case, monkeypatch) -> None:
     with pytest.raises(KeyboardInterrupt):
         _run(root, s, "crash")
     rd = root / "crash"
+    live = jobs.read_progress(rd)
+    assert live["state"] == "stopped" and live["frames"]["done"] == 1
+    assert live["workers"][0]["frame"] == 2
     assert not (rd / "rf.h5").exists()
     (part,) = rd.glob("rf_*.h5")
     from pyproteus.io.frames import RFFile
@@ -289,6 +292,8 @@ def test_two_spawned_workers_equal_one(case) -> None:
     for r in reports:
         rep = json.loads(r.read_text())
         assert rep["status"] == "done" and rep["spec"]["threads"] >= 1
+    live = jobs.read_progress(rd)  # counted from what the workers reported
+    assert live["state"] == "finished" and live["frames"]["done"] == 3
     out = jobs.merge(rd, keep_parts=True)
     _assert_equal_to_ref(out, ref)
     assert len(list(rd.glob("rf_*.h5"))) == 2

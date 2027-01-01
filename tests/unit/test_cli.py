@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import types
 import warnings
 from pathlib import Path
@@ -223,6 +224,7 @@ def test_run_passes_options_to_jobs(tiny, tmp_path: Path, monkeypatch) -> None:
     )  # fmt: skip
     ((settings, got_dir, kw),) = calls
     assert got_dir == run_dir
+    assert callable(kw.pop("on_progress"))
     assert kw == {
         "ground_truth": tiny.h5, "mode": "rf", "workers": 3, "devices": [0, 1], "resume": False,
         "seed": 4, "keep_parts": True, "gridded_receive": False, "geometries_path": None,
@@ -249,7 +251,14 @@ def test_run_status_merge_end_to_end(tiny, tmp_path: Path) -> None:
         res = invoke("run", tiny.toml, "--ground-truth", tiny.h5, "--out", run_dir)
     rf = run_dir / "rf.h5"
     assert res.output.strip().endswith(str(rf))
-    for name in ("settings.toml", "ground_truth.h5", "run.json", "run.log", "timing.json"):
+    for name in (
+        "settings.toml",
+        "ground_truth.h5",
+        "run.json",
+        "run.log",
+        "timing.json",
+        "progress.json",
+    ):
         assert (run_dir / name).is_file(), name
     assert load_settings_toml(run_dir / "settings.toml").Transmit.Delays is not None
     frames = list(RFFile(rf))
@@ -272,6 +281,37 @@ def test_run_status_merge_end_to_end(tiny, tmp_path: Path) -> None:
     save_settings_toml(refresh_settings(other), f2)
     res = invoke("run", f2, "--out", run_dir, ok=False)
     assert res.exit_code == 1 and "differ" in res.output
+
+
+def test_status_of_a_live_and_a_broken_run(tiny, tmp_path: Path, monkeypatch) -> None:
+    """A running run is described from progress.json; its HDF5 files are not opened."""
+    from datetime import UTC, datetime, timedelta
+
+    from pyproteus.jobs import RunFolder
+
+    (tmp_path / "settings.toml").write_bytes(Path(tiny.toml).read_bytes())
+    now = datetime.now(UTC)
+    worker = {"worker": 0, "frame": None, "step": "transmit pulse 1 of 1", "percent": 35.0,
+              "step_left_s": 90.0}  # fmt: skip
+    state = {
+        "format": 1, "state": "running", "mode": "rf", "host": "node", "pid": 7, "error": None,
+        "started_utc": now.isoformat(), "updated_utc": now.isoformat(), "stage": "shared",
+        "frames": {"total": 2, "done": 0, "left_s": None}, "workers": [worker],
+    }  # fmt: skip
+    file = tmp_path / "progress.json"
+    file.write_text(json.dumps(state))
+    with monkeypatch.context() as m:
+        m.setattr(RunFolder, "completed_frames", lambda self: pytest.fail("opened the RF files"))
+        out = invoke("status", tmp_path).output
+    assert "running since" in out and "transmit pulse 1 of 1, 35 %, about 2 min left" in out
+    for change, text in (
+        ({"state": "failed", "error": "RuntimeError: a\nlast line"}, "failed: last line"),
+        ({"state": "stopped"}, "was stopped"),
+        ({"updated_utc": (now - timedelta(hours=2)).isoformat()}, "no sign of life for 2 h 0"),
+    ):
+        file.write_text(json.dumps({**state, **change}))
+        out = invoke("status", tmp_path).output
+        assert text in out and "0/2 frame(s) finished" in out
 
 
 def test_status_errors(tmp_path: Path) -> None:
