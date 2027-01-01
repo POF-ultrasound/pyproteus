@@ -12,7 +12,7 @@ numerical one. GPU: Quadro RTX 6000 (24 GB) in a shared node, the model used for
 | Check | Compared with | Result |
 |---|---|---|
 | [RF on three real geometries](#rf-on-three-real-geometries-gpu) | MATLAB PROTEUS, same settings and bubbles | pass: ≤ 9.4e-7 of the maximum (limit 1e-3) |
-| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | MATLAB PROTEUS (0 %), published figure | pass against MATLAB: ≤ 9.6e-7 of the maximum per pulse, same hybrid-full difference (6.5 %, pyproteus 6.6 %). Published: 2 and 5 % agree, the homogeneous 1 % is reproduced by neither code (B-336) |
+| [Part I Fig. 10](#part-i-fig-10-hybrid-against-full) | MATLAB PROTEUS (0 %), published figure | pass against MATLAB: ≤ 9.6e-7 of the maximum per pulse, same hybrid-full difference (6.5 %, pyproteus 6.6 %). Published: 2 and 5 % agree, the homogeneous 1 % is reproduced by neither code |
 | [Part I Fig. 9](#part-i-fig-9-run-times) | published figure | estimated: hybrid 0.8× the published time at 100 bubbles, 1.3× at 1000, up to 3.5× at 10,000; full 0.4–0.9× |
 | [Part I Fig. 11, Part II Fig. 4](#images-part-i-fig-11-part-ii-fig-4) | published figures (by eye), bubble positions | echoes lie on the bubbles; monodisperse bubbles 7 dB brighter |
 
@@ -56,7 +56,7 @@ single source.
 Halving the time step takes the delay from 19.0 to 13.5 ns and the difference from 6.6 to 5.2 %, which confirms the time-step part of the cause.
 It does not explain the published 1 %: extrapolated to a zero time step, about 4 % would remain. MATLAB PROTEUS on the same inputs gives the same difference and the same
 delay (table above; also on a λ/2 grid: 14.7 against 14.6 %, 19.5 ns in both), so this is how PROTEUS behaves, not an error of the port. What remains is a difference in the paper's code or settings that we can't see
-(B-336 in [BUGS.md](dev/BUGS.md)).
+([details](dev/BUGS.md), entry B-336).
 
 Settings are the paper's (blood 1584 m/s, 1060 kg/m³; λ/8). With the blood values of today's PROTEUS (1575 m/s, 1055 kg/m³) the numbers
 are the same within 0.2 percentage points. The published grid is deeper (1024 against 640 points), and the values depend on the random draws of tissue and

@@ -10,14 +10,14 @@ status, then runs one small case through the real command line (``python -m pypr
 2. ``streamlines`` through a synthetic Poiseuille pipe (no download) -> compared with the stored
    reference ground truth;
 3. ``run`` with one worker -> ``rf.h5`` compared with the stored reference RF (end-to-end class
-   1e-3 x max, D-13/D-24; the same-binary figure is reported too);
-4. ``run`` with N workers -> must equal the one-worker RF (1e-5 x max, k-Wave class: the binary is not repeatable, B-271);
+   1e-3 x max; the same-binary figure is reported too);
+4. ``run`` with N workers -> must equal the one-worker RF (1e-5 x max, k-Wave class: the binary is not repeatable);
 5. an interrupted ``run`` (killed after the first finished frames), ``status``, then the resume ->
    must equal the one-worker RF and skip the finished frames;
 6. ``run --keep-parts``, ``rf.h5`` removed, ``merge`` -> must equal the one-worker RF;
 7. with CuPy and a CUDA device (``Solver = "3DG"``): ``run --devices 0`` (and all devices) ->
    compared with a CPU run using exact receive distances (``--exact-receive``, as the GPU)
-   at the single-precision GPU class (1e-5 x max here; 1e-6 for the kernel alone, D-13).
+   at the single-precision GPU class (1e-5 x max here; 1e-6 for the kernel alone).
 
 Writes ``validation_report.json`` and ``validation_report.md`` into ``--out`` (default
 ``pyproteus_validation_<host>``) and exits 1 if a step failed. Nothing is downloaded.

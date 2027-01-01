@@ -22,3 +22,16 @@ Codes used here and in code comments:
 | `upstream/` | issues reported to k-wave-python |
 
 Tolerances of the comparisons: `../ROADMAP.md` section 4.
+
+## Where things are in `src/pyproteus`
+
+| Package | Content |
+|---|---|
+| `config`, `data` | settings models, constants |
+| `geometry`, `flow` | vessels, streamlines, bubble trajectories |
+| `medium`, `transducer`, `transmit`, `microbubble` | tissue maps, probe, pulse, bubble model |
+| `acoustic` | grid, sources, sensors, RF; `acoustic.main` holds `main_RF` and `main_pressure_field` |
+| `reconstruction` | delay-and-sum |
+| `backends` | k-Wave binaries |
+| `jobs`, `io` | run folder, workers, HDF5 and `.mat` files |
+| `numerics` | MATLAB-compatible rounding, sorting, interpolation, ODE steps |

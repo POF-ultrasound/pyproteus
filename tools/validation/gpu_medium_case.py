@@ -1,6 +1,6 @@
 """Medium case on GPU: main_RF on the CUDA k-Wave binary + CuPy vs the CPU run.
 
-Four steps; only the GPU runs need the cluster (D-16).
+Four steps; only the GPU runs need the cluster.
 
 1. ``prepare`` (local, needs the MATLAB shared session 'pyp' or a MATLAB Engine):
    writes the medium-case settings (``medium.mat``) and a MATLAB ground truth
@@ -10,14 +10,14 @@ Four steps; only the GPU runs need the cluster (D-16).
    binary, CuPy propagation on ``--device-number``); output
    ``FOLDER/<device>_<path>/rf.h5`` and the wall time in ``timing.json``.
    ``--gridded off`` (default) runs both devices with exact receive distances
-   (the D-31 GPU default), so the comparison sees only CPU/GPU differences;
-   ``--gridded on`` adds a gridded run (``<device>_<path>_on``) for the D-31 timing.
+   (the GPU default), so the comparison sees only CPU/GPU differences;
+   ``--gridded on`` adds a gridded run (``<device>_<path>_on``) for its timing.
 3. ``transmit --device cpu|gpu``: transmit-only RF (no bubbles, same medium) in
-   ``FOLDER/transmit_<device>.npy``; the transmit is ~1e3 x the echoes (B-184).
+   ``FOLDER/transmit_<device>.npy``; the transmit is ~1e3 x the echoes.
 4. ``compare``: RF GPU vs CPU per frame and pulse relative to max|RF| (pass
    ≤ 1e-5, k-Wave class: FFTW vs cuFFT in single precision dominate; propagation
-   and RF alone are at 1e-6, D-13/M2) and, with step 3 done on both devices, the
-   bubble part RF - transmit-only RF relative to its own max (pass ≤ 1e-3, D-24;
+   and RF alone are at 1e-6) and, with step 3 done on both devices, the
+   bubble part RF - transmit-only RF relative to its own max (pass ≤ 1e-3;
    a value above 1e-5 is reported).
 
 Medium case: P4-1 with 32 elements (9.4 mm), PPW 6, bounding box
@@ -26,7 +26,7 @@ Standard pulsing, GUI-default medium (Inhomogeneity 0.02, BonA 6, 0.75 dB/cm/MHz
 
 Cluster commands (from the repository root, env with pyproteus[dev] + cupy).
 Once per checkout, ``sh tools/kwave_binaries/setup_linux.sh``: k-wave-python's Linux
-binaries need Ubuntu 22.04's HDF5 and CUDA 13 libraries (B-188); ``run`` then
+binaries need Ubuntu 22.04's HDF5 and CUDA 13 libraries; ``run`` then
 uses the wrappers in ``tools/kwave_binaries/bin/linux`` automatically.
 
     python tools/validation/gpu_medium_case.py run FOLDER --device gpu --device-number 0
@@ -34,7 +34,7 @@ uses the wrappers in ``tools/kwave_binaries/bin/linux`` automatically.
     python tools/validation/gpu_medium_case.py transmit FOLDER --device gpu --device-number 0
     python tools/validation/gpu_medium_case.py transmit FOLDER --device cpu
     python tools/validation/gpu_medium_case.py compare FOLDER
-    python tools/validation/gpu_medium_case.py run FOLDER --device gpu --gridded on   # D-31 timing
+    python tools/validation/gpu_medium_case.py run FOLDER --device gpu --gridded on   # timing
     python tools/validation/gpu_medium_case.py run FOLDER --device gpu --path full  # slow
 """
 
@@ -63,7 +63,7 @@ MEDIUM = dict(
 )
 HERE = Path(__file__).resolve().parent
 KWAVE = HERE.parent / "kwave_binaries"
-LINUX_LIBS = KWAVE / ".kwave-libs-linux"  # made by setup_linux.sh (B-188)
+LINUX_LIBS = KWAVE / ".kwave-libs-linux"  # made by setup_linux.sh
 LINUX_WRAPPERS = KWAVE / "bin" / "linux"
 SEED = 7  # MatlabRNG seed of the medium (run and transmit alike)
 BUBBLE_CLASS = 1e-3  # D-24 end-to-end RF class; the bubble ODE amplifies k-Wave's 1e-6 level

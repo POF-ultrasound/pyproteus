@@ -10,7 +10,7 @@ surface tension 10 mN/m, Prosperetti thermal model) driven at 1.7 MHz by the P4-
 (peak radii, expansion ratio, spectral peaks at f0, 2f0, 3f0).
 
 ``--matlab`` runs ``main.m``'s chain in MATLAB PROTEUS (engine) on the same pulse and reports the
-difference (bubble-radius class, D-22).
+difference (bubble-radius tolerance).
 """
 
 from __future__ import annotations

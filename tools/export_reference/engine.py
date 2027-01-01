@@ -196,7 +196,7 @@ class ExportSession:
                 raise RuntimeError(f"oracle {cfg.oracle} has local changes")
             if not self.oracle_commit.startswith(cfg.oracle_commit):
                 raise RuntimeError(
-                    f"oracle at {self.oracle_commit[:12]}, expected {cfg.oracle_commit} (D-7)"
+                    f"oracle at {self.oracle_commit[:12]}, expected {cfg.oracle_commit}"
                 )
         if self.kwave:
             self._kwave_info = self._check_kwave()

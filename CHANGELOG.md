@@ -32,8 +32,8 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
   bubble, running at scale with the CLI; plus end to end (renal tree), streamlines and paper figures.
   They share a tiny pipe case (`examples/example_case.py`), run on a laptop CPU in minutes and are
   executed in CI (`pytest -m notebooks`).
-- **Paper-figure scripts**: `tools/paper_figures/` (`docs/dev/paper-figures.md`; only Part I Fig. 7
-  reproduced so far).
+- **Paper-figure scripts**: `tools/paper_figures/` for figures of both PROTEUS papers; what agrees
+  and what does not: `docs/proteus-comparison.md`.
 
 - **Settings consistency**: a settings file whose computed values contradict the edited ones (e.g. a new
   pressure with the old pulse) is refused instead of simulated with the old values;

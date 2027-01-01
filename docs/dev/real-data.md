@@ -46,7 +46,7 @@ Closed by D-42: **B-320** (the bubble part is gated relative to the total RF max
 Running the cases on another machine without MATLAB: `tools/real_data/bundle.py` (settings, ground truth, STL, reference RF), `tools/real_data/run_case.py --prepare-only`, `tools/real_data/compare_rf.py`.
 
 ## Running (commands)
-Always with the sandbox off for the MATLAB engine; `PYPROTEUS_GEOMETRIES_PATH` = folder with `renal_tree/`, `mouse_brain/`.
+The MATLAB engine does not start inside a sandboxed shell. `PYPROTEUS_GEOMETRIES_PATH` = folder with `renal_tree/`, `mouse_brain/`.
 ```bash
 PYTHONPATH=src:. python tools/real_data/run_case.py renal_ci /tmp/real_data       # ≈ 8 min on an M-series Mac
 PYTHONPATH=src:. python -m pytest tests/oracle/test_real_data.py -m slow -s  # the three ci cases

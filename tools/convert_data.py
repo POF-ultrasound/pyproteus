@@ -2,7 +2,7 @@
 """Convert the constants shipped with MATLAB PROTEUS into pyproteus package data.
 
 Reads the ``.mat`` files listed in :data:`SOURCES` from the oracle checkout
-(PROTEUS commit ``8d37938``, D-7) with :func:`pyproteus.config.matfile.loadmat`
+(PROTEUS commit ``8d37938``) with :func:`pyproteus.config.matfile.loadmat`
 and writes them to ``src/pyproteus/data/``:
 
 * small files → JSON (lossless MATLAB value-tree encoding of
