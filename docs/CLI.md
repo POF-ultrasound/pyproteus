@@ -219,6 +219,47 @@ a killed process is moved to `*.corrupt` and its frames are recomputed.
 - Receive distances: the GPU rounds nothing (exact), the CPU rounds to the time grid like PROTEUS (D-31);
   `--exact-receive` makes the CPU exact too (use it to compare CPU and GPU), `--gridded-receive` the GPU gridded.
 
+## `sweep`: deep-learning datasets
+
+`pyproteus sweep SPEC.toml [--out DIR] [--dry-run [--calibrate]] [--workers N] [--devices 0,1] [--points a:b] [--fail-fast]` simulates a dataset; `pyproteus sweep-status DIR` counts its samples by status. Design and formats: `docs/dev/dataset-sweep.md`; walk-through: `examples/07_dataset_sweep.ipynb`.
+
+```toml
+[sweep]
+base = "base.toml"          # settings file, relative to the spec
+seed = 1234                 # root seed: every value and seed below derives from it
+random_samples = 8          # random draws per grid point (with [random] axes)
+realizations = 4            # samples per settings point; they share one k-Wave transmit run
+frames_per_sample = 1
+medium_seed = "per_point"   # or an integer: the same tissue for every point
+derive = true               # recompute what follows from the overrides; false: refuse contradictions
+
+[grid]                      # all combinations, in file order
+"Transmit.CenterFrequency" = [2.5e6, 3.0e6]
+"Transducer.NumberOfElements" = { linspace = [64, 128, 3] }
+
+[random]                    # uniform, loguniform, int_uniform, normal = [a, b]; choice = [...]
+"Microbubble.Number" = { int_uniform = [10, 40] }
+"Transmit.AcousticPressure" = { loguniform = [1e5, 4e5] }
+
+[ground_truth]              # flow = mesh file(s) | geometry = true | file = "gt.h5"
+flow = "geometries/pipe/pipe.vtu"
+velocity = "velocity"       # further load_flow / generate_trajectories options
+
+[run]                       # pyproteus.jobs.run options; compat defaults to "native" here
+workers = 2
+
+[outputs]
+beamform = true             # DAS images per point (beamformer = "das" | "das_general")
+```
+
+- A **settings point** is the base settings with the swept fields set (MATLAB names, checked against the base settings) and everything computed from them redone (pulse, probe, tissue, bubble sizes, domain, delays). An override that the simulation would not see is refused, e.g. `MeanRadius` without `Microbubble.Type = "Gaussian"`. A **sample** is one ground-truth realisation of a point: `frames_per_sample` frames. The `realizations` samples of a point are the frames of one run folder `DIR/groups/p<NNNN>` (a `pyproteus run` folder), so they share the k-Wave transmit run of each pulse, and also the tissue background.
+- **Seeds**: from `numpy.random.SeedSequence(seed, spawn_key=...)` keyed by the grid combination's values, the draw, the axis name and the realisation; the same spec gives the same dataset, and adding grid values, random axes, draws or realisations keeps the earlier samples' values and seeds (in a new `--out`). Ground-truth seeds are 64-bit.
+- **Files**: `DIR/manifest.json` (per sample: point, realisation, run folder and frames, settings diff, seeds; versions, hardware without host name), `DIR/status.jsonl` (append-only: running, done with timings, failed with the error), `DIR/sweep.toml` (copy of the spec).
+- **Resume**: run the same command again; finished points are skipped, the others resume frame by frame. Another spec or base settings in an existing `DIR` is refused.
+- **`--dry-run`**: points, samples, frames, k-Wave transmit runs with and without the reuse, memory per worker (the `estimate` model), k-Wave work; `--calibrate` adds a rough time from a calibration run of the first point.
+- **`--points a:b`**: only those points (for one job of a cluster array; `0:0` only plans the folder). Each point writes its own run folder; where several hosts append to one `status.jsonl` on a network file system, prefer one `--out` per slice.
+- **Reading**: `pyproteus.dataset.SweepDataset(DIR, outputs=("rf", "image", "bubbles", "radii"))`, one item per finished sample; `.torch()` for a PyTorch `DataLoader` (`pip install pyproteus[torch]`).
+
 ## `import-matlab`
 
 `pyproteus import-matlab SETTINGS.mat [--ground-truth MATLAB_FOLDER] --out DIR [--force]` converts MATLAB PROTEUS files: the settings `.mat` becomes `DIR/settings.toml`, a folder with `FlowSimulationParameters.mat` and `Frame_<m>.mat` becomes `DIR/ground_truth.h5` (the bubble number must be constant). Existing files are not overwritten without `--force`. This is the only place `.mat` files are read by the CLI.

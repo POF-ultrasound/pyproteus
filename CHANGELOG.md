@@ -27,6 +27,10 @@ results within medium tolerance. Plan and decisions: `docs/ROADMAP.md`, `docs/de
 - **Memory and speed**: one-way recording trimmed on disk per run, bubble blocks
   (`SimulationParameters.BubbleBlockSize`), threaded CPU receive; results unchanged
   (`docs/dev/performance-scaling.md`).
+- **Deep-learning datasets** (`pyproteus sweep`, `pyproteus.dataset`): grid and random sampling over
+  settings fields, realisations per settings point sharing one k-Wave transmit run, deterministic seeds,
+  resumable, manifest per sample, dry-run cost estimate; `SweepDataset` reader with a PyTorch wrapper
+  (`[torch]` extra). See `docs/CLI.md` ("sweep") and `examples/07_dataset_sweep.ipynb`.
 - **Example notebooks**: one per run mode and use case in `examples/` (index `examples/README.md`):
   hybrid RF from a geometry, full vs hybrid, pressure field, DAS options and pulsing schemes, single
   bubble, running at scale with the CLI; plus end to end (renal tree), streamlines and paper figures.

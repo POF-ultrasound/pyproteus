@@ -9,6 +9,8 @@ without ``PYPROTEUS_GEOMETRIES_PATH``.
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -26,6 +28,21 @@ def test_notebooks_found() -> None:
     assert {f"0{i}_" for i in range(1, 7)} <= {n[:3] for n in names}
 
 
+def _kernel_config(folder: str):
+    """Unix sockets instead of TCP ports on Linux.
+
+    Jupyter picks free ports before the kernel binds them, so another program can take one in
+    between ("Address already in use", "Kernel died"), e.g. with ``pytest -n 2``.
+    """
+    from traitlets.config import Config
+
+    c = Config()
+    if sys.platform == "linux":
+        c.ConnectionFileMixin.transport = "ipc"
+        c.ConnectionFileMixin.ip = f"{folder}/k"  # socket path prefix, one folder per kernel
+    return c
+
+
 @pytest.mark.parametrize("path", NOTEBOOKS, ids=[p.stem for p in NOTEBOOKS])
 def test_notebook_runs(path: Path) -> None:
     nbformat = pytest.importorskip("nbformat")
@@ -38,7 +55,12 @@ def test_notebook_runs(path: Path) -> None:
     assert all(not c.get("outputs") for c in nb.cells if c.cell_type == "code"), (
         f"{path.name}: commit notebooks without outputs"
     )
-    client = nbclient.NotebookClient(
-        nb, timeout=900, kernel_name="python3", resources={"metadata": {"path": str(EXAMPLES)}}
-    )
-    client.execute()
+    with tempfile.TemporaryDirectory() as folder:  # not tmp_path: socket paths must be short
+        client = nbclient.NotebookClient(
+            nb,
+            timeout=900,
+            kernel_name="python3",
+            resources={"metadata": {"path": str(EXAMPLES)}},
+            config=_kernel_config(folder),
+        )
+        client.execute()

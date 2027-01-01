@@ -263,10 +263,11 @@ Once parity with MATLAB is confirmed, CI tests pyproteus' own physics and code i
 
 ## Enhancement: deep-learning datasets
 
-Backlog, not a priority. Builds on the M5 job model.
+Builds on the M5 job model. Design: `docs/dev/dataset-sweep.md`.
 
-- [ ] `pyproteus sweep`: parameter grid / random sampling over settings → one job per sample
-- [ ] Dataset manifest (settings, seeds, versions per sample)
-- [ ] PyTorch `Dataset` reader for the HDF5 output (optional `[torch]` extra)
-- [ ] Example notebook: small dataset on a laptop GPU
+- [x] `pyproteus sweep`: parameter grid / random sampling over settings; one run folder per settings point whose frames are the point's samples (one k-Wave transmit run shared by its realisations), deterministic seeds, resumable, `--dry-run` with the cost model (`pyproteus.dataset`)
+- [x] Dataset manifest (settings diff, seeds, versions, hardware, timings, status per sample): `manifest.json` + append-only `status.jsonl`
+- [x] PyTorch `Dataset` reader for the HDF5 output (optional `[torch]` extra): `SweepDataset` (RF, DAS images, bubble positions/radii) and `.torch()`
+- [x] Example notebook: small dataset on a laptop CPU (`examples/07_dataset_sweep.ipynb`)
+- [ ] Later: share a transmit run between points that differ only in bubble-stage fields (needs a narrower run identity in `jobs`)
 - [ ] Later: cluster runs (Slurm arrays, containers)

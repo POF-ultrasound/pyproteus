@@ -22,6 +22,10 @@ pytest -m "not oracle"
 
 The MATLAB oracle tests also need MATLAB R2025a and `pip install "matlabengine==25.1.*"`; they are skipped without MATLAB. Contributors never need MATLAB. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Deep-learning datasets
+
+`pyproteus sweep spec.toml --out dataset/` simulates a dataset: grid and random sampling over settings fields (MATLAB names), several ground-truth realisations per settings point sharing one k-Wave transmit run, deterministic seeds, resumable, with a manifest (settings diff, seeds, versions, hardware, timings, status per sample). `--dry-run` prints the sample count and a cost estimate. `pyproteus.dataset.SweepDataset` reads RF, DAS images and bubble positions; `.torch()` wraps it for PyTorch (`pip install pyproteus[torch]`). Example: [examples/07_dataset_sweep.ipynb](examples/07_dataset_sweep.ipynb); spec format: [docs/CLI.md](docs/CLI.md#sweep-deep-learning-datasets).
+
 ## License
 
 MIT, like PROTEUS. See [LICENSE](LICENSE).

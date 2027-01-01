@@ -638,6 +638,120 @@ def _hms(seconds: float) -> str:
     return f"{h} h {m:02d} min" if h else f"{m} min {sec:02d} s"
 
 
+# ------------------------------------------------------------------- sweep
+
+
+@app.command()
+@handled
+def sweep(
+    spec: Annotated[
+        Path, typer.Argument(help="Sweep spec (.toml), see docs/dev/dataset-sweep.md.")
+    ],
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Dataset folder (default: ./<spec name>_dataset).")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print the sample count and cost estimate only.")
+    ] = False,
+    calibrate: Annotated[
+        bool,
+        typer.Option(
+            "--calibrate", help="Dry run: add a time estimate from a short calibration run."
+        ),
+    ] = False,
+    workers: Annotated[
+        int | None,
+        typer.Option(min=1, help="Worker processes per point (default: the spec's [run])."),
+    ] = None,
+    devices: Annotated[
+        str | None,
+        typer.Option(help="GPU indices, one worker each, e.g. 0,1 (default: the spec's)."),
+    ] = None,
+    points: Annotated[
+        str | None,
+        typer.Option(help="Only these settings points: 'a:b' (b excluded) or '0,3,5'."),
+    ] = None,
+    fail_fast: Annotated[
+        bool, typer.Option("--fail-fast", help="Stop at the first failed point.")
+    ] = False,
+) -> None:
+    """Simulate a dataset: grid / random sampling over settings fields, one run folder per point.
+
+    Each settings point is a run folder whose frames are its samples (they share the k-Wave
+    transmit run). Restarting resumes: finished points are skipped, unfinished frames recomputed.
+    """
+    from pyproteus.dataset import describe_sweep, load_spec, read_manifest, run_sweep
+    from pyproteus.estimate import format_bytes
+
+    if not spec.is_file():
+        raise CliError(f"spec file not found: {spec}")
+    sp = load_spec(spec)
+    if dry_run:
+        d = describe_sweep(sp, calibrate=calibrate, progress=info)
+        typer.echo(
+            f"{d['points']} settings point(s) × {d['realizations']} realisation(s) = "
+            f"{d['samples']} sample(s), {d['frames']} frame(s) ({d['frames_per_sample']} per sample)"
+        )
+        if "cost_error" in d:
+            typer.echo(f"cost estimate unavailable: {d['cost_error']}")
+            return
+        typer.echo(
+            f"k-Wave transmit runs: {d['transmit_runs']} (without reuse: "
+            f"{d['transmit_runs_without_reuse']}); k-Wave work {d['kwave_work']:.3g} point-steps "
+            f"({d['cost_basis']}, extrapolated)"
+        )
+        mem = f"memory per worker: up to {format_bytes(d['max_cpu_bytes'])} RAM"
+        if d["max_gpu_bytes"]:
+            mem += f", {format_bytes(d['max_gpu_bytes'])} GPU"
+        typer.echo(mem + f", {format_bytes(d['max_disk_bytes'])} temporary disk")
+        if "seconds_one_worker" in d:
+            typer.echo(
+                f"time on 1 worker (rough: point 0 calibrated, scaled by work): {_hms(d['seconds_one_worker'])}"
+            )
+        return
+    out_dir = out if out is not None else Path(f"{spec.stem}_dataset")
+    sel: list[int] | None = None
+    if points:
+        if ":" in points:
+            a, b = points.split(":", 1)
+            sel = list(range(int(a or 0), int(b) if b else sp.n_points))
+        else:
+            sel = [int(x) for x in points.split(",") if x.strip()]
+    info(f"dataset folder: {out_dir}")
+    res = run_sweep(
+        spec,
+        out_dir,
+        points=sel,
+        fail_fast=fail_fast,
+        progress=info,
+        workers=workers,
+        devices=_devices(devices),
+    )
+    counts = read_manifest(out_dir).counts
+    info(
+        f"{len(res.done)} sample(s) computed, {len(res.skipped)} already done, "
+        f"{len(res.failed)} failed; dataset: {counts}"
+    )
+    if res.failed:
+        raise CliError(f"{len(res.failed)} sample(s) failed (errors in {out_dir}/status.jsonl)")
+    typer.echo(str(out_dir))
+
+
+@app.command("sweep-status")
+@handled
+def sweep_status(
+    out: Annotated[Path, typer.Argument(help="Dataset folder written by `pyproteus sweep`.")],
+) -> None:
+    """Show how many samples of a dataset are done, running, failed or still planned."""
+    from pyproteus.dataset import read_manifest
+
+    man = read_manifest(out)
+    counts = man.counts
+    typer.echo(f"{out}: {man.header.get('n_samples', len(man.samples))} sample(s): {counts}")
+    for s in man.by_status("failed")[:10]:
+        typer.echo(f"  sample {s['index']} ({s['group']}): {s.get('error', '')}")
+
+
 # ------------------------------------------------------------ import-matlab
 
 
