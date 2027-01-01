@@ -51,6 +51,7 @@ import contextlib
 import functools
 import os
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -742,7 +743,9 @@ def _run_cpp(
     cmd = binary_command(
         exe, input_file, output_file, record, num_threads=num_threads, device_num=device_num
     )
-    env = {**os.environ, **(binary_env or {})}
+    # KWAVE_PYTHON: the wrapper scripts ask this Python for k-wave-python's binaries, so they
+    # also start when the environment is not activated
+    env = {"KWAVE_PYTHON": sys.executable, **os.environ, **(binary_env or {})}
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(

@@ -106,6 +106,7 @@ def _version(name: str) -> str | None:
 
 def environment() -> dict[str, Any]:
     """Platform, packages, GPU and k-Wave binary status (never raises)."""
+    os.environ.setdefault("KWAVE_PYTHON", sys.executable)  # for the k-Wave wrapper scripts
     env: dict[str, Any] = {
         "host": socket.gethostname(),
         "platform": platform.platform(),

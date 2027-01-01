@@ -39,7 +39,8 @@ def _kwave_binary() -> str | None:
     for candidate in (None, WRAPPER):
         try:
             path = binary_path("cpu", candidate)
-            r = subprocess.run([str(path), "--version"], capture_output=True, timeout=30)
+            env = {"KWAVE_PYTHON": sys.executable, **os.environ}
+            r = subprocess.run([str(path), "--version"], env=env, capture_output=True, timeout=30)
         except Exception:
             continue
         if r.returncode == 0:

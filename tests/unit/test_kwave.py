@@ -398,7 +398,8 @@ def _working_binary() -> Path | None:
         if not c or not Path(c).is_file():
             continue
         try:
-            r = subprocess.run([c, "--version"], capture_output=True, timeout=60)
+            env = {"KWAVE_PYTHON": sys.executable, **os.environ}
+            r = subprocess.run([c, "--version"], env=env, capture_output=True, timeout=60)
         except (OSError, subprocess.TimeoutExpired):
             continue
         if r.returncode == 0 and b"kspaceFirstOrder" in r.stdout:
@@ -411,7 +412,7 @@ def binary() -> Path:
     pytest.importorskip("kwave")
     exe = _working_binary()
     if exe is None:
-        pytest.skip("k-Wave C++ binary does not start (see tools/kwave_oracle/README.md)")
+        pytest.skip("k-Wave C++ binary does not start (see tools/kwave_binaries/README.md)")
     return exe
 
 
