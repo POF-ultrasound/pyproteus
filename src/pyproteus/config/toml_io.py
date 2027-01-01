@@ -300,7 +300,7 @@ def default_comments() -> dict[str, str]:
             "Transmit.Type": "'Three-level', 'Cosine envelope', 'Custom (voltage)' or 'Custom (pressure)' (your own signal)",
             "Transmit.AcousticPressure": "[Pa] peak negative pressure (AmplitudeMode = 'Pressure')",
             "Transmit.LateralFocus": "[m] focal depth; inf = plane wave",
-            "Transmit.Angle": "[deg] steering angle",
+            "Transmit.Angle": "[deg] steering angle, positive towards positive lateral (y); 0 = straight down",
             "Transmit.DelayType": "'Compute delays' or 'No delays'",
         }
     )

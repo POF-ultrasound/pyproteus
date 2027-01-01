@@ -83,6 +83,13 @@ PulsingScheme = "Pulse inversion"
 
 The solver decides where the simulation runs (`3DG` is the only GPU solver); `run --devices` needs it.
 
+### Axes and steering angle
+
+x is depth, y lateral, z elevation. `Transmit.Angle` (degrees) is measured from the depth axis towards positive
+lateral, as in PROTEUS: in an image with depth down and positive lateral on the right, a positive angle turns the
+beam counter-clockwise (trigonometric), to the right. This holds for plane, focused and diverging waves, and the
+reconstruction uses the same sign.
+
 ### Computed values and `settings refresh`
 
 Some settings are computed from others: the transmit pulse (`Transmit.PressureSignal`) from the pressure,

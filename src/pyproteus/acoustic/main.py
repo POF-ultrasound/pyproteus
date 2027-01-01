@@ -325,6 +325,14 @@ def _prepare_rf_run(
     sensor_mb_all, mb_idx_all, _max_mb = define_sensor_MB_all(grid, bubbles())
     if np.intersect1d(mb_idx_all, prep.mask_idx_trans).size:
         warnings.warn("Microbubbles on transducer.", stacklevel=2)
+    if not mb_idx_all.size:  # B-331: valid, but often a misplaced ground truth (B-330)
+        warnings.warn(
+            f"No bubble of the {len(frames)} frame(s) to simulate lies inside the grid: the RF "
+            "will hold the transmit and tissue echoes only. If bubbles were expected, check the "
+            "position of the ground truth (Geometry.Center, Rotation, BoundingBox, startDepth).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
     if hybrid:
         mask = np.logical_or(sensor_mb_all.mask, prep.sensor_transducer.mask)

@@ -57,6 +57,46 @@ def test_rca_and_curved_delays() -> None:
     assert np.argmin(steered) == 0 and np.all(np.diff(steered) > 0)
 
 
+@pytest.mark.parametrize("focus", [math.inf, 40e-3, -20e-3], ids=["plane", "focused", "diverging"])
+@pytest.mark.parametrize("configuration", ["Linear", "Curved"])
+def test_positive_angle_steers_towards_positive_lateral(configuration: str, focus: float) -> None:
+    """``Transmit.Angle`` is trigonometric in the depth-lateral plane, in transmit and in DAS.
+
+    The field at 30 mm depth is the sum of the elements as point sources fired with the delays.
+    """
+    from pyproteus.reconstruction import das_transmit_distance
+
+    c, depth, k = 1500.0, 30e-3, 2 * np.pi * 3e6 / 1500.0
+    t = lin(65, configuration)
+    t.Pitch, t.ElementWidth = 3e-4, 2.5e-4
+    if configuration == "Curved":
+        t.Radius = 0.06
+    el = ptr.get_element_geometry(t)
+    x_el, y_el = np.ravel(el.x), np.ravel(el.y)
+    lateral = np.linspace(-25e-3, 25e-3, 501)
+    path = np.hypot(depth - x_el[:, None], lateral - y_el[:, None])
+
+    def beam_centre(angle: float) -> float:
+        d = delays(t, focus, angle)[:, None] * c
+        intensity = np.abs(np.exp(-1j * k * (d + path)).sum(axis=0)) ** 2
+        return float((intensity * lateral).sum() / intensity.sum())
+
+    assert beam_centre(15.0) > 1e-3
+    assert abs(beam_centre(0.0)) < 1e-6
+    assert beam_centre(-15.0) == pytest.approx(-beam_centre(15.0), rel=1e-6)
+
+    # the reconstruction's transmit path is the first arrival of the same wave on the beam axis
+    centre = beam_centre(15.0)
+    first = np.min(delays(t, focus, 15.0) * c + np.hypot(depth - x_el, centre - y_el))
+    trans = {"x_el": x_el, "y_el": y_el, "center": el.center}
+    tx = {"focus": focus, "steer": np.deg2rad(15.0)}
+    got = float(das_transmit_distance(np.array(depth), np.array(centre), trans, tx))
+    assert got == pytest.approx(first, abs=2e-5)
+    wrong = {"focus": focus, "steer": np.deg2rad(-15.0)}
+    other = float(das_transmit_distance(np.array(depth), np.array(centre), trans, wrong))
+    assert abs(other - first) > 1e-3
+
+
 @pytest.mark.parametrize(
     ("t", "match"),
     [

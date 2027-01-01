@@ -3,6 +3,12 @@
 Newest first. One entry per working session or milestone step: what was done, what was found, what is next. Link bugs (B-n) and decisions (D-n).
 Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/dev/log/2026-11-M0-M2.md`.
 
+## 2026-12-23 — Steering-angle convention documented (docs/steering-angle)
+- `Transmit.Angle` is positive from depth (x) towards positive lateral (y), in PROTEUS and pyproteus: stated in the settings file, docstrings and `docs/CLI.md`, tested for linear and curved arrays in transmit and DAS. No behaviour change.
+
+## 2026-12-22 — Frames without bubbles no longer crash (fix/empty-frame)
+- B-331: the hybrid path returns no bubble echo for a frame whose bubbles are all outside the grid; warning when that holds for every frame of the run.
+
 ## 2026-12-22 — Edited settings now reach the simulation (fix/stale-settings)
 - B-337: values computed from edited settings (pulse, probe, tissue, bubble sizes, speed-of-sound extrema) stayed at their old values. New `config.consistency` (`complete_settings`, `refresh_settings`, `StaleSettingsError`), `pyproteus settings refresh`, and a short `settings new` file without computed values.
 - Consistent files (MATLAB imports, recorded parity settings) are used unchanged; the check takes about 4 ms.
@@ -13,7 +19,7 @@ Add new entries at the top; don't read the whole file. M0–M2 entries: `docs/de
 - CLI `pyproteus sweep` (+ `--dry-run`, `--calibrate`, `--points`, `--fail-fast`) and `sweep-status`. Sweeps default to `compat = "native"`. Purely additive: no change to existing modules other than the new CLI commands.
 - Tests (`tests/unit/test_dataset_sweep.py`, `test_dataset_reader.py`): sampling determinism and growth stability (Hypothesis bounds), field checks, derived fields, TOML spec, ground-truth concatenation and flow seeding, manifest round trip with a torn line, resume/failure/subset on a mocked `jobs.run` writing real RF files, reader shapes/dtypes/padding/pickling, torch wrapper (stand-in module; real torch test skips without torch). No k-Wave run locally (CPU budget); `examples/07_dataset_sweep.ipynb` runs in the CI notebook job on the real pipeline.
 - 2026-12-22, B-337 in sweeps (after PR 82): `apply_overrides` set the inputs but kept the base's pulse, probe, tissue and size values, so sweeps over pressure, cycles, frequency, probe or tissue simulated the same values at every point under different manifest records. Now `refresh_settings` + `update_derived_settings`, in any override order; contradicted computed fields and overrides without effect (fields no run or chosen model reads included) or naming a whole group raise, at planning where possible; `derive = false` recomputes nothing and refuses contradictions. Also: point settings (and the ground truth) use the run's `compat`; bubble sizes cannot be swept with a ground-truth file; the spec hash carries a rules version, so datasets planned before cannot be resumed.
-- Open: points differing only in bubble-stage fields could share a transmit run (needs a narrower run identity); B-331 (a frame with no bubble in the grid crashes) shows up as a failed sample.
+- Open: points differing only in bubble-stage fields could share a transmit run (needs a narrower run identity).
 
 ## 2026-12-16 — Pulsatile SimVascular validation on a patient case (m4/simvascular-pulsatile)
 - Data (developer's OK): Vascular Model Repository 0140_H_CORO_KD rigid (infant Kawasaki coronary + aorta, svSolver, one cycle of 0.603 s in 20 stored steps), results 150 MB + project 217 MB under `PYPROTEUS_FLOW_SAMPLES_PATH`. VMR results turned out scriptable (CSV index), contrary to B-246.

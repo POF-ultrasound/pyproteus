@@ -272,7 +272,12 @@ _Transducer = Transducer
 
 
 class Transmit(MatStruct):
-    """``Transmit`` (``reset_transmit``, TransmitGUI, ``write_to_file``)."""
+    """``Transmit`` (``reset_transmit``, TransmitGUI, ``write_to_file``).
+
+    ``Angle`` [deg]: steering, measured from the depth axis (x) towards positive lateral (y),
+    as in PROTEUS. In an image with depth down and positive lateral to the right, a positive
+    angle turns the beam counter-clockwise (trigonometric), to the right.
+    """
 
     Type: str | None = None
     CenterFrequency: Double | None = None

@@ -605,6 +605,8 @@ def propagate_homogeneous(
     n_src, n_sen = src.shape[0], sen.shape[0]
     fs = 1.0 / float(dt)
     nt = int(nt)
+    if n_src == 0:  # B-331
+        return xp.zeros((n_sen, nt), dtype=dtype) if out is None else out
     med = _Medium(medium)
     c0 = med.c0
     r_max = max(
